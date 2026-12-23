@@ -9,11 +9,11 @@
 - [x] EmmyLua / LuaCats 注解解析
 - [x] 语义分析 / 类型推断（单文件：作用域、注解绑定、基础推断、undefined-global）
 - [x] 多文件工作区 + `require` 解析
-- [x] 内置 `.emmyrc` 默认值（三国 LuaScripts）
+- [x] 内置 `.emmyrc`
 - [x] 跨文件 class/全局符号表 + `require` 导出类型
 - [x] 补全 / 跳定义 / signature help / hover / `self` 方法
 - [x] 模糊子串补全
-- [x] LSP stdio（无参数或 `--lsp`：`dotnet run --project src/EmmyLua.Cli`）
+- [x] LSP stdio（无参数或 `--lsp`：`dotnet run --project EmmyLuaAnalyzer`）
 - [x] rename / references / semantic tokens / 增量 didChange / 诊断推送
 - [x] 流收窄（type()）、赋值/参数类型检查、stdlib 成员
 - [x] 按 decl 过滤引用、脏文件 AnalyzeFile
