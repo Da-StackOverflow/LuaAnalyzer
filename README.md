@@ -1,4 +1,4 @@
-# EmmyLua Analyzer (.NET)
+# Lua Analyzer (.NET)
 
 从 [emmylua-analyzer-rust](https://github.com/EmmyLuaLs/emmylua-analyzer-rust) 按语义重写的 C# 版本，目标框架 **.NET 11**。个人自用，不跟踪上游全部功能。
 
