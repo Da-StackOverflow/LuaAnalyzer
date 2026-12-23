@@ -1,6 +1,6 @@
 # Lua Analyzer (.NET)
 
-从 [emmylua-analyzer-rust](https://github.com/EmmyLuaLs/emmylua-analyzer-rust) 按语义重写的 C# 版本，目标框架 **.NET 11**。个人自用，不跟踪上游全部功能。
+从 [emmylua-analyzer-rust](https://github.com/EmmyLuaLs/emmylua-analyzer-rust) 按语义重写的 C# 版本。
 
 ## 当前进度
 
@@ -23,11 +23,11 @@
 
 | 项目 | 说明 |
 | --- | --- |
-| `src/EmmyLua.Cli` | 单一工程：Parser + Analysis + LSP + 入口 |
-| `tests/EmmyLua.Tests` | 全部单元测试 |
+| `LuaAnalyzer` | Parser + Analysis + LSP + 入口 |
+| `LuaAnalyzerTests` | 全部单元测试 |
 
 ```bash
 dotnet test
-dotnet run --project src/EmmyLua.Cli
-dotnet run --project src/EmmyLua.Cli -- --dump-tree path/to/file.lua
+dotnet run --project LuaAnalyzer
+dotnet run --project LuaAnalyzer -- --dump-tree path/to/file.lua
 ```

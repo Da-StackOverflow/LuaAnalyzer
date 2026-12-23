@@ -1,0 +1,17 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <RootNamespace>LuaAnalyzer</RootNamespace>
+    <Platforms>AnyCPU;x64</Platforms>
+    <PackageId>LuaAnalyzer</PackageId>
+    <Authors>Da</Authors>
+    <Company>LuaAnalyzer</Company>
+    <Product>LuaAnalyzer</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <publicsVisibleTo Include="LuaAnalyzer.Tests" />
+  </ItemGroup>
+</Project>
