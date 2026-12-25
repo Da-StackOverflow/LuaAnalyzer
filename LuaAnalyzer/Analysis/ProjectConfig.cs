@@ -51,6 +51,34 @@ public static class ProjectConfig
                 throw new JsonException("Invalid severity for " + key);
             severity[key] = value;
         }
+        var symbols = List("runtime", "nonstandardSymbol");
+        var features = LuaFeaturesSet.Empty;
+        foreach (var symbol in symbols)
+        {
+            LuaFeatures? feature = symbol switch
+            {
+                "//" => LuaFeatures.DoubleSlash, "/**/" => LuaFeatures.SlashStar,
+                "`" => LuaFeatures.StringInterpolation, "continue" => LuaFeatures.Continue,
+                "+=" => LuaFeatures.PlusAssign, "-=" => LuaFeatures.MinusAssign,
+                "*=" => LuaFeatures.StarAssign, "/=" => LuaFeatures.SlashAssign,
+                "%=" => LuaFeatures.PercentAssign, "^=" => LuaFeatures.CaretAssign,
+                "//=" => LuaFeatures.DoubleSlashAssign, "|=" => LuaFeatures.PipeAssign,
+                "&=" => LuaFeatures.AmpAssign, "<<=" => LuaFeatures.ShiftLeftAssign,
+                ">>=" => LuaFeatures.ShiftRightAssign, "||" => LuaFeatures.DoublePipeOr,
+                "&&" => LuaFeatures.DoubleAmpAnd, "!" => LuaFeatures.Exclamation,
+                "!=" => LuaFeatures.NotEqual, _ => null
+            };
+            if (feature.HasValue) features = features.With(feature.Value);
+        }
+        var special = new Dictionary<string, SpecialFunction>(StringComparer.Ordinal);
+        if (Get("runtime", "special") is { } mappings)
+            foreach (var (name, value) in mappings.AsObject())
+                special[name] = value?.GetValue<string>() switch
+                {
+                    "require" => SpecialFunction.Require, "error" => SpecialFunction.Error,
+                    "assert" => SpecialFunction.Assert, "type" => SpecialFunction.Type,
+                    "setmetatable" => SpecialFunction.Setmetatable, _ => SpecialFunction.None
+                };
         return new Emmyrc
         {
             RuntimeVersion = level,

@@ -57,9 +57,21 @@ public sealed class Emmyrc
 
     public bool AllowContinue { get; init; }
     public bool DiagnosticsEnabled { get; init; } = true;
-    public ParserConfig CreateParserConfig() => AllowContinue
-        ? new(RuntimeVersion, extraFeatures: LuaFeaturesSet.Empty.With(LuaFeatures.Continue))
-        : new(RuntimeVersion);
+    public IReadOnlyList<string> RequireLikeFunction { get; init; } = [];
+    public IReadOnlyDictionary<string, SpecialFunction> Special { get; init; } = new Dictionary<string, SpecialFunction>();
+    public LuaFeaturesSet ExtraFeatures { get; init; }
+    public string AutoRequireFunction { get; init; } = "require";
+    public string AutoRequireSeparator { get; init; } = ".";
+
+    public ParserConfig CreateParserConfig()
+    {
+        var aliases = new Dictionary<string, SpecialFunction>(StringComparer.Ordinal);
+        foreach (var (name, kind) in Special)
+            if (kind != SpecialFunction.None) aliases[name] = kind;
+        foreach (var name in RequireLikeFunction) aliases[name] = SpecialFunction.Require;
+        return new(RuntimeVersion, AllowContinue ? ExtraFeatures.With(LuaFeatures.Continue) : ExtraFeatures,
+            specialLike: aliases);
+    }
 
     private IReadOnlySet<string> _fileEnabled, _fileDisabled;
 

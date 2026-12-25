@@ -34,7 +34,7 @@ public sealed class SemanticModel
     }
 
     public static SemanticModel Analyze(string text, ParserConfig config = null, Emmyrc emmyrc = null) =>
-        Analyze(LuaParser.Parse(text, config), emmyrc);
+        Analyze(LuaParser.Parse(text, config ?? emmyrc?.CreateParserConfig()), emmyrc);
 
     public static SemanticModel Analyze(LuaSyntaxTree tree, Emmyrc emmyrc = null)
     {
