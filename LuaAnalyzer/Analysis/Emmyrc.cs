@@ -5,6 +5,41 @@ namespace LuaAnalyzer.Analysis;
 
 public sealed class Emmyrc
 {
+    public bool HintsEnabled { get; init; } = true;
+    public bool ParamHint { get; init; } = true;
+    public bool LocalHint { get; init; } = true;
+    public bool IndexHint { get; init; } = true;
+    public bool MetaCallHint { get; init; } = true;
+    public bool EnumParamHint { get; init; }
+    public bool OverrideHint { get; init; } = true;
+    public bool RenderDocumentationMarkup { get; init; } = true;
+    public IReadOnlyDictionary<string, DiagnosticSeverity> Severities { get; init; }
+        = new Dictionary<string, DiagnosticSeverity>(StringComparer.Ordinal);
+
+    public DiagnosticSeverity GetSeverity(string code)
+    {
+        if (Severities.TryGetValue(code, out var severity) && Enum.IsDefined(severity)) return severity;
+        return code switch
+        {
+            "syntax-error" or "doc-syntax-error" or "undefined-global" or "local-const-reassign"
+                or "annotation-usage-error" or "iter-variable-reassign" => DiagnosticSeverity.Error,
+            "unreachable-code" or "unused" or "deprecated" or "redefined-local"
+                or "duplicate-require" or "preferred-local-alias" => DiagnosticSeverity.Hint,
+            _ => DiagnosticSeverity.Warning
+        };
+    }
+
+    public static Emmyrc AnalyzerDefaults(LuaAnalyzer.Parser.LuaLanguageLevel level)
+    {
+        var disabled = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "code-style-check", "incomplete-signature-doc", "missing-global-doc",
+            "unknown-doc-tag", "non-literal-expressions-in-assert"
+        };
+        if (level < LuaAnalyzer.Parser.LuaLanguageLevel.Lua55) disabled.Add("iter-variable-reassign");
+        return new Emmyrc { RuntimeVersion = level, DisabledDiagnostics = disabled };
+    }
+    public IReadOnlySet<string> KnownTags { get; init; } = new HashSet<string>(StringComparer.Ordinal);
     public static Emmyrc Default { get; } = CreateDefault();
 
     public LuaLanguageLevel             RuntimeVersion      { get; init; } = LuaLanguageLevel.Lua53;
@@ -20,11 +55,44 @@ public sealed class Emmyrc
     public IReadOnlyList<string>        PrivateName         { get; init; } = ["m_*", "_*"];
     public string                       Encoding            { get; init; } = "utf-8";
 
-    public ParserConfig CreateParserConfig() => new(RuntimeVersion);
+    public bool AllowContinue { get; init; }
+    public bool DiagnosticsEnabled { get; init; } = true;
+    public ParserConfig CreateParserConfig() => AllowContinue
+        ? new(RuntimeVersion, extraFeatures: LuaFeaturesSet.Empty.With(LuaFeatures.Continue))
+        : new(RuntimeVersion);
 
-    public bool IsDiagnosticEnabled(string code) => !DisabledDiagnostics.Contains(code);
+    private IReadOnlySet<string> _fileEnabled, _fileDisabled;
 
-    public bool IsGlobal(string name) => Globals.Contains(name);
+    internal Emmyrc ForDiagnosticFile(IReadOnlySet<string> enabled, IReadOnlySet<string> disabled)
+    {
+        if (enabled.Count == 0 && disabled.Count == 0) return this;
+        var copy = (Emmyrc)MemberwiseClone();
+        copy._fileEnabled = enabled;
+        copy._fileDisabled = disabled;
+        return copy;
+    }
+
+    public bool IsDiagnosticEnabled(string code) => DiagnosticsEnabled && (_fileEnabled?.Contains(code) == true ||
+        (_fileDisabled?.Contains(code) != true && !DisabledDiagnostics.Contains(code)));
+
+    private readonly List<Regex> _globalPatterns = [];
+    private readonly string[] _globalSources = [];
+    public IReadOnlyList<string> GlobalsRegex
+    {
+        get => _globalSources;
+        init
+        {
+            _globalSources = value?.ToArray() ?? [];
+            foreach (var pattern in _globalSources)
+            {
+                try { _globalPatterns.Add(new Regex(pattern, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant)); }
+                catch (ArgumentException) { /* Ignore malformed expressions independently. */ }
+                catch (NotSupportedException) { /* Unsupported by the non-backtracking engine. */ }
+            }
+        }
+    }
+
+    public bool IsGlobal(string name) => Globals.Contains(name) || _globalPatterns.Any(re => re.IsMatch(name));
 
     public string ApplyModuleMap(string relativeModulePath)
     {
@@ -75,7 +143,7 @@ public sealed class Emmyrc
         Library        = [],
         ModuleMap      = [],
         IgnoreDir      = [".svn", ".idea", ".vscode", ".vs"],
-        IgnoreGlobs    = [],
+        IgnoreGlobs    = ["**/GameScripts/Cfg.lua"],
         DisabledDiagnostics = new HashSet<string>(StringComparer.Ordinal)
         {
             "undefined-global",
@@ -98,6 +166,7 @@ public sealed class Emmyrc
             "duplicate-require",
             "unresolved-require",
             "await-in-sync",
+            "invert-if", "preferred-local-alias", "non-literal-expressions-in-assert",
         },
         Globals = new HashSet<string>(StringComparer.Ordinal) { "CS", "typeof" },
         PrivateName = ["m_*", "_*"],

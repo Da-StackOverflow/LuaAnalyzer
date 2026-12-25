@@ -43,6 +43,8 @@ public sealed class SignatureParameter
 
 public sealed class SignatureHelp
 {
+    public int ActiveSignature { get; init; }
+    public IReadOnlyList<SignatureHelp> Candidates { get; init; } = [];
     public required string Label { get; init; }
     public int ActiveParameter { get; init; }
     public IReadOnlyList<SignatureParameter> Parameters { get; init; } = [];
@@ -117,6 +119,7 @@ public sealed class DocumentSymbol
 
 public sealed class InlayHint
 {
+    public string Tooltip { get; init; }
     public required int Offset { get; init; }
     public required string Label { get; init; }
     public int Kind { get; init; }
@@ -147,9 +150,9 @@ public sealed class LanguageService
         RebuildIndex();
     }
 
-    public static LanguageService FromProject(string luaScriptsRoot)
+    public static LanguageService FromProject(string luaScriptsRoot, Emmyrc config = null)
     {
-        var ws = Workspace.OpenProject(luaScriptsRoot);
+        var ws = Workspace.OpenProject(luaScriptsRoot, emmyrc: config);
         ws.Analyze();
         return new(ws);
     }
@@ -157,7 +160,7 @@ public sealed class LanguageService
     public void RebuildIndex()
     {
         var table = new GlobalSymbolTable();
-        StdLib.Register(table);
+        StdLib.Register(table, Workspace.Config.RuntimeVersion);
         foreach (var file in Workspace.Files)
         {
             table.AddFrom(file.Model, file.Path);
@@ -183,8 +186,7 @@ public sealed class LanguageService
 
     public IReadOnlyList<CompletionItem> CompleteInText(string text, int offset, string filePath = null)
     {
-        var model = SemanticModel.Analyze(text, Workspace.ParserConfig, Workspace.Config);
-        model.AttachWorkspace(Workspace, Symbols);
+        var model = new SemanticBuilder(LuaParser.Parse(text, Workspace.ParserConfig), Workspace.Config).Build(Workspace, Symbols);
         return CompleteInModel(model, text, offset, filePath);
     }
 
@@ -212,8 +214,7 @@ public sealed class LanguageService
 
     public IReadOnlyList<Location> FindReferencesInText(string text, int offset, string filePath = null)
     {
-        var model = SemanticModel.Analyze(text, Workspace.ParserConfig, Workspace.Config);
-        model.AttachWorkspace(Workspace, Symbols);
+        var model = new SemanticBuilder(LuaParser.Parse(text, Workspace.ParserConfig), Workspace.Config).Build(Workspace, Symbols);
         return FindReferencesInModel(model, text, offset, filePath);
     }
 
@@ -230,8 +231,7 @@ public sealed class LanguageService
 
     public WorkspaceEdit RenameInText(string text, int offset, string newName, string filePath = null)
     {
-        var model = SemanticModel.Analyze(text, Workspace.ParserConfig, Workspace.Config);
-        model.AttachWorkspace(Workspace, Symbols);
+        var model = new SemanticBuilder(LuaParser.Parse(text, Workspace.ParserConfig), Workspace.Config).Build(Workspace, Symbols);
         return RenameInModel(model, text, offset, filePath, newName);
     }
 
@@ -248,8 +248,7 @@ public sealed class LanguageService
 
     public IReadOnlyList<SemanticToken> SemanticTokensInText(string text)
     {
-        var model = SemanticModel.Analyze(text, Workspace.ParserConfig, Workspace.Config);
-        model.AttachWorkspace(Workspace, Symbols);
+        var model = new SemanticBuilder(LuaParser.Parse(text, Workspace.ParserConfig), Workspace.Config).Build(Workspace, Symbols);
         return BuildSemanticTokens(model);
     }
 
@@ -261,14 +260,13 @@ public sealed class LanguageService
             return [];
         }
 
-        return CollectDiagnostics(file.Model, file.Path);
+        return CollectDiagnostics(file.Model);
     }
 
     public IReadOnlyList<SemanticDiagnostic> DiagnosticsInText(string text, string filePath = null)
     {
-        var model = SemanticModel.Analyze(text, Workspace.ParserConfig, Workspace.Config);
-        model.AttachWorkspace(Workspace, Symbols);
-        return CollectDiagnostics(model, filePath);
+        var model = new SemanticBuilder(LuaParser.Parse(text, Workspace.ParserConfig), Workspace.Config).Build(Workspace, Symbols, filePath);
+        return CollectDiagnostics(model);
     }
 
     public IReadOnlyList<DocumentSymbol> DocumentSymbols(string filePath)
@@ -301,8 +299,7 @@ public sealed class LanguageService
 
     public IReadOnlyList<InlayHint> InlayHintsInText(string text)
     {
-        var model = SemanticModel.Analyze(text, Workspace.ParserConfig, Workspace.Config);
-        model.AttachWorkspace(Workspace, Symbols);
+        var model = new SemanticBuilder(LuaParser.Parse(text, Workspace.ParserConfig), Workspace.Config).Build(Workspace, Symbols);
         return BuildInlayHints(model);
     }
 
@@ -346,8 +343,7 @@ public sealed class LanguageService
 
     public Location GotoDefinitionInText(string text, int offset, string filePath = null)
     {
-        var model = SemanticModel.Analyze(text, Workspace.ParserConfig, Workspace.Config);
-        model.AttachWorkspace(Workspace, Symbols);
+        var model = new SemanticBuilder(LuaParser.Parse(text, Workspace.ParserConfig), Workspace.Config).Build(Workspace, Symbols);
         return GotoInModel(model, text, offset, filePath);
     }
 
@@ -360,8 +356,19 @@ public sealed class LanguageService
         if (ctx.Kind == CompletionContextKind.Member)
         {
             var tableType = InferMemberTarget(model, text, ctx);
-            AddMembers(items, tableType);
-            return Dedup(items);
+            var receiver = text.Substring(ctx.PrefixStart, ctx.PrefixLength).Trim();
+            var colon = text[offset - ctx.Filter.Length - 1] == ':';
+            foreach (var (name, type) in model.Builder.LocalMethods(receiver, ctx.PrefixStart))
+                items.Add(new() { Label = name, Kind = CompletionItemKind.Function, Detail = type.DisplayName, InsertText = name, Type = type });
+            AddMembers(items, tableType, model);
+            if (!colon) return Dedup(items);
+            return Dedup(items.Where(item => item.Type is FunctionType).Select(item =>
+            {
+                var fn = (FunctionType)item.Type;
+                var detail = fn.Params.Count == 0 || fn.Params[0].Vararg ? fn.DisplayName :
+                    new FunctionType(fn.Params.Skip(1).ToArray(), fn.Returns, fn.Async).DisplayName;
+                return new CompletionItem { Label = item.Label, InsertText = item.InsertText, Kind = CompletionItemKind.Function, Detail = detail, Type = fn };
+            }).ToList());
         }
 
         if (ctx.Kind == CompletionContextKind.TypeName)
@@ -378,6 +385,10 @@ public sealed class LanguageService
             }
         }
 
+        foreach (var (name, type) in StdLib.GlobalMembers(Workspace.Config.RuntimeVersion))
+            if (Matches(name, ctx.Filter) && !items.Any(item => item.Label == name))
+                items.Add(new() { Label = name, InsertText = name, Detail = type.DisplayName, Type = type,
+                    Kind = type is FunctionType ? CompletionItemKind.Function : CompletionItemKind.Variable });
         items.AddRange(Symbols.CompleteTypeName(ctx.Filter));
 
         foreach (var file in Workspace.Files)
@@ -432,6 +443,7 @@ public sealed class LanguageService
 
         var (start, name) = ident.Value;
 
+        if (model.Builder.FieldAt(start) is { } member) return Loc(filePath, member.Definition, name);
         if (model.ResolveNameAt(start) is { } resolved)
         {
             return Loc(resolved.FilePath ?? filePath, resolved.Range, resolved.Name);
@@ -487,6 +499,10 @@ public sealed class LanguageService
 
     private LuaType InferMemberTarget(SemanticModel model, string text, CompletionContext ctx)
     {
+        var end = ctx.PrefixStart + ctx.PrefixLength;
+        var nested = model.SyntaxTree.Root.Descendants().FirstOrDefault(n =>
+            n.SyntaxKind == LuaSyntaxKind.IndexExpr && n.Start < ctx.PrefixStart && n.End == end);
+        if (nested != null) return model.Builder.InferExpr(nested, model.RootScope.InnermostAt(nested.Start));
         var prefix = text.Substring(ctx.PrefixStart, ctx.PrefixLength).Trim();
         var ident = TakeIdent(prefix);
         if (ident.Length == 0)
@@ -494,20 +510,16 @@ public sealed class LanguageService
             return LuaType.Unknown;
         }
 
-        if (StdLib.IsLibrary(ident))
-        {
-            return LuaType.Named(ident);
-        }
-
         var scope = model.RootScope.InnermostAt(ctx.PrefixStart);
-        return TypeOfName(model, scope, ident);
+        var flow = model.Builder.TableAt(ctx.PrefixStart);
+        return flow ?? TypeOfName(model, scope, ident);
     }
 
     private LuaType TypeOfName(SemanticModel model, Scope scope, string name)
     {
-        if (StdLib.IsLibrary(name))
+        if (StdLib.IsLibrary(name) && scope.Lookup(name) == null)
         {
-            return LuaType.Named(name);
+            return new NamedType(name);
         }
 
         if (name == "self")
@@ -538,12 +550,18 @@ public sealed class LanguageService
         return LuaType.Unknown;
     }
 
-    private void AddMembers(List<CompletionItem> items, LuaType tableType)
+    private static LuaType MemberView(LuaType type)
     {
-        tableType = Unwrap(tableType);
-        if (tableType is NamedType named)
+        if (type is CSequence { Pointer: true } pointer) type = pointer.Element;
+        return type is CRecord record ? new ObjectType(record.Members.ToArray()) : type;
+    }
+
+    private void AddMembers(List<CompletionItem> items, LuaType tableType, SemanticModel model)
+    {
+        tableType = MemberView(Unwrap(tableType));
+        if (tableType is NamedType or GenericType)
         {
-            foreach (var field in Symbols.GetFields(named.Name).Concat(StdLib.MembersOf(named.Name)))
+            foreach (var field in ClassMembers.Resolve(tableType, name => model.Classes.FirstOrDefault(c => c.Name == name) ?? Symbols.FindClass(name)).Concat(StdLib.MembersOf(ClassMembers.Name(tableType), Workspace.Config.RuntimeVersion)))
             {
                 items.Add(new()
                 {
@@ -567,7 +585,7 @@ public sealed class LanguageService
                 items.Add(new()
                 {
                     Label = field.Name,
-                    Kind = CompletionItemKind.Field,
+                    Kind = field.ValueType is FunctionType ? CompletionItemKind.Function : CompletionItemKind.Field,
                     Detail = field.ValueType.DisplayName,
                     InsertText = field.Name,
                     Type = field.ValueType,
@@ -578,10 +596,11 @@ public sealed class LanguageService
 
     private FieldSymbol FindField(LuaType type, string name)
     {
-        type = Unwrap(type);
-        if (type is NamedType named)
+        type = MemberView(Unwrap(type));
+        if (type is NamedType or GenericType)
         {
-            return Symbols.FindField(named.Name, name);
+            return ClassMembers.Resolve(type, Symbols.FindClass).FirstOrDefault(f => f.Name == name)
+                ?? StdLib.MembersOf(ClassMembers.Name(type), Workspace.Config.RuntimeVersion).FirstOrDefault(f => f.Name == name);
         }
 
         if (type is ObjectType obj)
@@ -671,8 +690,7 @@ public sealed class LanguageService
 
     public SignatureHelp SignatureHelpInText(string text, int offset)
     {
-        var model = SemanticModel.Analyze(text, Workspace.ParserConfig, Workspace.Config);
-        model.AttachWorkspace(Workspace, Symbols);
+        var model = new SemanticBuilder(LuaParser.Parse(text, Workspace.ParserConfig), Workspace.Config).Build(Workspace, Symbols);
         return SignatureInModel(model, text, offset);
     }
 
@@ -690,8 +708,7 @@ public sealed class LanguageService
 
     public HoverInfo HoverInText(string text, int offset)
     {
-        var model = SemanticModel.Analyze(text, Workspace.ParserConfig, Workspace.Config);
-        model.AttachWorkspace(Workspace, Symbols);
+        var model = new SemanticBuilder(LuaParser.Parse(text, Workspace.ParserConfig), Workspace.Config).Build(Workspace, Symbols);
         var loc = GotoInModel(model, text, offset, null);
         return HoverInModel(model, text, offset, loc);
     }
@@ -702,6 +719,28 @@ public sealed class LanguageService
         if (!FindCallSite(text, offset, out var calleeEnd, out var activeParam))
         {
             return null;
+        }
+
+        var args = model.SyntaxTree.Root.DescendantsAndSelf().FirstOrDefault(n =>
+            n.SyntaxKind == LuaSyntaxKind.CallArgList && n.FirstToken(LuaTokenKind.TkLeftParen)?.Start == calleeEnd);
+        if (args?.Parent is { } call && call.ChildNodes().FirstOrDefault() is { } target)
+        {
+            var scope = model.RootScope.InnermostAt(target.Start);
+            var targetType = Unwrap(model.Builder.InferExpr(target, scope));
+            if ((targetType as FunctionType ?? (targetType as ObjectType)?.CallSignature) is FunctionType signature)
+            {
+                var choices = new List<FunctionType>();
+                var selected = model.Builder.Instantiate(signature, call, scope, choices);
+                var active = choices.FindIndex(f => ReferenceEquals(f, selected));
+                var colon = target.FirstToken(LuaTokenKind.TkColon) != null;
+                var index = args.ChildTokens().Count(t => t.TokenKind == LuaTokenKind.TkComma && t.Start < offset);
+                var candidates = choices.Select(f => DescribeSignature(
+                    colon && f.Params.Count > 0 && !f.Params[0].Vararg
+                        ? new FunctionType(f.Params.Skip(1).ToArray(), f.Returns, f.Async) : f, index)).ToArray();
+                var current = candidates[active];
+                return new SignatureHelp { Label = current.Label, Parameters = current.Parameters,
+                    ActiveParameter = current.ActiveParameter, ActiveSignature = active, Candidates = candidates };
+            }
         }
 
         var ident = IdentifierAt(text, Math.Max(0, calleeEnd - 1));
@@ -727,7 +766,8 @@ public sealed class LanguageService
         else
         {
             var symbol = model.RootScope.InnermostAt(start).Lookup(name);
-            fn = Unwrap(symbol?.Type ?? LuaType.Unknown) as FunctionType;
+            var callee = Unwrap(symbol?.Type ?? StdLib.FindGlobal(name, Workspace.Config.RuntimeVersion) ?? LuaType.Unknown);
+            fn = callee as FunctionType ?? StdLib.ConstructorOf(callee);
         }
 
         if (fn is null)
@@ -735,6 +775,11 @@ public sealed class LanguageService
             return null;
         }
 
+        return DescribeSignature(fn, activeParam);
+    }
+
+    private static SignatureHelp DescribeSignature(FunctionType fn, int activeParam)
+    {
         return new()
         {
             Label = fn.DisplayName,
@@ -759,7 +804,12 @@ public sealed class LanguageService
         var scope = model.RootScope.InnermostAt(start);
         LuaType type = null;
         string kind = "variable";
-        if (scope.Lookup(name) is { } symbol)
+        if (model.Builder.FieldAt(start) is { } member)
+        {
+            type = member.Type;
+            kind = "field";
+        }
+        else if (scope.Lookup(name) is { } symbol)
         {
             type = Unwrap(symbol.Type);
             kind = symbol.Kind.ToString().ToLowerInvariant();
@@ -779,6 +829,12 @@ public sealed class LanguageService
         {
             type = LuaType.Named(cls.Name);
             kind = "class";
+        }
+
+        else if (StdLib.FindGlobal(name, Workspace.Config.RuntimeVersion) is { } builtin)
+        {
+            type = builtin;
+            kind = builtin is FunctionType ? "function" : "variable";
         }
 
         type ??= LuaType.Unknown;
@@ -975,6 +1031,8 @@ public sealed class LanguageService
         }
 
         var (start, name) = ident.Value;
+        if (model.Builder.FieldAt(start) is { } member)
+            return member.Uses.Select(range => Loc(filePath, range, name)).ToArray();
         var decl = model.ResolveNameAt(start) ?? model.RootScope.InnermostAt(start).Lookup(name);
         var results = new List<Location>();
         if (decl is not null)
@@ -1066,6 +1124,11 @@ public sealed class LanguageService
             return null;
         }
 
+        if (model.Builder.CBindingAt(offset) is { } c && (c.IsType || c.Names.Contains(newName) ||
+            !char.IsAsciiLetter(newName[0]) && newName[0] != '_' || newName.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch != '_') ||
+            Keywords.Contains(newName) || newName is "struct" or "typedef" or "union" or "enum" or "int" or "double" or "float" or "void" or
+            "auto" or "case" or "char" or "const" or "continue" or "default" or "extern" or "inline" or "long" or "register" or "restrict" or
+            "short" or "signed" or "sizeof" or "static" or "switch" or "unsigned" or "volatile" or "_Bool" or "_Complex" or "_Imaginary")) return null;
         var refs = FindReferencesInModel(model, text, offset, filePath);
         if (refs.Count == 0)
         {
@@ -1190,40 +1253,9 @@ public sealed class LanguageService
         return SemanticTokenType.Variable;
     }
 
-    private IReadOnlyList<SemanticDiagnostic> CollectDiagnostics(SemanticModel model, string filePath)
+    private IReadOnlyList<SemanticDiagnostic> CollectDiagnostics(SemanticModel model)
     {
-        var list = new List<SemanticDiagnostic>();
-        foreach (var error in model.SyntaxTree.Errors)
-        {
-            list.Add(new SemanticDiagnostic
-            {
-                Code = error.Kind == LuaParseErrorKind.DocError ? "doc-syntax-error" : "syntax-error",
-                Message = error.Message,
-                Range = error.Range,
-            });
-        }
-
-        foreach (var diag in model.Diagnostics)
-        {
-            list.Add(diag);
-        }
-
-        if (filePath is not null)
-        {
-            var file = Workspace.FindFile(filePath);
-            if (file is not null)
-            {
-                foreach (var diag in Workspace.Diagnostics)
-                {
-                    if (file.Model.SyntaxTree.Root.Range.ContainsInclusive(diag.Range.Start))
-                    {
-                        list.Add(diag);
-                    }
-                }
-            }
-        }
-
-        return list.Where(d => Workspace.Config.IsDiagnosticEnabled(d.Code)).ToArray();
+        return model.Diagnostics;
     }
 
     private static IReadOnlyList<DocumentSymbol> BuildDocumentSymbols(SemanticModel model)
@@ -1268,9 +1300,12 @@ public sealed class LanguageService
         return list;
     }
 
-    private static IReadOnlyList<InlayHint> BuildInlayHints(SemanticModel model)
+    private IReadOnlyList<InlayHint> BuildInlayHints(SemanticModel model)
     {
+        var config=Workspace.Config;
+        if(!config.HintsEnabled) return [];
         var hints = new List<InlayHint>();
+        if(config.IndexHint) hints.AddRange(model.Builder.IndexHints());
         foreach (var node in model.SyntaxTree.Root.DescendantsAndSelf())
         {
             if (node.SyntaxKind != LuaSyntaxKind.CallExpr && node.SyntaxKind != LuaSyntaxKind.RequireCallExpr)
@@ -1290,27 +1325,34 @@ public sealed class LanguageService
                 continue;
             }
 
-            var type = model.InferExpression(callee);
-            if (type is not FunctionType fn)
+            var type = Unwrap(model.InferExpression(callee));
+            var signature=type as FunctionType ?? (type as ObjectType)?.CallSignature;
+            if(signature==null) continue;
+            var fn=model.Builder.Instantiate(signature,node,model.RootScope.InnermostAt(callee.Start));
+            if(fn.Async || signature.Async)
+                hints.Add(new InlayHint { Offset=node.Start,Label="await",Kind=1,Tooltip=fn.DisplayName });
+            if(config.MetaCallHint && type is ObjectType {Metatable:not null})
             {
-                continue;
+                bool constructor=fn.Returns.FirstOrDefault() is ObjectType result && ReferenceEquals(result.Metatable,((ObjectType)type).Metatable)
+                    && node.Parent?.SyntaxKind is LuaSyntaxKind.LocalStat or LuaSyntaxKind.AssignStat or LuaSyntaxKind.ReturnStat;
+                hints.Add(new InlayHint { Offset=constructor?node.Start:callee.End, Label=constructor?"new":":call", Kind=1, Tooltip="__call: "+fn.DisplayName });
             }
-
-            var i = 0;
+            var i = callee.FirstToken(LuaTokenKind.TkColon)!=null && fn.Params.Count>0 && !fn.Params[0].Vararg ? 1 : 0;
             foreach (var arg in args.ChildNodes().Where(n => SemanticModel.IsExpression(n.SyntaxKind)))
             {
-                if (i >= fn.Params.Count)
-                {
-                    break;
-                }
-
-                var p = fn.Params[i];
-                if (!string.IsNullOrEmpty(p.Name) && p.Name != "...")
+                if(fn.Params.Count==0 || i>=fn.Params.Count && !fn.Params[^1].Vararg && fn.Params[^1].Name!="...") break;
+                var slot=Math.Min(i,fn.Params.Count-1);
+                var p=fn.Params[slot];
+                var name=p.Name=="..." || p.Vararg && string.IsNullOrEmpty(p.Name) ? $"var{i-slot}" : p.Name;
+                if(config.EnumParamHint && model.Builder.EnumHint(p.Type,arg) is { } enumHint) hints.Add(enumHint);
+                if (config.ParamHint && !string.IsNullOrEmpty(name) &&
+                    !(arg.SyntaxKind==LuaSyntaxKind.NameExpr && arg.NameText()==p.Name))
                 {
                     hints.Add(new InlayHint
                     {
                         Offset = arg.Range.Start,
-                        Label = $"{p.Name}:",
+                        Label = $"{name}:",
+                        Tooltip = $"{name}: {p.Type.DisplayName}\n{fn.DisplayName}",
                         Kind = 2,
                     });
                 }
@@ -1318,8 +1360,11 @@ public sealed class LanguageService
             }
         }
 
-        foreach (var local in model.RootScope.Symbols.Where(s => s.Kind == SymbolKind.Local))
+        static IEnumerable<Symbol> Scoped(Scope scope) => scope.Symbols.Concat(scope.Children.SelectMany(Scoped));
+        foreach (var local in Scoped(model.RootScope))
         {
+            if(local.Kind==SymbolKind.Param ? !config.ParamHint : local.Kind!=SymbolKind.Local || !config.LocalHint) continue;
+            if(local.Syntax==null || local.Range.Length==0 || local.Name=="...") continue;
             if (local.Type.Equals(LuaType.Unknown) || local.Type.Equals(LuaType.Nil))
             {
                 continue;
@@ -1329,6 +1374,7 @@ public sealed class LanguageService
             {
                 Offset = local.Range.End,
                 Label = $": {local.Type.DisplayName}",
+                Tooltip = $"{local.Name}: {local.Type.DisplayName}",
                 Kind = 1,
             });
         }

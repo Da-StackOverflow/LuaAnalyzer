@@ -55,14 +55,20 @@ public static class LspIo
     public static async Task<string> ReadMessageAsync(Stream input, CancellationToken ct)
     {
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        using var reader = new StreamReader(input, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
+        // A per-message StreamReader can buffer and discard the next frame.
+        var single = new byte[1];
+        var header = new StringBuilder();
+        var remaining = 16384;
         while (true)
         {
-            var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
-            if (line is null)
+            if (--remaining < 0 || await input.ReadAsync(single.AsMemory(), ct).ConfigureAwait(false) == 0) return null;
+            if (single[0] != '\n')
             {
-                return null;
+                header.Append((char)single[0]);
+                continue;
             }
+            var line = header.ToString().TrimEnd('\r');
+            header.Clear();
 
             if (line.Length == 0)
             {
@@ -81,28 +87,18 @@ public static class LspIo
             return null;
         }
 
-        var buffer = new char[length];
-        var read = 0;
-        while (read < length)
-        {
-            var n = await reader.ReadAsync(buffer.AsMemory(read, length - read), ct).ConfigureAwait(false);
-            if (n == 0)
-            {
-                break;
-            }
-
-            read += n;
-        }
-
-        return new(buffer, 0, read);
+        if (length < 0 || length > 128 * 1024 * 1024) return null;
+        var buffer = new byte[length];
+        var read = await input.ReadAtLeastAsync(buffer, length, throwOnEndOfStream: false, cancellationToken: ct).ConfigureAwait(false);
+        return read == length ? Encoding.UTF8.GetString(buffer) : null;
     }
 
     public static async Task WriteMessageAsync(Stream output, RpcMessage message, CancellationToken ct)
     {
         var node = new JsonObject { ["jsonrpc"] = message.JsonRpc };
-        if (message.Id is not null)
+        if (message.Id is not null || message.Error is not null)
         {
-            node["id"] = CloneNode(message.Id);
+            node["id"] = message.Id?.DeepClone();
         }
 
         if (message.Method is not null)
@@ -119,7 +115,7 @@ public static class LspIo
         {
             node["error"] = JsonSerializer.SerializeToNode(message.Error, LspJson.Options);
         }
-        else if (message.Id is not null)
+        else if (message.Id is not null && message.Method is null)
         {
             node["result"] = message.Result is null ? null : CloneNode(message.Result);
         }

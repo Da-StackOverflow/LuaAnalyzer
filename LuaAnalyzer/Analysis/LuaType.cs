@@ -221,11 +221,18 @@ public sealed class GenericType : LuaType
         $"{Base.DisplayName}<{string.Join(", ", Args.Select(t => t.DisplayName))}>";
 }
 
+internal sealed record MethodResult(string ReadField, IReadOnlyDictionary<string, (int Slot, LuaType Constant)> Fields);
+
 public sealed class FunctionType : LuaType
 {
+    internal MethodResult ReceiverResult { get; init; }
     public IReadOnlyList<FunctionParam> Params { get; }
     public IReadOnlyList<LuaType> Returns { get; }
     public bool Async { get; }
+    public string NoDiscardMessage { get; init; }
+    public IReadOnlyList<FunctionType> Overloads { get; init; } = [];
+    public IReadOnlyDictionary<string, LuaType> GenericDefaults { get; init; } = new Dictionary<string, LuaType>();
+    public IReadOnlyDictionary<string, LuaType> TypeParameters { get; init; } = new Dictionary<string, LuaType>();
 
     public FunctionType(IReadOnlyList<FunctionParam> @params, IReadOnlyList<LuaType> returns, bool async = false)
     {
@@ -275,6 +282,13 @@ public sealed class FunctionParam
 
 public sealed class ObjectType : LuaType
 {
+    internal IReadOnlyDictionary<string,LuaAnalyzer.Parser.SourceRange> LibrarySites { get; init; }
+    public FunctionType CallSignature { get; init; }
+    public IReadOnlyList<ObjectField> PrototypeFields { get; init; } = [];
+    public bool IndexesSelf { get; init; }
+    public LuaType Metatable { get; init; }
+    public FunctionType NewIndex { get; init; }
+    public IReadOnlySet<string> OwnKeys { get; init; }
     public IReadOnlyList<ObjectField> Fields { get; }
 
     public ObjectType(IReadOnlyList<ObjectField> fields) => Fields = fields;

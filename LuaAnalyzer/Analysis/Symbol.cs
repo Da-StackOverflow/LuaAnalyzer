@@ -64,7 +64,7 @@ public sealed class Scope
     {
         foreach (var child in Children)
         {
-            if (child.Range.ContainsInclusive(offset) && child.Range.Length < Range.Length)
+            if (child.Range.Start <= offset && offset < child.Range.End)
             {
                 return child.InnermostAt(offset);
             }
@@ -80,7 +80,11 @@ public sealed class ClassSymbol
     public required SourceRange Range { get; init; }
     public bool IsInterface { get; init; }
     public List<string> Bases { get; } = [];
+    public List<LuaType> BaseTypes { get; } = [];
+    public List<(string Name, LuaType Operand, LuaType Result)> Operators { get; } = [];
     public List<string> Generics { get; } = [];
+    public Dictionary<string, LuaType> GenericDefaults { get; } = [];
+    public Dictionary<string, LuaType> GenericBounds { get; } = [];
     public List<FieldSymbol> Fields { get; } = [];
     public string Description { get; set; }
     public string FilePath { get; set; }
@@ -88,6 +92,8 @@ public sealed class ClassSymbol
 
 public sealed class FieldSymbol
 {
+    public string Visibility { get; init; } = "public";
+    public string DeclaringClass { get; init; }
     public required string Name { get; init; }
     public required LuaType Type { get; init; }
     public required SourceRange Range { get; init; }
@@ -96,6 +102,9 @@ public sealed class FieldSymbol
 
 public sealed class AliasSymbol
 {
+    public List<string> Generics { get; } = [];
+    public Dictionary<string, LuaType> GenericDefaults { get; } = [];
+    public Dictionary<string, LuaType> GenericBounds { get; } = [];
     public required string Name { get; init; }
     public required LuaType Type { get; init; }
     public required SourceRange Range { get; init; }
@@ -104,6 +113,9 @@ public sealed class AliasSymbol
 
 public sealed class EnumSymbol
 {
+    public HashSet<object> Constants { get; } = [];
+    internal Dictionary<object,string> ConstantNames { get; } = new();
+    public bool HasDynamicValues { get; set; }
     public required string Name { get; init; }
     public LuaType BaseType { get; set; }
     public required SourceRange Range { get; init; }
@@ -111,8 +123,11 @@ public sealed class EnumSymbol
     public string FilePath { get; set; }
 }
 
+public enum DiagnosticSeverity { Error = 1, Warning = 2, Information = 3, Hint = 4 }
+
 public sealed class SemanticDiagnostic
 {
+    public DiagnosticSeverity Severity { get; internal set; } = DiagnosticSeverity.Warning;
     public required string Code { get; init; }
     public required string Message { get; init; }
     public required SourceRange Range { get; init; }

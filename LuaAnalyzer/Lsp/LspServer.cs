@@ -5,7 +5,7 @@ using LuaAnalyzer.Parser;
 
 namespace LuaAnalyzer.Lsp;
 
-public sealed class LspServer
+public sealed partial class LspServer
 {
     private LanguageService _service;
     private readonly Dictionary<string, string> _openDocs = new(StringComparer.OrdinalIgnoreCase);
@@ -21,67 +21,78 @@ public sealed class LspServer
     public async Task RunAsync(Stream input, Stream output, CancellationToken ct = default)
     {
         _output = output;
-        while (!ct.IsCancellationRequested)
-        {
-            var raw = await LspIo.ReadMessageAsync(input, ct).ConfigureAwait(false);
-            if (raw is null)
-            {
-                break;
-            }
-
-            RpcMessage msg;
-            try
-            {
-                msg = JsonSerializer.Deserialize<RpcMessage>(raw, LspJson.Options);
-            }
-            catch (Exception)
-            {
-                continue;
-            }
-
-            if (msg?.Method is null)
-            {
-                continue;
-            }
-
-            if (msg.Id is null)
-            {
-                HandleNotification(msg);
-                continue;
-            }
-
-            var response = HandleRequest(msg);
-            await LspIo.WriteMessageAsync(output, response, ct).ConfigureAwait(false);
-            if (_shutdown && msg.Method == "exit")
-            {
-                break;
-            }
-        }
+        await PumpAsync(input,output,ct).ConfigureAwait(false);
     }
+
+    private static bool IsString(JsonNode node,out string value)
+    {
+        value=null;
+        return node is JsonValue v && v.TryGetValue(out value);
+    }
+
+    private static RpcMessage Failure(JsonNode id,int code,string message) => new()
+    {
+        Id=id, Error=new() { Code=code, Message=message }
+    };
+    private sealed class UnknownRequest : Exception { }
 
     private RpcMessage HandleRequest(RpcMessage msg)
     {
         try
         {
+            if (_shutdown) return Failure(msg.Id,-32600,"Server has shut down");
+            if (msg.Params is not (null or JsonObject)) return Failure(msg.Id,-32602,"Expected named parameters");
+            if (msg.Method.StartsWith("textDocument/",StringComparison.Ordinal))
+            {
+                if (msg.Params?["textDocument"] is not JsonObject doc || !IsString(doc["uri"],out var uri))
+                    return Failure(msg.Id,-32602,"Expected textDocument.uri");
+                _service=ServiceFor(uri);
+            }
+            if (msg.Method is "emmy/syntaxTree" or "emmy/annotator" or "emmy/gutter" && !IsString(msg.Params?["uri"],out _))
+                return Failure(msg.Id,-32602,"Expected uri");
+            if (msg.Method=="emmy/gutter/detail" && !IsString(msg.Params?["data"],out _))
+                return Failure(msg.Id,-32602,"Expected data");
             JsonNode result = msg.Method switch
             {
                 "initialize" => Initialize(msg.Params),
+                "emmy/syntaxTree" or "emmy/annotator" or "emmy/gutter" => EmmyDocument(msg.Method,msg.Params),
+                "emmy/gutter/detail" => GutterDetail(msg.Params),
                 "textDocument/completion" => Completion(msg.Params),
+                "completionItem/resolve" => ResolveCompletion(msg.Params),
                 "textDocument/definition" => Definition(msg.Params),
+                "textDocument/inlineValue" => InlineValues(msg.Params),
+                "textDocument/formatting" or "textDocument/rangeFormatting" => FormatDocument(msg.Params),
+                "textDocument/onTypeFormatting" => FormatDocument(msg.Params,true),
+                "textDocument/implementation" => Implementations(msg.Params),
+                "textDocument/codeLens" or "textDocument/prepareCallHierarchy" or "callHierarchy/incomingCalls" or "callHierarchy/outgoingCalls" => FunctionNavigation(msg.Method,msg.Params),
                 "textDocument/hover" => Hover(msg.Params),
                 "textDocument/signatureHelp" => Signature(msg.Params),
                 "textDocument/references" => References(msg.Params),
+                "textDocument/documentHighlight" => Highlights(msg.Params),
+                "textDocument/selectionRange" => SyntaxRanges(msg.Params, true),
+                "textDocument/foldingRange" => SyntaxRanges(msg.Params, false),
                 "textDocument/rename" => Rename(msg.Params),
                 "textDocument/semanticTokens/full" => SemanticTokens(msg.Params),
                 "textDocument/documentSymbol" => DocumentSymbol(msg.Params),
+                "workspace/symbol" => WorkspaceSymbols(msg.Params),
+                "workspace/executeCommand" => CommandEdit(msg.Params),
+                "textDocument/diagnostic" => PullDocument(msg.Params),
+                "workspace/diagnostic" => PullWorkspace(msg.Params),
+                "textDocument/documentLink" => DocumentLinks(msg.Params),
+                "documentLink/resolve" or "codeLens/resolve" => ResolveNavigation(msg.Method,msg.Params),
+                "textDocument/documentColor" => DocumentColors(msg.Params),
+                "textDocument/colorPresentation" => ColorPresentation(msg.Params),
                 "textDocument/inlayHint" => InlayHint(msg.Params),
+                "inlayHint/resolve" => ResolveHint(msg.Params),
                 "textDocument/codeAction" => CodeAction(msg.Params),
                 "textDocument/prepareRename" => PrepareRename(msg.Params),
                 "shutdown" => Shutdown(),
-                _ => null,
+                _ => throw new UnknownRequest(),
             };
             return Ok(msg.Id, result);
         }
+        catch (UnknownRequest) { return Failure(msg.Id,-32601,"Method not found: "+msg.Method); }
+        catch (JsonException) { return Failure(msg.Id,-32602,"Invalid params"); }
         catch (Exception ex)
         {
             return new()
@@ -93,20 +104,157 @@ public sealed class LspServer
         }
     }
 
-    private void HandleNotification(RpcMessage msg)
+    private Dictionary<string, LanguageService> _projects = new(StringComparer.OrdinalIgnoreCase);
+    private static string Folder(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+    private static string Owner(string path, IEnumerable<string> roots) => path == null ? null : roots
+        .Where(r => Path.GetRelativePath(r, path) is var rel && !Path.IsPathRooted(rel) && rel != ".." && !rel.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        .MaxBy(r => r.Length);
+    private LanguageService ServiceFor(string uri) => Owner(UriToPath(uri), _projects.Keys) is string key ? _projects[key] : null;
+    private bool _dynamicWatch, _initialized;
+    private const string WatchMethod="workspace/didChangeWatchedFiles";
+    private string _activeWatch, _pendingWatch;
+    private string[] _activePatterns=[], _pendingPatterns=[];
+    private readonly Dictionary<string,string> _retiring=new();
+    private readonly HashSet<string> _retryRetire=new();
+
+    private async Task RetireAsync(string registration)
+    {
+        var id="lua-unwatch-"+Guid.NewGuid().ToString("N");
+        _retiring[id]=registration;
+        // LSP 3.x spells this property 'unregisterations' on the wire.
+        var entry=new {id=registration,method=WatchMethod};
+        await LspIo.WriteMessageAsync(_output,new RpcMessage {
+            Id=id,Method="client/unregisterCapability",
+            Params=JsonSerializer.SerializeToNode(new {unregisterations=new[]{entry}})
+        },CancellationToken.None);
+    }
+
+    private async Task WatchReplyAsync(JsonObject reply)
+    {
+        if(_shutdown || !IsString(reply["jsonrpc"],out var version) || version!="2.0" || !IsString(reply["id"],out var id)) return;
+        if(_retiring.Remove(id,out var retired))
+        {
+            if(reply["error"]!=null) _retryRetire.Add(retired);
+            return;
+        }
+        if(id!=_pendingWatch) return;
+        _pendingWatch=null;
+        if(reply["error"]!=null) return;
+        var previous=_activeWatch;
+        _activeWatch=id;
+        _activePatterns=_pendingPatterns;
+        if(previous!=null) await RetireAsync(previous);
+        await RegisterWatchersAsync();
+    }
+
+    private async Task RegisterWatchersAsync()
+    {
+        if (!_initialized || !_dynamicWatch || _pendingWatch!=null) return;
+        foreach(var old in _retryRetire.ToArray())
+        {
+            _retryRetire.Remove(old);
+            await RetireAsync(old);
+        }
+        var globs = _projects.Values.SelectMany(s => s.Workspace.Config.Extensions).Select(ext => "**/*" + ext)
+            .Concat(["**/.emmyrc.json", "**/.emmyrc.jsonc", "**/.emmyrc"])
+            .Distinct().Order(StringComparer.Ordinal).ToArray();
+        if (_projects.Count==0)
+        {
+            if(_activeWatch!=null) await RetireAsync(_activeWatch);
+            _activeWatch=null;
+            _activePatterns=[];
+            return;
+        }
+        if (globs.SequenceEqual(_activePatterns)) return;
+        var id = "lua-watch-" + Guid.NewGuid().ToString("N");
+        var watchers = globs.Select(globPattern => new { globPattern, kind = 7 }).ToArray();
+        var registration = new { id, method = "workspace/didChangeWatchedFiles", registerOptions = new { watchers } };
+        await LspIo.WriteMessageAsync(_output, new RpcMessage
+        {
+            Id = id, Method = "client/registerCapability",
+            Params = JsonSerializer.SerializeToNode(new { registrations = new[] { registration } })
+        }, CancellationToken.None);
+        _pendingPatterns=globs;
+        _pendingWatch=id;
+    }
+    private JsonObject _settings = new();
+
+    private Dictionary<string, LanguageService> BuildProjects(IEnumerable<string> roots, JsonObject settings, bool initial = false)
+    {
+        var projects = new Dictionary<string, LanguageService>(StringComparer.OrdinalIgnoreCase);
+        foreach (var folder in roots)
+        {
+            var root = ProjectConfig.Find(folder) != null ? folder : GuessLuaRoot(folder);
+            Emmyrc config;
+            try { config = ProjectConfig.Load(root, settings); }
+            catch (Exception e) when (initial && e is (JsonException or ArgumentException or InvalidOperationException or IOException or FormatException))
+            {
+                config = Emmyrc.AnalyzerDefaults(new ParserConfig().Level);
+            }
+            var ws = Workspace.OpenProject(root, config);
+            foreach (var (uri, text) in _openDocs)
+                if (UriToPath(uri) is string path && Owner(path, roots) == folder) ws.AddFile(path, text);
+            ws.Analyze();
+            projects[folder] = new LanguageService(ws);
+        }
+        return projects;
+    }
+
+    private async Task ReloadAsync(JsonObject settings = null, HashSet<string> folders = null)
+    {
+        try
+        {
+            _projects = BuildProjects(folders ?? (IEnumerable<string>)_projects.Keys, settings ?? _settings);
+            _service = _projects.Values.FirstOrDefault();
+            if (settings != null) _settings = settings;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException or FormatException)
+        {
+            await Console.Error.WriteLineAsync($"Workspace reload failed: {e.Message}");
+            return;
+        }
+        await RegisterWatchersAsync();
+        foreach (var uri in _openDocs.Keys) await PublishDiagnosticsAsync(uri);
+    }
+
+    private async Task HandleNotification(RpcMessage msg)
     {
         switch (msg.Method)
         {
             case "initialized":
+                _initialized = true;
+                await RegisterWatchersAsync();
+                break;
+            case "workspace/didChangeWorkspaceFolders":
+                var folders = _projects.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var change in new[] { "removed", "added" })
+                    if (msg.Params?["event"]?[change] is JsonArray entries)
+                        foreach (var entry in entries)
+                            if (UriToPath(entry?["uri"]?.GetValue<string>()) is string path)
+                            {
+                                if (change == "removed") folders.Remove(Folder(path));
+                                else folders.Add(Folder(path));
+                            }
+                await ReloadAsync(folders: folders);
+                break;
+            case "workspace/didChangeConfiguration":
+                var settings = msg.Params?["settings"] as JsonObject;
+                await ReloadAsync(settings?["Lua"] as JsonObject ?? settings);
+                break;
+            case "workspace/didChangeWatchedFiles":
+                if (msg.Params?["changes"] is JsonArray { Count: > 0 }) await ReloadAsync();
                 break;
             case "textDocument/didOpen":
-                DidOpen(msg.Params);
-                break;
             case "textDocument/didChange":
-                DidChange(msg.Params);
+                if (msg.Method == "textDocument/didOpen") DidOpen(msg.Params);
+                else DidChange(msg.Params);
+                foreach (var uri in _openDocs.Keys) await PublishDiagnosticsAsync(uri);
                 break;
             case "textDocument/didClose":
                 DidClose(msg.Params);
+                if (msg.Params?["textDocument"]?["uri"]?.GetValue<string>() is string closed)
+                    await PublishDiagnosticsAsync(closed, true);
+                await ReloadAsync();
                 break;
             case "exit":
                 _shutdown = true;
@@ -114,43 +262,61 @@ public sealed class LspServer
         }
     }
 
+    private string _hoverFormat="markdown", _completionFormat="plaintext";
+    private static string PreferredFormat(JsonNode formats,string fallback)
+    {
+        if(formats is JsonArray choices)
+            foreach(var choice in choices)
+                if(IsString(choice,out var value) && value is "markdown" or "plaintext") return value;
+        return fallback;
+    }
+
     private JsonNode Initialize(JsonNode @params)
     {
+        _applyEdits=@params?["capabilities"]?["workspace"]?["applyEdit"]?.GetValue<bool>()==true;
+        var client=@params?["capabilities"]?["textDocument"];
+        _hoverFormat=PreferredFormat(client?["hover"]?["contentFormat"],"markdown");
+        _completionFormat=PreferredFormat(client?["completion"]?["completionItem"]?["documentationFormat"],"plaintext");
         var init = @params.Deserialize<InitializeParams>(LspJson.Options) ?? new InitializeParams();
         var folderUri = init.WorkspaceFolders?.FirstOrDefault()?.Uri;
         var root = UriToPath(init.RootUri)
                    ?? init.RootPath
                    ?? UriToPath(folderUri)
                    ?? Directory.GetCurrentDirectory();
-        var luaRoot = GuessLuaRoot(root);
-        try
-        {
-            _service = LanguageService.FromProject(luaRoot);
-        }
-        catch (Exception)
-        {
-            var ws = new Workspace([luaRoot]);
-            if (Directory.Exists(luaRoot))
-            {
-                ws.AddDirectory(luaRoot);
-            }
-
-            ws.Analyze();
-            _service = new(ws);
-        }
+        _dynamicWatch = @params["capabilities"]?["workspace"]?["didChangeWatchedFiles"]?["dynamicRegistration"]?.GetValue<bool>() == true;
+        var roots = init.WorkspaceFolders?.Select(f => UriToPath(f.Uri)).Where(p => p != null).Select(Folder).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new(StringComparer.OrdinalIgnoreCase);
+        if (roots.Count == 0) roots.Add(Folder(root));
+        _projects = BuildProjects(roots, _settings, true);
+        _service = _projects.Values.FirstOrDefault();
 
         return JsonNode.Parse("""
             {
               "capabilities": {
+                "workspace": { "workspaceFolders": { "supported": true, "changeNotifications": true } },
                 "textDocumentSync": { "openClose": true, "change": 2 },
-                "completionProvider": { "triggerCharacters": [".", ":", "@", "\""] },
+                "completionProvider": { "resolveProvider": true, "triggerCharacters": [".", ":", "@", "\""] },
                 "hoverProvider": true,
                 "definitionProvider": true,
+                "codeLensProvider": { "resolveProvider": true },
+                "callHierarchyProvider": true,
+                "inlineValueProvider": true,
+                "documentFormattingProvider": true,
+                "documentRangeFormattingProvider": true,
+                "documentOnTypeFormattingProvider": { "firstTriggerCharacter": "\n" },
+                "implementationProvider": true,
                 "referencesProvider": true,
+                "documentHighlightProvider": true,
+                "selectionRangeProvider": true,
+                "foldingRangeProvider": true,
                 "renameProvider": { "prepareProvider": true },
                 "documentSymbolProvider": true,
+                "workspaceSymbolProvider": true,
+                "executeCommandProvider": { "commands": ["emmy.add.doctag", "emmy.disable.code", "emmy.auto.require", "emmy.fix.format"] },
+                "diagnosticProvider": { "identifier": "EmmyLua", "interFileDependencies": false, "workspaceDiagnostics": true },
+                "documentLinkProvider": { "resolveProvider": true },
+                "colorProvider": true,
                 "codeActionProvider": true,
-                "inlayHintProvider": true,
+                "inlayHintProvider": { "resolveProvider": true },
                 "signatureHelpProvider": { "triggerCharacters": ["(", ","] },
                 "semanticTokensProvider": {
                   "legend": {
@@ -181,7 +347,37 @@ public sealed class LspServer
         {
             Items = items.Select(ToDto).ToList(),
         };
-        return JsonSerializer.SerializeToNode(list, LspJson.Options);
+        var response = JsonSerializer.SerializeToNode(list, LspJson.Options);
+        foreach (var entry in response["items"].AsArray())
+            entry["data"] = new JsonObject { ["uri"] = p.TextDocument.Uri, ["offset"] = offset };
+        return response;
+    }
+
+    private JsonNode ResolveCompletion(JsonNode request)
+    {
+        var item = request.DeepClone();
+        if (item["data"]?["uri"]?.GetValue<string>() is not string uri || ServiceFor(uri) is not { } service ||
+            item["data"]?["offset"]?.GetValue<int>() is not int offset || item["label"]?.GetValue<string>() is not string label) return item;
+        var path = UriToPath(uri);
+        if (path == null || service.Workspace.FindFile(path)?.Model is not { } model) return item;
+        var text = model.SyntaxTree.Root.GetText();
+        if (offset < 0 || offset > text.Length) return item;
+        var candidate = service.CompleteInText(text,offset,path).FirstOrDefault(c => c.Label == label);
+        if (candidate == null) return item;
+        var signature = candidate.Type?.DisplayName ?? candidate.Detail;
+        if (signature == null) return item;
+        var lines = new List<string> { label + ": " + signature };
+        if (candidate.Type is FunctionType fn) lines.AddRange(fn.Overloads.Select(o => label + ": " + o.DisplayName));
+        item["detail"] = signature;
+        var documentation=string.Join("\n",lines);
+        if(_completionFormat=="markdown")
+        {
+            var fence="```";
+            while(documentation.Contains(fence,StringComparison.Ordinal)) fence+="`";
+            documentation=$"{fence}lua\n{documentation}\n{fence}";
+        }
+        item["documentation"] = new JsonObject { ["kind"]=_completionFormat, ["value"]=documentation };
+        return item;
     }
 
     private JsonNode Definition(JsonNode @params)
@@ -225,9 +421,13 @@ public sealed class LspServer
             return null;
         }
 
+        var contents=hover.Contents;
+        const string prefix="```lua\n", suffix="\n```";
+        if(_hoverFormat=="plaintext" && contents.StartsWith(prefix,StringComparison.Ordinal) && contents.EndsWith(suffix,StringComparison.Ordinal))
+            contents=contents[prefix.Length..^suffix.Length];
         var dto = new HoverDto
         {
-            Contents = new() { Kind = "markdown", Value = hover.Contents },
+            Contents = new() { Kind = _hoverFormat, Value = contents },
         };
         return JsonSerializer.SerializeToNode(dto, LspJson.Options);
     }
@@ -251,20 +451,77 @@ public sealed class LspServer
         var dto = new SignatureHelpDto
         {
             ActiveParameter = help.ActiveParameter,
-            Signatures =
-            [
-                new SignatureInformationDto
+            ActiveSignature = help.ActiveSignature,
+            Signatures = help.Candidates.DefaultIfEmpty(help).Select(candidate => new SignatureInformationDto
+            {
+                Label = candidate.Label,
+                Parameters = candidate.Parameters.Select(x => new ParameterInformationDto
                 {
-                    Label = help.Label,
-                    Parameters = help.Parameters.Select(x => new ParameterInformationDto
-                    {
-                        Label = x.Label,
-                        Documentation = x.Documentation,
-                    }).ToList(),
-                },
-            ],
+                    Label = x.Label,
+                    Documentation = x.Documentation,
+                }).ToList(),
+            }).ToList(),
         };
         return JsonSerializer.SerializeToNode(dto, LspJson.Options);
+    }
+
+    private JsonNode Highlights(JsonNode args)
+    {
+        var p = args.Deserialize<TextDocumentPositionParams>(LspJson.Options);
+        var (text, path) = Doc(p.TextDocument.Uri);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var ranges = _service.FindReferencesInText(text, ToOffset(text, p.Position), path)
+            .Where(r => string.IsNullOrEmpty(r.FilePath) || string.Equals(r.FilePath.Replace('\\','/'), path.Replace('\\','/'), comparison))
+            .Select(r => r.Range).Distinct().OrderBy(r => r.Start);
+        return JsonSerializer.SerializeToNode(ranges.Select(r => new { range = ToRange(text, r), kind = 1 }), LspJson.Options);
+    }
+
+    private JsonNode SyntaxRanges(JsonNode args, bool selection)
+    {
+        var (text, _) = Doc(args["textDocument"]["uri"].GetValue<string>());
+        var root = LuaParser.Parse(text, _service.Workspace.ParserConfig).Root;
+        var lines = LineIndex.Parse(text);
+        var result = new JsonArray();
+        if (selection)
+        {
+            foreach (var pos in args["positions"].Deserialize<Position[]>(LspJson.Options))
+            {
+                var offset = lines.GetOffset(pos.Line, pos.Character, text);
+                JsonNode parent = null;
+                SourceRange? previous = null;
+                SyntaxElement current = root;
+                while (current != null)
+                {
+                    if (!current.Range.Equals(previous))
+                    {
+                        var item = new JsonObject { ["range"] = JsonSerializer.SerializeToNode(ToRange(text, current.Range), LspJson.Options) };
+                        if (parent != null) item["parent"] = parent;
+                        parent = item;
+                        previous = current.Range;
+                    }
+                    current = (current as SyntaxNode)?.Children.FirstOrDefault(c => c.Start <= offset && offset < c.End);
+                }
+                result.Add(parent);
+            }
+            return result;
+        }
+
+        var seen = new HashSet<(int, int)>();
+        foreach (var n in root.DescendantsAndSelf())
+        {
+            if (n.SyntaxKind is not (LuaSyntaxKind.ClosureExpr or LuaSyntaxKind.IfStat or LuaSyntaxKind.ForStat
+                or LuaSyntaxKind.ForRangeStat or LuaSyntaxKind.WhileStat or LuaSyntaxKind.DoStat or LuaSyntaxKind.RepeatStat
+                or LuaSyntaxKind.TableArrayExpr or LuaSyntaxKind.TableObjectExpr or LuaSyntaxKind.TableEmptyExpr or LuaSyntaxKind.Comment)) continue;
+            var start = lines.GetLineCol(n.Start, text);
+            var last = Math.Min(n.End, text.Length);
+            while (last > n.Start && char.IsWhiteSpace(text[last - 1])) last--;
+            var end = lines.GetLineCol(last, text);
+            if (start is not { } a || end is not { } b || b.Line <= a.Line || !seen.Add((a.Line, b.Line))) continue;
+            var fold = new JsonObject { ["startLine"] = a.Line, ["endLine"] = b.Line };
+            if (n.SyntaxKind == LuaSyntaxKind.Comment) fold["kind"] = "comment";
+            result.Add(fold);
+        }
+        return result;
     }
 
     private JsonNode References(JsonNode @params)
@@ -334,6 +591,82 @@ public sealed class LspServer
         return JsonSerializer.SerializeToNode(new SemanticTokensDto { Data = EncodeTokens(text, tokens) }, LspJson.Options);
     }
 
+    private JsonNode DocumentColors(JsonNode parameters)
+    {
+        var results = new JsonArray();
+        if (_service == null || parameters?["textDocument"]?["uri"]?.GetValue<string>() is not string uri) return results;
+        var (text, _) = Doc(uri);
+        var root = LuaParser.Parse(text, _service.Workspace.ParserConfig).Root;
+        foreach (var token in root.DescendantsAndSelf().SelectMany(n => n.ChildTokens()).Where(t => t.TokenKind is LuaTokenKind.TkString or LuaTokenKind.TkLongString).OrderBy(t => t.Start))
+        {
+            var s = token.Text;
+            for (int i = 0; i < s.Length;)
+            {
+                if (!char.IsAsciiHexDigit(s[i]) || i > 0 && char.IsAsciiLetterOrDigit(s[i-1])) { i++; continue; }
+                int first = i;
+                while (i < s.Length && char.IsAsciiHexDigit(s[i])) i++;
+                if (i-first is not (6 or 8)) continue;
+                double Channel(int offset) => Convert.ToByte(s.Substring(first+offset,2),16)/255d;
+                var color = new { red=Channel(0), green=Channel(2), blue=Channel(4), alpha=i-first == 8 ? Channel(6) : 1d };
+                int start = first > 0 && s[first-1] == '#' ? first-1 : first;
+                var range = ToRange(text,new SourceRange(token.Start+start,i-start));
+                results.Add(JsonSerializer.SerializeToNode(new { range, color },LspJson.Options));
+            }
+        }
+        return results;
+    }
+
+    private JsonNode ColorPresentation(JsonNode parameters)
+    {
+        if (parameters?["range"]?.Deserialize<Range>(LspJson.Options) is not { } range || parameters["color"] is not JsonObject color ||
+            parameters["textDocument"]?["uri"]?.GetValue<string>() is not string uri) return new JsonArray();
+        var (text, _) = Doc(uri);
+        int start = ToOffset(text,range.Start), end = ToOffset(text,range.End);
+        if (start < 0 || end > text.Length || end-start is < 6 or > 9) return new JsonArray();
+        var label = text[start..end];
+        var hex = label.StartsWith('#') ? label[1..] : label;
+        if (hex.Length is not (6 or 8) || !hex.All(char.IsAsciiHexDigit)) return new JsonArray();
+        var newText = label.StartsWith('#') ? "#" : "";
+        foreach (var name in new[] { "red", "green", "blue", "alpha" }.Take(hex.Length/2))
+        {
+            if (color[name] is not JsonValue v || !v.TryGetValue<double>(out var channel) || channel is < 0 or > 1) return new JsonArray();
+            newText += ((int)Math.Round(channel*255,MidpointRounding.AwayFromZero)).ToString("X2");
+        }
+        return JsonSerializer.SerializeToNode(new[] { new { label, textEdit = new { range, newText } } }, LspJson.Options);
+    }
+
+    private JsonNode DocumentLinks(JsonNode parameters)
+    {
+        var links = new JsonArray();
+        if (parameters?["textDocument"]?["uri"]?.GetValue<string>() is not string uri || ServiceFor(uri)?.Workspace is not { } workspace) return links;
+        var (text, path) = Doc(uri);
+        var root = LuaParser.Parse(text, workspace.ParserConfig).Root;
+        foreach (var node in root.DescendantsAndSelf().Where(n => n.SyntaxKind == LuaSyntaxKind.LiteralExpr))
+        {
+            var token = node.FirstToken(LuaTokenKind.TkString) ?? node.FirstToken(LuaTokenKind.TkLongString);
+            if (token == null) continue;
+            var value = SemanticModel.UnquoteLuaString(token.Text);
+            string target = null;
+            if (node.Parent?.Parent is { SyntaxKind: LuaSyntaxKind.RequireCallExpr } call)
+            {
+                if (SemanticModel.ReadRequireModule(call) == value) target = workspace.FindModule(value)?.Path;
+            }
+            else if (value.IndexOfAny(['/', '\\']) >= 0 && !value.StartsWith("\\\\") && !value.StartsWith("//"))
+            {
+                try
+                {
+                    var folder = Path.GetDirectoryName(path);
+                    if (string.IsNullOrEmpty(folder) || !Path.IsPathFullyQualified(folder)) continue;
+                    var file = Path.GetFullPath(value, folder);
+                    if (workspace.FindFile(file) != null || File.Exists(file)) target = file;
+                }
+                catch (Exception e) when (e is ArgumentException or IOException or NotSupportedException) { continue; }
+            }
+            if (target != null) links.Add(JsonSerializer.SerializeToNode(new { range = ToRange(text, token.Range), target = PathToUri(target), data = new {uri,name=value} }, LspJson.Options));
+        }
+        return links;
+    }
+
     private JsonNode DocumentSymbol(JsonNode @params)
     {
         var p = @params.Deserialize<SemanticTokensParams>(LspJson.Options);
@@ -355,19 +688,61 @@ public sealed class LspServer
             return JsonSerializer.SerializeToNode(Array.Empty<InlayHintDto>(), LspJson.Options);
         }
 
-        var (text, _) = Doc(p.TextDocument.Uri);
-        var hints = _service.InlayHintsInText(text);
-        var dtos = hints.Select(h =>
+        var uri=p.TextDocument.Uri;
+        var (text,path)=Doc(uri);
+        var index=LineIndex.Parse(text);
+        var result=new JsonArray();
+        foreach(var hint in DocumentHints(_service,path).OrderBy(h=>h.Offset))
         {
-            var lc = LineIndex.Parse(text).GetLineCol(h.Offset, text) ?? (0, 0);
-            return new InlayHintDto
-            {
-                Position = new Position { Line = lc.Item1, Character = lc.Item2 },
-                Label = h.Label,
-                Kind = h.Kind,
-            };
-        }).ToList();
-        return JsonSerializer.SerializeToNode(dtos, LspJson.Options);
+            _requestToken.ThrowIfCancellationRequested();
+            if(index.GetLineCol(hint.Offset,text) is not { } lc) continue;
+            if(@params["range"]!=null && (lc.CompareTo((p.Range.Start.Line,p.Range.Start.Character))<0 ||
+                lc.CompareTo((p.Range.End.Line,p.Range.End.Character))>=0)) continue;
+            object label=hint.Location==null ? hint.Label : new[]{new {value=hint.Label,location=hint.Location}};
+            result.Add(JsonSerializer.SerializeToNode(new {position=new {line=lc.Item1,character=lc.Item2},label,
+                kind=hint.Kind,paddingRight=hint.Kind==2 && hint.Label.EndsWith(':') || hint.Label is "new" or "await",
+                paddingLeft=hint.Kind==2 && !hint.Label.EndsWith(':') || hint.Label=="override",data=new {uri,offset=hint.Offset}},LspJson.Options));
+        }
+        return result;
+    }
+
+    private sealed record HintView(int Offset,string Label,int Kind,string Tooltip,object Location=null);
+    private IEnumerable<HintView> DocumentHints(LanguageService service,string path)
+    {
+        foreach(var h in service.InlayHints(path)) yield return new(h.Offset,h.Label,h.Kind,h.Tooltip);
+        var ws=service.Workspace;
+        if(!ws.Config.HintsEnabled || !ws.Config.OverrideHint || ws.FindFile(path)?.Model is not { } model) yield break;
+        foreach(var node in model.SyntaxTree.Root.DescendantsAndSelf().Where(n=>n.SyntaxKind==LuaSyntaxKind.FuncStat))
+        {
+            _requestToken.ThrowIfCancellationRequested();
+            if(node.FirstChild(LuaSyntaxKind.IndexExpr) is not { } index || SemanticBuilder.NavigationKey(index) is not { } key ||
+               node.FirstChild(LuaSyntaxKind.ClosureExpr)?.FirstChild(LuaSyntaxKind.ParamList)?.FirstToken(LuaTokenKind.TkRightParen) is not { } close) continue;
+            var site=model.Builder.MethodSites.FirstOrDefault(s=>s.Range.Start==key.Start);
+            if(site.Class==null || BaseMethod(ws,site.Class,site.Member) is not { } parent) continue;
+            yield return new(close.End,"override",1,$"{site.Class}.{site.Member} overrides a base member",new {uri=PathToUri(parent.Path),range=parent.Range});
+        }
+    }
+
+    private JsonNode ResolveHint(JsonNode args)
+    {
+        if(args is not JsonObject item || item["data"] is not JsonObject data || !IsString(data["uri"],out var uri) ||
+           data["offset"] is not JsonValue off || !off.TryGetValue<int>(out var offset) ||
+           !IsString(item["label"] is JsonArray {Count:1} parts ? parts[0]?["value"] : item["label"],out var label)) throw new JsonException();
+        var result=(JsonObject)item.DeepClone();
+        result.Remove("tooltip");
+        var service=ServiceFor(uri);
+        var path=UriToPath(uri);
+        if(service?.Workspace.FindFile(path)?.Model is not { } model) return result;
+        var text=model.SyntaxTree.Root.GetText();
+        if(offset<0 || offset>text.Length || item["position"]?.Deserialize<Position>(LspJson.Options) is not { } pos || ToOffset(text,pos)!=offset) return result;
+        var hint=DocumentHints(service,path).FirstOrDefault(h=>h.Offset==offset && h.Label==label && h.Kind==(int)item["kind"]);
+        if(hint!=null) result["tooltip"]=hint.Tooltip;
+        if(result["label"] is JsonArray {Count:1} labels && labels[0] is JsonObject part)
+        {
+            part.Remove("location");
+            if(hint?.Location!=null) part["location"]=JsonSerializer.SerializeToNode(hint.Location,LspJson.Options);
+        }
+        return result;
     }
 
     private JsonNode CodeAction(JsonNode @params)
@@ -423,7 +798,10 @@ public sealed class LspServer
             return null;
         }
 
-        return JsonSerializer.SerializeToNode(ToRange(text, loc.Range), LspJson.Options);
+        var selection = _service.FindReferencesInText(text,offset,path)
+            .FirstOrDefault(r => (string.IsNullOrEmpty(r.FilePath) || string.Equals(r.FilePath,path,StringComparison.OrdinalIgnoreCase)) &&
+                r.Range.Start <= offset && offset < r.Range.End);
+        return JsonSerializer.SerializeToNode(ToRange(text, selection?.Range ?? loc.Range), LspJson.Options);
     }
 
     private static DocumentSymbolDto ToDto(DocumentSymbol symbol, string text) => new()
@@ -457,14 +835,14 @@ public sealed class LspServer
             return;
         }
 
+        _versions[p.TextDocument.Uri]=p.TextDocument.Version;
         _openDocs[p.TextDocument.Uri] = p.TextDocument.Text;
         var path = UriToPath(p.TextDocument.Uri);
         if (path is not null)
         {
-            _service?.UpdateDocument(path, p.TextDocument.Text);
+            ServiceFor(p.TextDocument.Uri)?.UpdateDocument(path, p.TextDocument.Text);
         }
 
-        _ = PublishDiagnosticsAsync(p.TextDocument.Uri);
     }
 
     private void DidChange(JsonNode @params)
@@ -482,14 +860,14 @@ public sealed class LspServer
             current = ApplyChange(current, change);
         }
 
+        _versions[uri]=p.TextDocument.Version;
         _openDocs[uri] = current;
         var path = UriToPath(uri);
         if (path is not null)
         {
-            _service?.UpdateDocument(path, current);
+            ServiceFor(uri)?.UpdateDocument(path, current);
         }
 
-        _ = PublishDiagnosticsAsync(uri);
     }
 
     private void DidClose(JsonNode @params)
@@ -500,6 +878,7 @@ public sealed class LspServer
             return;
         }
 
+        _versions.Remove(p.TextDocument.Uri);
         _openDocs.Remove(p.TextDocument.Uri);
     }
 
@@ -597,25 +976,21 @@ public sealed class LspServer
         return new Uri(Path.GetFullPath(path)).AbsoluteUri;
     }
 
-    private async Task PublishDiagnosticsAsync(string uri)
+    private async Task PublishDiagnosticsAsync(string uri, bool clear = false)
     {
-        if (_service is null || _output is null)
+        var service = ServiceFor(uri);
+        clear |= service == null;
+        if (_output is null)
         {
             return;
         }
 
-        var (text, path) = Doc(uri);
-        var diags = _service.DiagnosticsInText(text, path);
+        var (text, path) = clear ? (string.Empty, null) : Doc(uri);
+        IReadOnlyList<SemanticDiagnostic> diags = clear ? [] : service.DiagnosticsInText(text, path);
         var dto = new PublishDiagnosticsParams
         {
             Uri = uri,
-            Diagnostics = diags.Select(d => new DiagnosticDto
-            {
-                Range = ToRange(text, d.Range),
-                Code = d.Code,
-                Message = d.Message,
-                Severity = d.Code.Contains("error", StringComparison.OrdinalIgnoreCase) ? 1 : 2,
-            }).ToList(),
+            Diagnostics = DiagnosticItems(text,diags),
         };
         var msg = new RpcMessage
         {

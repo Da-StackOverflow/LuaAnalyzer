@@ -1,0 +1,104 @@
+using LuaAnalyzer.Parser;
+using static LuaAnalyzer.Parser.LuaSyntaxKind;
+namespace LuaAnalyzer.Analysis;
+
+public sealed partial class SemanticBuilder
+{
+    private static LuaType IteratedValue(LuaType type)
+    {
+        if (type is NullableType optional) return optional.Inner;
+        if (type is UnionType union) return LuaType.UnionOf(union.Types.Where(t => !t.Equals(LuaType.Nil)).ToArray());
+        return type;
+    }
+
+    private static LuaType[] TableIteration(LuaType table, bool sequential)
+    {
+        var integer = LuaType.Integer;
+        if (table is ArrayType array) return [integer, IteratedValue(array.Element)];
+        if (table is GenericType dict && dict.Base.DisplayName == "table" && dict.Args.Count == 2)
+            return [sequential ? integer : dict.Args[0], IteratedValue(dict.Args[1])];
+        var keys = new List<LuaType>();
+        var values = new List<LuaType>();
+        if (table is ObjectType obj)
+        {
+            if (sequential)
+            {
+                var slots = obj.Fields.Where(f => FieldKey(f) is long).ToLookup(f => (long)FieldKey(f));
+                for (long i = 1; slots[i].LastOrDefault() is { } field && !field.ValueType.Equals(LuaType.Nil); i++)
+                    values.Add(IteratedValue(field.ValueType));
+                foreach (var field in obj.Fields.Where(f => FieldKey(f) == null && f.KeyType != null && TypeCheck.IsAssignable(f.KeyType, integer)))
+                    values.Add(IteratedValue(field.ValueType));
+            }
+            else
+            {
+                foreach (var field in obj.Fields)
+                {
+                    if (field.ValueType.Equals(LuaType.Nil)) continue;
+                    if (obj.OwnKeys != null && field.Name != null && !obj.OwnKeys.Contains(field.Name)) continue;
+                    if (obj.Metatable != null && FieldKey(field) == null) continue;
+                    keys.Add(FieldKey(field) switch { long => integer, bool => LuaType.Boolean, string => LuaType.String, _ => field.KeyType ?? LuaType.Unknown });
+                    values.Add(IteratedValue(field.ValueType));
+                }
+            }
+        }
+        var key = sequential ? integer : keys.Count == 0 ? LuaType.Unknown : LuaType.UnionOf(keys.ToArray());
+        var value = values.Count == 0 ? LuaType.Unknown : values.All(t => t is ObjectType)
+            ? JoinTableFields(values.ToArray()) : LuaType.UnionOf(values.ToArray());
+        return [key, value];
+    }
+
+    private IReadOnlyList<LuaType> IteratorReturns(LuaType step, LuaType status, SyntaxNode site)
+    {
+        if (step == null) return [];
+        var resolved = ResolveAlias(step);
+        var fn = resolved as FunctionType ?? (resolved as ObjectType)?.CallSignature;
+        if (fn == null) return [];
+        return status == null ? fn.Returns : BindSlots(fn, [new(site, status)], false).Returns;
+    }
+
+    private void BindIteration(SyntaxNode loop, State state)
+    {
+        if (Operands(loop).FirstOrDefault() is not { } iterator) return;
+        var scope = _root.InnermostAt(loop.Start);
+        var outer = scope.Parent ?? scope;
+        LuaType SourceType(SyntaxNode expr) => expr.SyntaxKind is TableObjectExpr or TableArrayExpr
+            ? InitializeTable(expr, new State(state), state) : UnwrapModule(InferExpr(expr, outer));
+        var status = Operands(loop).ElementAtOrDefault(1);
+        IReadOnlyList<LuaType> types;
+        if (iterator.SyntaxKind == NameExpr && iterator.NameText() == "next" && VisibleDeclaration(iterator) == null && status != null)
+            types = TableIteration(SourceType(status), false);
+        else if (iterator.SyntaxKind == CallExpr && Operands(iterator).FirstOrDefault() is { SyntaxKind: NameExpr } fn &&
+            fn.NameText() is "pairs" or "ipairs" && VisibleDeclaration(fn) == null &&
+            iterator.FirstChild(CallArgList) is { } args && Operands(args).FirstOrDefault() is { } source)
+        {
+            var type = SourceType(source);
+            if (fn.NameText() == "pairs" && type is ObjectType { Metatable: ObjectType meta } &&
+                meta.Fields.FirstOrDefault(f => f.Name == "__pairs")?.ValueType is FunctionType factory)
+            {
+                var produced = BindSlots(factory, [new(source, type)], false).Returns;
+                types = IteratorReturns(produced.FirstOrDefault(), produced.ElementAtOrDefault(1), source);
+            }
+            else types = TableIteration(type, fn.NameText() == "ipairs");
+        }
+        else
+        {
+            var step = SourceType(iterator);
+            var stateType = status == null ? null : SourceType(status);
+            if (status == null && iterator.SyntaxKind == CallExpr && Operands(iterator).FirstOrDefault() is { } target &&
+                SourceType(target) is FunctionType factory)
+                stateType = Instantiate(factory, iterator, outer).Returns.ElementAtOrDefault(1);
+            types = IteratorReturns(step, stateType, status ?? iterator);
+        }
+        var index = 0;
+        foreach (var token in loop.ChildTokens().Where(t => t.TokenKind == LuaTokenKind.TkName))
+        {
+            var type = types.ElementAtOrDefault(index++) ?? LuaType.Unknown;
+            var symbol = scope.Symbols.FirstOrDefault(s => s.Range.Start == token.Start);
+            if (symbol == null) continue;
+            symbol.Type = IteratedValue(type);
+            state[symbol] = symbol.Type;
+            state.Tables.Remove(symbol);
+            state.KnownConstants.Remove(symbol);
+        }
+    }
+}

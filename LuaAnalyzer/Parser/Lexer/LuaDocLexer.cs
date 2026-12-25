@@ -808,7 +808,7 @@ public sealed class LuaDocLexer
         "async" => LuaTokenKind.TkTagAsync,
         "cast" => LuaTokenKind.TkTagCast,
         "deprecated" => LuaTokenKind.TkTagDeprecated,
-        "private" or "protected" or "public" or "package" or "public" => LuaTokenKind.TkTagVisibility,
+        "private" or "protected" or "public" or "package" or "internal" => LuaTokenKind.TkTagVisibility,
         "readonly" => LuaTokenKind.TkTagReadonly,
         "diagnostic" => LuaTokenKind.TkTagDiagnostic,
         "meta" => LuaTokenKind.TkTagMeta,

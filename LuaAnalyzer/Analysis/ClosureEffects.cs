@@ -1,0 +1,196 @@
+using LuaAnalyzer.Parser;
+using static LuaAnalyzer.Parser.LuaSyntaxKind;
+namespace LuaAnalyzer.Analysis;
+
+public sealed partial class SemanticBuilder
+{
+    private readonly HashSet<int> _activeClosures = [];
+    private readonly Dictionary<(int Context, int Site), int> _allocations = [];
+    private int _context;
+    private readonly Dictionary<(int Context, Point Point, int Site), int> _calls = [];
+    private readonly Dictionary<Symbol, LuaType> _callbackTypes = [];
+    private int _remainingCalls = 512;
+
+    // Stable per call site, including when the flow worklist revisits a call.
+    private int Allocation(int site)
+    {
+        if (_foreignAllocation != null) return _foreignAllocation(_context, site);
+        if (_context == 0) return site;
+        if (!_allocations.TryGetValue((_context, site), out var id))
+            _allocations[(_context, site)] = id = -1 - _allocations.Count;
+        return id;
+    }
+
+    private sealed record ClosureTarget(int Id, SyntaxNode Node, FunctionType Signature,
+        Dictionary<Symbol, Symbol> Cells = null);
+    private readonly Dictionary<(int, Symbol), Symbol> _cells = [];
+    private readonly Dictionary<SourceRange, Dictionary<int, ClosureTarget>> _returnedFunctions = [];
+
+    private static void CopyBinding(State state, Symbol from, Symbol to)
+    {
+        state[to] = state.GetValueOrDefault(from, from.Type);
+        void Copy<T>(Dictionary<Symbol,T> map)
+        {
+            if (map.TryGetValue(from, out var value)) map[to] = value;
+            else map.Remove(to);
+        }
+        Copy(state.Tables);
+        Copy(state.Functions);
+        Copy(state.KnownConstants);
+    }
+
+    // A synthetic symbol keeps each upvalue in the ordinary path-sensitive flow state.
+    private ClosureTarget Escape(ClosureTarget target, SyntaxNode owner, State state)
+    {
+        if (target.Cells != null || target.Node.Start < owner.Start || target.Node.End > owner.End) return target;
+        var cells = new Dictionary<Symbol, Symbol>();
+        foreach (var use in target.Node.Descendants().Where(n => n.SyntaxKind == NameExpr))
+        {
+            var s = VisibleDeclaration(use);
+            if (s == null || s.Range.Start < owner.Start || s.Range.Start >= target.Node.Start || cells.ContainsKey(s)) continue;
+            if (!_cells.TryGetValue((_context, s), out var cell))
+                _cells[(_context, s)] = cell = new Symbol { Name = s.Name, Kind = s.Kind, Range = s.Range, Type = s.Type };
+            cells[s] = cell;
+            CopyBinding(state, s, cell);
+        }
+        return target with { Id = Allocation(target.Node.Start), Cells = cells };
+    }
+
+    private ClosureTarget FunctionValue(SyntaxNode expr, State state)
+    {
+        if (expr?.SyntaxKind == IndexExpr && IndexKey(expr) is { } key &&
+            TableIdentity(Operands(expr).FirstOrDefault(), state) is int parent)
+            return state.Methods.GetValueOrDefault((parent, key));
+        if (expr?.SyntaxKind == CallExpr && _returnedFunctions.TryGetValue(expr.Range, out var slots))
+            return slots.GetValueOrDefault(0);
+        if (expr?.SyntaxKind == ClosureExpr)
+            return new(Allocation(expr.Start), expr, InferExpr(expr, _root.InnermostAt(expr.Start)) as FunctionType);
+        if (expr?.SyntaxKind != NameExpr || VisibleDeclaration(expr) is not { } symbol) return null;
+        if (state.Functions.TryGetValue(symbol, out var known)) return known;
+        if (state.ContainsKey(symbol) || symbol.Syntax?.Parent?.SyntaxKind != LocalFuncStat ||
+            symbol.Syntax.Parent.FirstChild(ClosureExpr) is not { } closure) return null;
+        return new(closure.Start, closure, symbol.Type as FunctionType);
+    }
+
+    private void ApplyCallEffects(SyntaxNode call, State caller)
+    {
+        if (Operands(call).FirstOrDefault() is { SyntaxKind: CallExpr } factory)
+            ApplyCallEffects(factory, caller);
+        ApplySequenceCall(call, caller);
+        if (_remainingCalls <= 0 || _activeClosures.Count >= 24 ||
+            call.FirstChild(CallArgList) is not { } list) return;
+        if (FunctionValue(Operands(call).FirstOrDefault(), caller) is not { } fn)
+        {
+            ApplyImported(call, caller);
+            return;
+        }
+        var closure = fn.Node;
+        if (closure?.SyntaxKind != ClosureExpr || closure.FirstChild(Block) is not { } body ||
+            !_activeClosures.Add(closure.Start)) return;
+        var point = _flowPoint;
+        var previous = _context;
+        var reads = _flowReads;
+        var keys = _keyReads;
+        var scope = _root.InnermostAt(closure.Start);
+        var frame = new State(caller);
+        try
+        {
+            _remainingCalls--;
+            var args = Operands(list).ToArray();
+            int index = 0;
+            foreach (var parameter in scope.Symbols.Where(s => s.Kind == SymbolKind.Param).OrderBy(s => s.Range.Start))
+            {
+                var arg = args.ElementAtOrDefault(index++);
+                frame[parameter] = arg == null ? LuaType.Nil : InferExpr(arg, _root.InnermostAt(arg.Start));
+                if (arg?.SyntaxKind is TableEmptyExpr or TableObjectExpr or TableArrayExpr)
+                {
+                    frame.Tables[parameter] = Allocation(arg.Start);
+                    frame[parameter] = arg.SyntaxKind == TableEmptyExpr ? new ObjectType([]) : InitializeTable(arg, frame, caller);
+                }
+                else if (TableIdentity(arg, caller) is int id) frame.Tables[parameter] = id;
+                if (closure.Parent?.SyntaxKind == CallArgList && parameter.Type.Equals(LuaType.Unknown) && arg != null &&
+                    !frame[parameter].Equals(LuaType.Unknown))
+                {
+                    var actual = frame[parameter];
+                    _callbackTypes[parameter] = !_callbackTypes.TryGetValue(parameter, out var prior) ? actual :
+                        prior is ObjectType && actual is ObjectType ? JoinTableFields([prior, actual]) : LuaType.UnionOf(prior, actual);
+                }
+                if (FunctionValue(arg, caller) is { } callback) frame.Functions[parameter] = callback;
+                if (KnownKey(arg) is { } key) frame.KnownConstants[parameter] = key;
+            }
+            var infer = fn.Signature is FunctionType { Returns.Count: 0, Overloads.Count: 0 };
+            if (infer && fn.Signature is FunctionType signature)
+            {
+                var callScope = _root.InnermostAt(call.Start);
+                CheckCallArgs(call, Instantiate(signature, call, callScope), callScope);
+            }
+            var callKey = (previous, point, call.Start);
+            if (!_calls.TryGetValue(callKey, out _context)) _calls[callKey] = _context = _calls.Count + 1;
+            _flowReads = [];
+            _keyReads = [];
+            var exits = new Dictionary<Point, (LuaType Type, int? Child)[]>();
+            var paths = new Dictionary<Point, Dictionary<int, ClosureTarget>>();
+            if (fn.Cells != null)
+                foreach (var (s, cell) in fn.Cells) CopyBinding(frame, cell, s);
+            var output = AnalyzeBlock(body, frame, true, infer ? (p, edge) =>
+                exits[p] = CaptureReturns(p.Statement, edge, closure, paths[p] = []) : null);
+            if (output == null) return;
+            if (fn.Cells != null)
+                foreach (var (s, cell) in fn.Cells) CopyBinding(output, s, cell);
+            if (paths.Count > 0)
+                _returnedFunctions[call.Range] = paths.Values.First().Where(k => paths.Values.All(path =>
+                    path.GetValueOrDefault(k.Key)?.Id == k.Value.Id)).ToDictionary();
+            foreach (var cell in _cells.Values.Where(output.ContainsKey))
+            {
+                caller[cell] = output[cell];
+                if (output.Tables.TryGetValue(cell, out var table)) caller.Tables[cell] = table;
+                else caller.Tables.Remove(cell);
+                if (output.KnownConstants.TryGetValue(cell, out var constant)) caller.KnownConstants[cell] = constant;
+                else caller.KnownConstants.Remove(cell);
+                if (output.Functions.TryGetValue(cell, out var function)) caller.Functions[cell] = function;
+                else caller.Functions.Remove(cell);
+            }
+            // Only propagate objects reachable from the caller, never the callee's locals.
+            foreach (var symbol in caller.Tables.Keys.ToArray())
+            {
+                if (output.TryGetValue(symbol, out var value)) caller[symbol] = value;
+                if (output.Tables.TryGetValue(symbol, out var current)) caller.Tables[symbol] = current;
+                else caller.Tables.Remove(symbol);
+            }
+            var pending = new Stack<int>(caller.Tables.Values);
+            if (infer && exits.Values.Any(path => path.Length > 0))
+            {
+                var results = MergeReturns(exits.Values.ToArray());
+                _unpacked[call.Range] = results;
+                _sequenceResults[call.Range] = results[0];
+                foreach (var item in results)
+                    if (item.Child is int id) pending.Push(id);
+            }
+            var seen = new HashSet<int>();
+            while (pending.TryPop(out var parent))
+            {
+                if (!seen.Add(parent)) continue;
+                foreach (var link in caller.Links.Keys.Where(k => k.Table == parent).ToArray()) caller.Links.Remove(link);
+                foreach (var (link, dest) in output.Links.Where(k => k.Key.Table == parent)) caller.Links[link] = dest;
+                foreach (var key in caller.Methods.Keys.Where(k => k.Parent == parent).ToArray()) caller.Methods.Remove(key);
+                foreach (var (key, method) in output.Methods.Where(k => k.Key.Parent == parent).ToArray())
+                    caller.Methods[key] = method;
+                foreach (var edge in caller.Children.Keys.Where(k => k.Parent == parent).ToArray()) caller.Children.Remove(edge);
+                foreach (var (edge, child) in output.Children)
+                {
+                    if (edge.Parent != parent) continue;
+                    caller.Children[edge] = child;
+                    pending.Push(child);
+                }
+            }
+        }
+        finally
+        {
+            _flowReads = reads;
+            _keyReads = keys;
+            _context = previous;
+            _flowPoint = point;
+            _activeClosures.Remove(closure.Start);
+        }
+    }
+}

@@ -142,6 +142,10 @@ public sealed class GlobalSymbolTable
             return;
         }
 
+        foreach (var op in incoming.Operators)
+            if (!existing.Operators.Contains(op)) existing.Operators.Add(op);
+        foreach (var parent in incoming.BaseTypes)
+            if (!existing.BaseTypes.Contains(parent)) existing.BaseTypes.Add(parent);
         foreach (var b in incoming.Bases)
         {
             if (!existing.Bases.Contains(b))
@@ -150,6 +154,8 @@ public sealed class GlobalSymbolTable
             }
         }
 
+        foreach (var (name, value) in incoming.GenericDefaults) existing.GenericDefaults.TryAdd(name, value);
+        foreach (var (name, value) in incoming.GenericBounds) existing.GenericBounds.TryAdd(name, value);
         foreach (var g in incoming.Generics)
         {
             if (!existing.Generics.Contains(g))
@@ -184,6 +190,9 @@ public sealed class GlobalSymbolTable
         }
 
         existing.BaseType ??= incoming.BaseType;
+        existing.Constants.UnionWith(incoming.Constants);
+        foreach(var (value,name) in incoming.ConstantNames) existing.ConstantNames.TryAdd(value,name);
+        existing.HasDynamicValues |= incoming.HasDynamicValues;
         foreach (var field in incoming.Fields)
         {
             if (existing.Fields.All(f => f.Name != field.Name))

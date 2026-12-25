@@ -6,7 +6,7 @@ public sealed class LuaFile
 {
     public required string Path { get; init; }
     public required string Text { get; init; }
-    public required SemanticModel Model { get; init; }
+    public required SemanticModel Model { get; set; }
     public string ModuleName { get; init; } = "";
     public LuaType ExportType { get; set; } = LuaType.Unknown;
 }
@@ -28,8 +28,9 @@ public sealed class Workspace
         IEnumerable<string> roots = null,
         IEnumerable<string> patterns = null,
         ParserConfig parserConfig = null,
-        Emmyrc emmyrc = null)
+        Emmyrc emmyrc = null, IEnumerable<string> libraryRoots = null)
     {
+        _libraries = (libraryRoots ?? []).Select(NormalizeDir).Where(s => s.Length > 0).OrderByDescending(s => s.Length).ToArray();
         Config = emmyrc ?? Emmyrc.Default;
         Roots = (roots ?? []).Select(NormalizeDir).Where(d => d.Length > 0).ToArray();
         Patterns = (patterns ?? Config.RequirePattern).ToArray();
@@ -45,7 +46,7 @@ public sealed class Workspace
     /// </summary>
     public static Workspace OpenProject(string luaScriptsRoot, Emmyrc emmyrc = null)
     {
-        var config = emmyrc ?? Emmyrc.Default;
+        var config = emmyrc ?? ProjectConfig.Load(luaScriptsRoot) ?? Emmyrc.Default;
         var baseDir = NormalizeDir(luaScriptsRoot);
         var roots = new List<string>();
         foreach (var name in config.WorkspaceRoots)
@@ -62,7 +63,8 @@ public sealed class Workspace
             roots.Add(baseDir);
         }
 
-        var ws = new Workspace(roots, config.RequirePattern, config.CreateParserConfig(), config);
+        var ws = new Workspace(roots, config.RequirePattern, config.CreateParserConfig(), config,
+            config.Library.Select(lib => Path.Combine(baseDir, lib)));
         foreach (var root in roots)
         {
             ws.AddDirectory(root);
@@ -111,7 +113,8 @@ public sealed class Workspace
             return;
         }
 
-        foreach (var file in Directory.EnumerateFiles(dir, "*.lua", SearchOption.AllDirectories))
+        foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
+            .Where(f => Config.Extensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)))
         {
             if (Config.ShouldIgnore(file))
             {
@@ -127,7 +130,7 @@ public sealed class Workspace
     public void Analyze()
     {
         var globals = new GlobalSymbolTable();
-        StdLib.Register(globals);
+        StdLib.Register(globals, Config.RuntimeVersion);
         foreach (var file in _files)
         {
             globals.AddFrom(file.Model, file.Path);
@@ -135,39 +138,45 @@ public sealed class Workspace
 
         Symbols = globals;
 
-        foreach (var file in _files)
+        var dependencies = _files.ToDictionary(f => f, f => f.Model.SyntaxTree.Root.DescendantsAndSelf()
+            .Where(n => n.SyntaxKind == LuaSyntaxKind.RequireCallExpr).Select(SemanticModel.ReadRequireModule)
+            .Where(m => m != null).Select(FindModule).Where(d => d != null).Distinct().ToArray());
+        var reverse = _files.ToDictionary(f => f, _ => new List<LuaFile>());
+        foreach (var (file, imports) in dependencies)
         {
-            file.ExportType = InferExportType(file.Model);
+            file.ExportType = LuaType.Unknown;
+            foreach (var imported in imports) reverse[imported].Add(file);
         }
-
+        var pending = new Queue<LuaFile>(_files.OrderBy(f => dependencies[f].Length));
+        var queued = pending.ToHashSet();
+        var passes = new Dictionary<LuaFile,int>();
+        while (pending.TryDequeue(out var file))
+        {
+            queued.Remove(file);
+            // Bound recursive exports such as modules returning tables containing one another.
+            if (passes.GetValueOrDefault(file) >= _files.Count + 1) continue;
+            passes[file] = passes.GetValueOrDefault(file) + 1;
+            file.Model = new SemanticBuilder(file.Model.SyntaxTree, Config).Build(this, Symbols, file.Path);
+            var export = InferExportType(file.Model);
+            if (export is ModuleType module) export = module.ExportType;
+            if (file.ExportType.Equals(export)) continue;
+            file.ExportType = export;
+            foreach (var consumer in reverse[file]) if (queued.Add(consumer)) pending.Enqueue(consumer);
+        }
         var allDiagnostics = new List<SemanticDiagnostic>();
         foreach (var file in _files)
         {
-            file.Model.AttachWorkspace(this, Symbols);
-            file.ExportType = InferExportType(file.Model);
             allDiagnostics.AddRange(file.Model.Diagnostics);
-            allDiagnostics.AddRange(CollectUnresolvedRequires(file));
         }
 
-        Diagnostics = allDiagnostics.Where(d => Config.IsDiagnosticEnabled(d.Code)).ToArray();
+        // Each model already applied its file overrides and scoped suppressions.
+        Diagnostics = allDiagnostics.ToArray();
     }
 
     public void AnalyzeFile(string path)
     {
-        var full = NormalizePath(path);
-        var file = FindFile(full);
-        if (file is null)
-        {
-            Analyze();
-            return;
-        }
-
-        StdLib.Register(Symbols);
-        Symbols.AddFrom(file.Model, file.Path);
-        file.Model.AttachWorkspace(this, Symbols);
-        file.ExportType = InferExportType(file.Model);
-        var extras = CollectUnresolvedRequires(file).Where(d => Config.IsDiagnosticEnabled(d.Code));
-        Diagnostics = file.Model.Diagnostics.Concat(extras).Where(d => Config.IsDiagnosticEnabled(d.Code)).ToArray();
+        // Class and alias references need not use require, so rebuild the full declaration index.
+        Analyze();
     }
 
     public LuaFile FindModule(string modulePath)
@@ -208,12 +217,18 @@ public sealed class Workspace
         return _byPath.GetValueOrDefault(full);
     }
 
+    private readonly string[] _libraries;
+    internal string LibraryOf(string path) => path == null ? null : _libraries.FirstOrDefault(root =>
+        NormalizePath(path).StartsWith(root + "/", StringComparison.OrdinalIgnoreCase));
+    internal static bool SamePath(string a, string b) => a != null && b != null &&
+        string.Equals(NormalizePath(a), NormalizePath(b), StringComparison.OrdinalIgnoreCase);
+
     public string InferModuleName(string path)
     {
         var full = NormalizePath(path);
-        foreach (var root in Roots)
+        foreach (var root in _libraries.Concat(Roots))
         {
-            if (full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            if (full.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase))
             {
                 var relative = full[root.Length..].TrimStart('/', '\\').Replace('\\', '/');
                 var rootName = Path.GetFileName(root.TrimEnd('/', '\\'));
@@ -349,6 +364,19 @@ public sealed class Workspace
     private static LuaType AnnotateExport(SemanticModel model, SyntaxNode expr)
     {
         var inferred = model.InferExpression(expr);
+        if (expr.SyntaxKind is LuaSyntaxKind.TableObjectExpr or LuaSyntaxKind.TableEmptyExpr)
+        {
+            var fields = new List<ObjectField>();
+            foreach (var field in expr.ChildrenOfKind(LuaSyntaxKind.TableFieldAssign))
+            {
+                var token = SemanticBuilder.KeyToken(field);
+                if (token == null) return LuaType.Table;
+                if (token.TokenKind == LuaTokenKind.TkInt) continue;
+                var value = field.ChildNodes().LastOrDefault(n => SemanticModel.IsExpression(n.SyntaxKind));
+                if (value != null) fields.Add(new ObjectField(SemanticModel.UnquoteLuaString(token.Text), AnnotateExport(model, value)));
+            }
+            return new ObjectType(fields);
+        }
         if (expr.SyntaxKind == LuaSyntaxKind.NameExpr)
         {
             var name = expr.NameText();
@@ -360,10 +388,7 @@ public sealed class Workspace
                     return LuaType.Named(cls.Name);
                 }
 
-                foreach (var c in model.Classes)
-                {
-                    return LuaType.Named(c.Name);
-                }
+                if (model.Builder.LocalExport(expr) is { } export) return export;
 
                 var tagged = model.FindSymbol(name);
                 if (tagged?.Type is NamedType nt)
@@ -395,26 +420,4 @@ public sealed class Workspace
         return true;
     }
 
-    private IEnumerable<SemanticDiagnostic> CollectUnresolvedRequires(LuaFile file)
-    {
-        foreach (var call in file.Model.SyntaxTree.Root.DescendantsAndSelf()
-                     .Where(n => n.SyntaxKind == LuaSyntaxKind.RequireCallExpr))
-        {
-            var module = SemanticModel.ReadRequireModule(call);
-            if (module is null)
-            {
-                continue;
-            }
-
-            if (FindModule(module) is null)
-            {
-                yield return new()
-                {
-                    Code = "unresolved-require",
-                    Message = $"cannot resolve module '{module}'",
-                    Range = call.Range,
-                };
-            }
-        }
-    }
 }

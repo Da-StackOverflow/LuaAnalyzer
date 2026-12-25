@@ -8,6 +8,46 @@ if (args.Length == 0)
     return 0;
 }
 
+if (args[0] is "--schema" or "--docs")
+{
+    bool html=args[0]=="--docs" && args.Length>=3 && args[1]=="--html";
+    if (html ? args.Length!=3 && !(args.Length==5 && args[3]=="-o") : args.Length!=2) { PrintHelp(); return 2; }
+    try
+    {
+        var source=args[html?2:1];
+        if (args[0] == "--schema") Console.Write(SchemaAnnotations.ConvertFile(source));
+        else
+        {
+            IEnumerable<(string Module,SemanticModel Model)> modules;
+            if(Directory.Exists(source))
+            {
+                var project=Workspace.OpenProject(Path.GetFullPath(source));
+                project.Analyze();
+                modules=project.Files.Select(f=>(string.IsNullOrEmpty(f.ModuleName)?Path.GetRelativePath(source,f.Path):f.ModuleName,f.Model));
+            }
+            else modules=[(Path.GetFileName(source),SemanticModel.Analyze(File.ReadAllText(source)))];
+            var content=html ? HtmlDocumentation.Render(modules) : ApiDocumentation.Markdown(modules);
+            if(html && args.Length==5)
+            {
+                using var stream=new FileStream(args[4],FileMode.CreateNew,FileAccess.Write);
+                using var writer=new StreamWriter(stream);
+                writer.Write(content);
+            }
+            else Console.Write(content);
+        }
+        return 0;
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or ArgumentException)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 2;
+    }
+}
+
+if (args.Contains("--format") && !args.Contains("--help") && !args.Contains("-h"))
+    return FormatterCommand.Run(args,Console.In,Console.Out,Console.Error);
+var check = false;
+var json = false;
 var dumpTokens = false;
 var dumpTree = false;
 var dumpSemantic = false;
@@ -25,6 +65,10 @@ for (var i = 0; i < args.Length; i++)
         case "--help" or "-h":
             PrintHelp();
             return 0;
+        case "--check": check = true; break;
+        case "--json": json = true; break;
+        case "--lua55": level = LuaLanguageLevel.Lua55; break;
+        case "--format": PrintHelp(); return 0;
         case "--dump-tokens":
             dumpTokens = true;
             break;
@@ -74,6 +118,27 @@ if (path is null && workspaceRoot is null)
 }
 
 var config = new ParserConfig(level);
+if (check || json)
+{
+    if (!check || (path != null && workspaceRoot != null)) { PrintHelp(); return 2; }
+    try
+    {
+        if (workspaceRoot != null)
+        {
+            if (!Directory.Exists(workspaceRoot)) { Console.Error.WriteLine("Workspace not found: " + workspaceRoot); return 2; }
+            var project = Workspace.OpenProject(Path.GetFullPath(workspaceRoot));
+            project.Analyze();
+            return DiagnosticReport.Write(project.Files.Select(f => (f.Path,f.Model)),Console.Out,json);
+        }
+        var model = SemanticModel.Analyze(File.ReadAllText(path),config,new Emmyrc { RuntimeVersion=level });
+        return DiagnosticReport.Write([(Path.GetFullPath(path),model)],Console.Out,json);
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 2;
+    }
+}
 var text = path is not null && File.Exists(path) ? File.ReadAllText(path) : "";
 if (path is not null && !File.Exists(path) && workspaceRoot is null)
 {
@@ -163,7 +228,23 @@ static void PrintHelp()
           --dump-tree     parse and print the syntax tree
           --dump-semantic analyze symbols, types, diagnostics
           --workspace <dir>  LuaScripts root; uses built-in .emmyrc defaults
-          --lua51|--lua52|--lua53|--lua54|--luajit
+          --schema <schema.json>  emit EmmyLua annotations to stdout
+          --docs <file.lua|dir>  emit Markdown API documentation to stdout
+          --docs --html <file.lua|dir> [-o api.html]  offline API index; output file must be new
+          --format [files...]  print formatted Lua; defaults to stdin
+          --stdin [--stdin-filename PATH]  read Lua from standard input
+          --format --check | --list-different [--json]  report formatting differences
+          --verify             check formatting idempotence
+          --write | -o FILE    update inputs explicitly or write one output
+          --config FILE        read formatter TOML/JSON scalar options
+          --dump-default-config | --init [PATH] | --explain-config PATH
+          --include GLOB | --exclude GLOB   filter Lua and Luau paths
+          --include-hidden --no-ignore --follow-symlinks --no-recursive
+          --level VERSION      formatter syntax level, e.g. lua55 or lua-jit3
+          --tab | --spaces N   override indentation
+          --max-line-width N   wrap long Lua lines (default 120, 0 disables wrapping)
+          --check [--json] <file.lua> | --check [--json] --workspace <dir>
+          --lua51|--lua52|--lua53|--lua54|--lua55|--luajit
           <file.lua>
         """);
 }

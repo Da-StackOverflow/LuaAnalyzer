@@ -1,0 +1,65 @@
+using LuaAnalyzer.Parser;
+using static LuaAnalyzer.Parser.LuaSyntaxKind;
+using static LuaAnalyzer.Parser.LuaTokenKind;
+namespace LuaAnalyzer.Analysis;
+
+public sealed partial class SemanticBuilder
+{
+    private enum Access { Public, Internal, File }
+    private readonly List<(string Name, Access Access, SourceRange Range)> _typeAccess = [];
+    private bool _hiddenModule, _internalModule;
+
+    private void CheckWorkspaceVisibility(string path)
+    {
+        foreach (var tag in _tree.Root.DescendantsAndSelf())
+        {
+            if (tag.SyntaxKind == DocTagMeta && tag.GetText().Trim().Split((char[])null, StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(1) is "_" or "no-require")
+                _hiddenModule = true;
+            if (tag.SyntaxKind is not (DocTagClass or DocTagInterface or DocTagAlias or DocTagEnum) || tag.FirstToken(TkName) is not { } token) continue;
+            var flags = tag.FirstChild(DocTypeFlag)?.ChildTokens().Select(t => t.Text).ToHashSet() ?? [];
+            var access = flags.Contains("file") ? Access.File : flags.Contains("internal") ? Access.Internal : Access.Public;
+            _typeAccess.Add((token.Text, access, token.Range));
+        }
+        foreach (var ret in OwnReturns(_tree.Root))
+        {
+            if (Operands(ret).FirstOrDefault() is not { } value) continue;
+            var owner = value.SyntaxKind == NameExpr ? VisibleDeclaration(value)?.Syntax?.Parent : ret;
+            _internalModule = owner != null && FindLeadingDocs(owner).SelectMany(c => c.ChildrenOfKind(DocTagVisibility))
+                .Any(t => t.FirstToken(TkTagVisibility)?.Text == "internal");
+            break;
+        }
+        var library = _workspace?.LibraryOf(path);
+        foreach (var group in _typeAccess.GroupBy(t => t.Name))
+        {
+            var modifiers = group.Select(t => t.Access).ToHashSet();
+            if (_workspace != null)
+            foreach (var file in _workspace.Files)
+            {
+                if (file.Model.SyntaxTree == _tree || Workspace.SamePath(file.Path, path)) continue;
+                foreach (var decl in file.Model.Builder._typeAccess)
+                    if (decl.Name == group.Key && (decl.Access == Access.Public || decl.Access == Access.Internal && library == _workspace.LibraryOf(file.Path)))
+                        modifiers.Add(decl.Access);
+            }
+            if (modifiers.Count < 2) continue;
+            var names = string.Join(", ", modifiers.Order().Select(m => m.ToString().ToLowerInvariant()));
+            foreach (var decl in group) ReportIssue("inconsistent-type-access-modifier", decl.Range,
+                $"Type '{group.Key}' has inconsistent access modifiers: {names}.");
+        }
+        if (_workspace == null) return;
+        foreach (var call in _tree.Root.DescendantsAndSelf().Where(n => n.SyntaxKind == RequireCallExpr))
+        {
+            var arg = call.FirstChild(CallArgList)?.ChildNodes().FirstOrDefault(n => IsExpr(n.SyntaxKind)) ?? call.FirstChild(LiteralExpr);
+            if (arg?.SyntaxKind != LiteralExpr || SemanticModel.ReadRequireModule(call) is not { } module) continue;
+            var target = _workspace.FindModule(module);
+            if (target == null)
+            {
+                if (StdLib.BuiltinModule(module, _emmyrc.RuntimeVersion) == null)
+                    ReportIssue("unresolved-require", arg.Range, $"Cannot resolve module `{module}`.");
+                continue;
+            }
+            var info = target.Model.Builder;
+            if (info._hiddenModule || info._internalModule && library != _workspace.LibraryOf(target.Path))
+                ReportIssue("require-module-not-visible", arg.Range, $"Module '{target.ModuleName}' visibility is not public.");
+        }
+    }
+}

@@ -116,7 +116,10 @@ public static class DocTypeBinder
             }
             else
             {
-                fields.Add(new(null, value, optional, LuaType.Any));
+                var types = TypeChildren(field).ToArray();
+                fields.Add(types.Length >= 2
+                    ? new ObjectField(null, Bind(types[^1]), optional, Bind(types[0]))
+                    : new ObjectField(null, value, optional, LuaType.Any));
             }
         }
 
