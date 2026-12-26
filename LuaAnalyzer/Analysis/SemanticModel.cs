@@ -356,7 +356,7 @@ public sealed partial class SemanticBuilder
         var bases = tag.FirstChild(LuaSyntaxKind.DocTypeList);
         foreach (var t in (bases ?? tag).ChildNodes())
         {
-            if (t.SyntaxKind is not (LuaSyntaxKind.TypeName or LuaSyntaxKind.TypeGeneric)) continue;
+            if (t.SyntaxKind is not (LuaSyntaxKind.TypeName or LuaSyntaxKind.TypeGeneric or LuaSyntaxKind.TypeObject or LuaSyntaxKind.TypeBinary)) continue;
             var parent = DocTypeBinder.Bind(t);
             symbol.BaseTypes.Add(parent);
             symbol.Bases.Add(ClassMembers.Name(parent));
@@ -455,6 +455,7 @@ public sealed partial class SemanticBuilder
                                                            && n.SyntaxKind != LuaSyntaxKind.DocDescription);
         var type = DocTypeBinder.Bind(typeNode);
         var field = new FieldSymbol { Name = name, Type = type, Range = tag.Range, Optional = optional,
+            Definition = tag.FirstToken(LuaTokenKind.TkName),
             Visibility = tag.FirstToken(LuaTokenKind.TkDocVisibility)?.Text ?? "public", DeclaringClass = currentClass?.Name };
         currentClass?.Fields.Add(field);
         if (currentClass is not null)
@@ -635,7 +636,7 @@ public sealed partial class SemanticBuilder
         }
     }
 
-    private IEnumerable<SyntaxNode> FindLeadingDocs(SyntaxNode node) =>
+    internal IEnumerable<SyntaxNode> FindLeadingDocs(SyntaxNode node) =>
         _pendingDocs.Where(d => d.OwnerRange is { } range && range.Equals(node.Range) && d.OwnerKind == node.SyntaxKind)
             .Select(d => d.Comment);
 
@@ -665,13 +666,13 @@ public sealed partial class SemanticBuilder
         var values = CollectAssignValues(node);
         var tagged = TypeFromDocs(node);
         // Keep non-generic alias names on declarations and module exports.
-        if (tagged is GenericType || tagged is NamedType namedAlias && FindTypeAlias(namedAlias.Name)?.Generics.Count > 0)
+        if (tagged is GenericType or IndexedType or KeyOfType or ConditionalType or MappedType || tagged is NamedType namedAlias && FindTypeAlias(namedAlias.Name)?.Generics.Count > 0)
             tagged = ResolveAlias(tagged);
         // Evaluate all RHS expressions before introducing any of the new local names.
         var inferred = values.Select(v => InferExpr(v, scope)).ToList();
         if (values.Count > 0 && names.Count > values.Count && values[^1].SyntaxKind == LuaSyntaxKind.CallExpr
             && values[^1].ChildNodes().FirstOrDefault(c => IsExpr(c.SyntaxKind)) is { } callee
-            && InferExpr(callee, scope) is FunctionType signature)
+            && CallTarget(InferExpr(callee, scope),callee) is { } signature)
             inferred.AddRange(Instantiate(signature, values[^1], scope).Returns.Skip(1));
         for (var i = 0; i < names.Count; i++)
         {
@@ -745,6 +746,16 @@ public sealed partial class SemanticBuilder
         {
             if (!_methods.TryGetValue(key, out var methods)) _methods[key] = methods = [];
             methods.Add((node.Start, funcType));
+            if (Operands(nameExpr).FirstOrDefault() is { SyntaxKind: LuaSyntaxKind.NameExpr } receiver &&
+                ReceiverClassName(receiver) is { } className && _classByName.TryGetValue(className, out var cls) &&
+                nameExpr.FirstToken(LuaTokenKind.TkName) is { } token && !cls.Fields.Any(f => f.Name == token.Text))
+            {
+                cls.Fields.Add(new FieldSymbol
+                {
+                    Name = token.Text, Type = funcType, Range = token.Range,
+                    Definition = token, DeclaringClass = className
+                });
+            }
         }
         if (name is not null && nameExpr is not null && nameExpr.SyntaxKind == LuaSyntaxKind.NameExpr)
         {
@@ -996,7 +1007,9 @@ public sealed partial class SemanticBuilder
                     var doc = FindLeadingDocs(owner).SelectMany(c => c.ChildrenOfKind(LuaSyntaxKind.DocTagParam))
                         .FirstOrDefault(t => vararg ? t.FirstToken(LuaTokenKind.TkDots) != null : t.NameText() == name);
                     if (doc != null) type = DocTypeBinder.Bind(doc.ChildNodes().FirstOrDefault(n => n.SyntaxKind != LuaSyntaxKind.DocDescription));
-                    parameters.Add(new(name, type, optional: doc?.FirstToken(LuaTokenKind.TkDocQuestion) != null, vararg: vararg));
+                    var template = doc?.FirstChild(LuaSyntaxKind.TypeStringTemplate)?.GetText().Trim().Trim('`');
+                    parameters.Add(new(name, type, optional: doc?.FirstToken(LuaTokenKind.TkDocQuestion) != null, vararg: vararg)
+                        { TypeNameSlot = template });
                 }
             }
         }
@@ -1007,8 +1020,22 @@ public sealed partial class SemanticBuilder
         foreach (var p in tag.Descendants().Where(n => n.SyntaxKind == LuaSyntaxKind.DocGenericParameter))
             if (p.NameText() is { } name) BindGenericSlot(p, name, variables, defaults);
         var overloads = FindLeadingDocs(owner).SelectMany(d => d.ChildrenOfKind(LuaSyntaxKind.DocTagOverload))
-            .Select(tag => DocTypeBinder.Bind(tag.FirstChild(LuaSyntaxKind.TypeFun))).OfType<FunctionType>()
-            .Select(f => new FunctionType(methodDefinition ? f.Params.Prepend(parameters[0]).ToArray() : f.Params, f.Returns, f.Async) { GenericDefaults = defaults, TypeParameters = variables }).ToArray();
+            .Select(tag => tag.FirstChild(LuaSyntaxKind.TypeFun)).Where(node=>node != null)
+            .Select(node =>
+            {
+                var f = (FunctionType)DocTypeBinder.Bind(node);
+                var bounds = new Dictionary<string,LuaType>(variables);
+                var fallbacks = new Dictionary<string,LuaType>(defaults);
+                if (node.FirstChild(LuaSyntaxKind.DocGenericDeclareList) is { } list)
+                    foreach (var slot in list.ChildrenOfKind(LuaSyntaxKind.DocGenericParameter))
+                        if (slot.NameText() is { } key)
+                        {
+                            fallbacks.Remove(key);
+                            BindGenericSlot(slot,key,bounds,fallbacks);
+                        }
+                return new FunctionType(methodDefinition ? f.Params.Prepend(parameters[0]).ToArray() : f.Params, f.Returns, f.Async)
+                    { GenericDefaults = fallbacks, TypeParameters = bounds };
+            }).ToArray();
         var tags = FindLeadingDocs(owner).SelectMany(d => d.ChildNodes()).ToArray();
         var discard = tags.FirstOrDefault(t => t.SyntaxKind == LuaSyntaxKind.DocTagNodiscard);
         var message = discard?.FirstChild(LuaSyntaxKind.DocDescription)?.GetText().Trim();
@@ -1109,6 +1136,7 @@ public sealed partial class SemanticBuilder
 
     private LuaType InferBinary(SyntaxNode expr, Scope scope)
     {
+        if (_sequenceResults.TryGetValue(expr.Range,out var operation)) return operation.Type;
         var children = expr.ChildNodes().Where(n => IsExpr(n.SyntaxKind)).ToList();
         var left = children.Count > 0 ? InferExpr(children[0], scope) : LuaType.Unknown;
         var right = children.Count > 1 ? InferExpr(children[1], scope) : LuaType.Unknown;
@@ -1145,6 +1173,7 @@ public sealed partial class SemanticBuilder
 
     private LuaType InferUnary(SyntaxNode expr, Scope scope)
     {
+        if (_sequenceResults.TryGetValue(expr.Range,out var operation)) return operation.Type;
         var inner = expr.ChildNodes().Where(n => IsExpr(n.SyntaxKind)).Select(n => InferExpr(n, scope)).FirstOrDefault()
                     ?? LuaType.Unknown;
         if (expr.FirstToken(LuaTokenKind.TkNot) is not null || expr.FirstToken(LuaTokenKind.TkToggle) is not null)
@@ -1188,9 +1217,7 @@ public sealed partial class SemanticBuilder
                 calleeType = scopedFn;
             }
         }
-        if (calleeType is ObjectType { CallSignature: { } callable }) calleeType = callable;
-        else if (StdLib.ConstructorOf(calleeType) is { } constructor) calleeType = constructor;
-        if (calleeType is FunctionType fn)
+        if (CallTarget(calleeType,callee) is { } fn)
         {
             fn = Instantiate(fn, expr, scope);
             CheckCallArgs(expr, fn, scope);
@@ -1296,12 +1323,19 @@ public sealed partial class SemanticBuilder
                 return sequenceType.Element;
             if (sequenceType.Pointer) tableType = sequenceType.Element;
         }
-        if (tableType is CRecord record && IndexKey(expr) is string cField)
+        if (tableType is CRecord record && FfiIndexKey(expr) is string cField)
             return record.Fields.GetValueOrDefault(cField) ?? record.Prototype?.Fields.FirstOrDefault(f => f.Name == cField)?.ValueType
                 ?? record.Prototype?.Fields.FirstOrDefault(f => f.Name == null)?.ValueType ?? LuaType.Unknown;
         if (_cdefs.Count > 0 && ReferenceEquals(tableType, StdLib.FfiMember("C")) && IndexKey(expr) is string symbolName &&
             DeclarationsAt(expr.Start).Symbols.TryGetValue(symbolName, out var constant)) return constant;
         if (tableType is NullableType nullable) tableType = nullable.Inner;
+        if (tableType is IntersectionType intersection && IndexKey(expr) is string memberKey)
+        {
+            var matches = intersection.Types.SelectMany(part => ClassMembers.Resolve(part,
+                n => _globals?.FindClass(n) ?? _classByName.GetValueOrDefault(n), FindTypeAlias))
+                .Where(f => f.Name == memberKey).Select(f => f.Type).ToArray();
+            if (matches.Length > 0) return ClassMembers.Combine(tableType,matches);
+        }
         if (tableType is UnionType union && !IsFieldWrite(expr) && IndexKey(expr) is string nameKey)
         {
             var values = new List<LuaType>();
@@ -1315,7 +1349,7 @@ public sealed partial class SemanticBuilder
                     GenericType map when map.Base.Equals(LuaType.Table) && map.Args.Count == 2 &&
                         TypeCheck.IsAssignable(map.Args[0], LuaType.String) => map.Args[1],
                     ObjectType objType => objType.Fields.FirstOrDefault(f => f.Name == nameKey)?.ValueType,
-                    NamedType or GenericType => ClassMembers.Resolve(type, n => _globals?.FindClass(n) ?? _classByName.GetValueOrDefault(n))
+                    NamedType or GenericType => ClassMembers.Resolve(type, n => _globals?.FindClass(n) ?? _classByName.GetValueOrDefault(n), FindTypeAlias)
                         .FirstOrDefault(f => f.Name == nameKey)?.Type ?? StdLib.FindMember(ClassMembers.Name(type), nameKey, _emmyrc.RuntimeVersion),
                     _ => null
                 };
@@ -1353,7 +1387,7 @@ public sealed partial class SemanticBuilder
 
         if (tableType is NamedType or GenericType)
         {
-            var member = ClassMembers.Resolve(tableType, name => _globals?.FindClass(name) ?? _classByName.GetValueOrDefault(name)).FirstOrDefault(f => f.Name == field);
+            var member = ClassMembers.Resolve(tableType, name => _globals?.FindClass(name) ?? _classByName.GetValueOrDefault(name), FindTypeAlias).FirstOrDefault(f => f.Name == field);
             if (member != null) return member.Type;
         }
         if (tableType is NamedType named)
@@ -1421,6 +1455,48 @@ public sealed partial class SemanticBuilder
     private AliasSymbol FindTypeAlias(string name) => name == null ? null :
         _aliasByName.GetValueOrDefault(name) ?? _globals?.FindAlias(name);
 
+    private LuaType ProjectType(LuaType target, LuaType index = null, bool includeOptional = true)
+    {
+        if (index is UnionType keys)
+            return LuaType.UnionOf(keys.Types.Select(k => ProjectType(target,k)).ToArray());
+        if (target is UnionType variants)
+            return LuaType.UnionOf(variants.Types.Select(v => ProjectType(v,index)).ToArray());
+        if (target is IntersectionType intersection)
+        {
+            var parts = intersection.Types.Select(t => ProjectType(t,index))
+                .Where(t => !t.Equals(LuaType.Unknown)).ToArray();
+            if (parts.Length == 0) return LuaType.Unknown;
+            return index == null ? LuaType.UnionOf(parts) : ClassMembers.Combine(target,parts);
+        }
+        var entries = new List<(LuaType Key,LuaType Value,bool Optional)>();
+        ClassSymbol Lookup(string name) => _globals?.FindClass(name) ?? _classByName.GetValueOrDefault(name);
+        switch (target)
+        {
+            case ObjectType obj:
+                foreach (var f in obj.Fields)
+                {
+                    var key = FieldKey(f) is { } exact ? new LiteralType(exact) : f.KeyType;
+                    if (key != null) entries.Add((key,f.ValueType,f.Optional));
+                }
+                break;
+            case ArrayType array: entries.Add((LuaType.Integer,array.Element,false)); break;
+            case TupleType tuple:
+                for (int i=0;i<tuple.Elements.Count;i++) entries.Add((new LiteralType((long)i+1),tuple.Elements[i],false));
+                break;
+            case GenericType g when g.Base.DisplayName == "table" && g.Args.Count == 2:
+                entries.Add((g.Args[0],g.Args[1],false)); break;
+            case NamedType or GenericType when Lookup(ClassMembers.Name(target)) != null:
+                foreach (var f in ClassMembers.Resolve(target,Lookup,FindTypeAlias)) entries.Add((new LiteralType(f.Name),f.Type,f.Optional));
+                break;
+            default: return index == null ? new KeyOfType(target) : new IndexedType(target,index);
+        }
+        if (index == null) return LuaType.UnionOf(entries.Select(e=>e.Key).ToArray());
+        if (index is NamedType or KeyOfType or IndexedType) return new IndexedType(target,index);
+        var matches = entries.Where(e=>e.Key.Equals(index)).ToArray();
+        if (matches.Length == 0) matches = entries.Where(e=>TypeCheck.IsAssignable(e.Key,index)).ToArray();
+        return matches.Length == 0 ? LuaType.Unknown : LuaType.UnionOf(matches.Select(e=>includeOptional && e.Optional ? LuaType.UnionOf(e.Value,LuaType.Nil) : e.Value).ToArray());
+    }
+
     private LuaType ResolveAlias(LuaType type)
     {
         var active = new HashSet<string>();
@@ -1428,6 +1504,127 @@ public sealed partial class SemanticBuilder
         {
             if (t == null) return null;
             if (StdLib.IsFfiIntrinsic(t)) return t;
+            if (t is MappedType mapped)
+            {
+                var domain = Expand(mapped.Keys);
+                if (domain is KeyOfType or NamedType || domain.Equals(LuaType.Unknown)) return mapped;
+                var fields = new List<ObjectField>();
+                IEnumerable<LuaType> keysToMap = domain is UnionType union ? union.Types : [domain];
+                foreach (var key in keysToMap)
+                {
+                    if (key.Equals(LuaType.Never)) continue;
+                    var scope = new Dictionary<string,LuaType> { [mapped.Slot] = key };
+                    var output = mapped.Rename == null ? key : Expand(ClassMembers.Replace(mapped.Rename,scope));
+                    if (output.Equals(LuaType.Never)) continue;
+                    var body = ClassMembers.Replace(mapped.Value,scope);
+                    var source = mapped.Keys is KeyOfType origin ? Expand(origin.Target) : null;
+                    var inherited = source switch
+                    {
+                        ObjectType obj => obj.Fields.Any(f=>f.Optional && key is LiteralType l && Equals(FieldKey(f),l.Value)),
+                        NamedType or GenericType when key is LiteralType { Value:string name } =>
+                            ClassMembers.Resolve(source,n=>_globals?.FindClass(n) ?? _classByName.GetValueOrDefault(n),FindTypeAlias)
+                                .Any(f=>f.Name == name && f.Optional),
+                        _ => false
+                    };
+                    var optional = mapped.Optional ?? inherited;
+                    // Preserve explicit nil in the declared value, not the nil added by reading an absent field.
+                    var value = body is IndexedType x && key.Equals(x.Index) && source != null && source.Equals(Expand(x.Target))
+                        ? ProjectType(source,key,false) : Expand(body);
+                    var previous = fields.FindIndex(f=>output.Equals(FieldKey(f) is { } k ? new LiteralType(k) : f.KeyType));
+                    if (previous >= 0)
+                    {
+                        value = LuaType.UnionOf(fields[previous].ValueType,value);
+                        fields.RemoveAt(previous);
+                    }
+                    bool readOnly = mapped.ReadOnly ?? (source is ObjectType original && original.Fields.Any(f=>
+                        f.ReadOnly && (key is LiteralType l ? Equals(FieldKey(f),l.Value) : key.Equals(f.KeyType))));
+                    var nameKey = (output as LiteralType)?.Value as string;
+                    fields.Add(new ObjectField(nameKey,value,optional,nameKey == null ? output : null,readOnly));
+                }
+                return new ObjectType(fields);
+            }
+            if (t is UnionType alternatives)
+                return LuaType.UnionOf(alternatives.Types.Select(Expand).Where(v => !v.Equals(LuaType.Never)).ToArray());
+            if (t is ConditionalType condition)
+            {
+                var subject = Expand(condition.Subject);
+                if (subject is NamedType pending && !Hierarchy(pending.Name).Any()) return condition;
+                var captures = new Dictionary<string,LuaType>();
+                bool AcceptWrapped(LuaType pattern,LuaType actual,bool inverse)
+                {
+                    // A nil-compatible wrapped member keeps the original, unsplit binding.
+                    if (!inverse && pattern.Equals(LuaType.Nil) && (actual is NullableType ||
+                        actual is UnionType union && union.Types.Contains(LuaType.Nil))) return true;
+                    return Accept(pattern,actual,inverse);
+                }
+                bool Accept(LuaType pattern,LuaType actual,bool inverse = false)
+                {
+                    if (pattern is InferSlot slot)
+                    {
+                        if (!captures.TryGetValue(slot.Name,out var prior)) captures[slot.Name] = actual;
+                        else if (!inverse) captures[slot.Name] = LuaType.UnionOf(prior,actual);
+                        else if (SatisfiesBound(prior,actual)) captures[slot.Name] = actual;
+                        else if (!SatisfiesBound(actual,prior)) captures[slot.Name] = prior is PrimitiveType && actual is PrimitiveType
+                            ? LuaType.Never : LuaType.IntersectionOf(prior,actual);
+                        return true;
+                    }
+                    if (pattern is FunctionType signature && actual is FunctionType supplied)
+                    {
+                        for (int i=0;i<signature.Params.Count;i++)
+                        {
+                            var param = signature.Params[i];
+                            if (param.Vararg)
+                            {
+                                var tail = supplied.Params.Skip(i).ToArray();
+                                if (param.Type is InferSlot)
+                                {
+                                    LuaType pack = tail is [{ Vararg:true } rest] ? rest.Type :
+                                        new TupleType(tail.Select(v=>v.Vararg ? new VariadicType(v.Type) : v.Type).ToArray());
+                                    if (!Accept(param.Type,pack,!inverse)) return false;
+                                }
+                                else if (tail.Any(v=>!Accept(param.Type,v.Type,!inverse))) return false;
+                                break;
+                            }
+                            if (i >= supplied.Params.Count)
+                            {
+                                if (param.Optional) continue;
+                                return false;
+                            }
+                            if (!Accept(param.Type,supplied.Params[i].Type,!inverse)) return false;
+                        }
+                        if (signature.Returns.Count > supplied.Returns.Count) return false;
+                        return signature.Returns.Zip(supplied.Returns).All(pair=>Accept(pair.First,pair.Second,inverse));
+                    }
+                    if (pattern is TupleType tuple && actual is TupleType suppliedTuple)
+                        return tuple.Elements.Count == suppliedTuple.Elements.Count &&
+                            tuple.Elements.Zip(suppliedTuple.Elements).All(pair => AcceptWrapped(pair.First,pair.Second,inverse));
+                    if (pattern is ArrayType array && actual is ArrayType input)
+                        return Accept(array.Element,input.Element,inverse);
+                    if (pattern is ObjectType obj)
+                    {
+                        foreach (var field in obj.Fields)
+                        {
+                            var key = FieldKey(field) is { } exact ? new LiteralType(exact) : field.KeyType;
+                            if (key == null) return false;
+                            var member = ProjectType(actual,key);
+                            if (member.Equals(LuaType.Unknown) || member is IndexedType)
+                            {
+                                if (field.Optional) continue;
+                                return false;
+                            }
+                            if (!AcceptWrapped(field.ValueType,member,inverse)) return false;
+                        }
+                        return true;
+                    }
+                    if (pattern is GenericType p && actual is GenericType a && p.Base.Equals(a.Base))
+                        return p.Args.Count == a.Args.Count && p.Args.Zip(a.Args).All(pair=>Accept(pair.First,pair.Second,inverse));
+                    return inverse ? SatisfiesBound(actual,pattern) : SatisfiesBound(pattern,actual);
+                }
+                return Expand(Accept(Expand(condition.Pattern),subject)
+                    ? ClassMembers.Replace(condition.Yes,captures) : condition.No);
+            }
+            if (t is KeyOfType keys) return ProjectType(Expand(keys.Target));
+            if (t is IndexedType access) return ProjectType(Expand(access.Target),Expand(access.Index));
             var generic = t as GenericType;
             if ((generic?.Base ?? t) is not NamedType n || FindTypeAlias(n.Name) is not { } alias)
                 return ClassMembers.MapChildren(t, Expand);
@@ -1583,7 +1780,8 @@ public sealed partial class SemanticBuilder
             if (p.Optional && actual.Equals(LuaType.Nil)) continue;
             var expected = p.Type is VariadicType v ? v.Inner : p.Type;
             if (CheckContainerLiteral(site, expected, scope, "param-type-mismatch")) continue;
-            if (expected is LiteralType { Value: string text } && LiteralKey(site) is string key && key == text) continue;
+            if (expected is LiteralType literal && LiteralKey(site) is { } key && Equals(key,literal.Value)) continue;
+            if (expected is NamedType && actual is NamedType or GenericType && SatisfiesBound(expected, actual)) continue;
             if (!TypeCheck.IsAssignable(expected, actual))
                 ReportIssue("param-type-mismatch", site.Range, $"Argument {i + 1} type '{TypeCheck.Display(actual)}' is not assignable to '{TypeCheck.Display(expected)}'.");
         }
@@ -1765,7 +1963,7 @@ public sealed partial class SemanticBuilder
             {
                 var typeCall = parts.FirstOrDefault(p => p.SyntaxKind == LuaSyntaxKind.TypeCallExpr);
                 var literal = parts.FirstOrDefault(p => p.SyntaxKind == LuaSyntaxKind.LiteralExpr);
-                if (typeCall is not null && literal is not null)
+                if (UnshadowedCall(typeCall) && literal is not null)
                 {
                     var arg = typeCall.FirstChild(LuaSyntaxKind.CallArgList)
                               ?.ChildNodes().FirstOrDefault(n => n.SyntaxKind == LuaSyntaxKind.NameExpr)

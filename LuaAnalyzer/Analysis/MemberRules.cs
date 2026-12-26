@@ -28,7 +28,7 @@ public sealed partial class SemanticBuilder
             var key = expr.FirstToken(TkName);
             if (receiver == null || key == null) continue;
             var type = UnwrapModule(InferExpr(receiver, _root.InnermostAt(expr.Start)));
-            var member = ClassMembers.Resolve(type, n => _globals?.FindClass(n) ?? _classByName.GetValueOrDefault(n)).FirstOrDefault(f => f.Name == key.Text);
+            var member = ClassMembers.Resolve(type, n => _globals?.FindClass(n) ?? _classByName.GetValueOrDefault(n), FindTypeAlias).FirstOrDefault(f => f.Name == key.Text);
             if (member?.Visibility is not ("private" or "protected")) continue;
             SyntaxNode owner = expr.Parent;
             while (owner != null && owner.SyntaxKind != FuncStat) owner = owner.Parent;

@@ -31,6 +31,49 @@ public class FfiDeclarationTests
         Assert.Equal("number",Assert.Single(items,x=>x.Label=="x").Detail);
         Assert.Contains(items,x=>x.Label=="next");
     }
+    [Theory]
+    [InlineData("typedef struct Node Node; struct Node { double x; Node *next; };", "f.new('Node').next.x", "number")]
+    [InlineData("struct A; typedef struct A *Handle; struct A { int n; };", "f.cast('Handle',0).n", "integer")]
+    [InlineData("struct B; struct A { struct B *b; }; struct B { struct A *a; double x; };", "f.new('struct A').b.a.b.x", "number")]
+    [InlineData("typedef struct { struct { double x; } point; int id; } T;", "f.new('T').point.x", "number")]
+    [InlineData("typedef struct { union { double real; int bits; }; } T;", "f.new('T').bits", "integer")]
+    [InlineData("typedef struct { union { double real; int bits; }; } T;", "f.new('T').real", "number")]
+    [InlineData("typedef struct { struct { union { int x; double y; }; } p[4]; } T;", "f.new('T').p[0].y", "number")]
+    [InlineData("typedef struct { struct { int n; } *ptr; bool ok; } T;", "f.new('T').ptr.n", "integer")]
+    [InlineData("typedef struct { struct { int n; } *ptr; bool ok; } T;", "f.new('T').ok", "boolean")]
+    [InlineData("typedef struct { int n; } T, *Ptr;", "f.cast('Ptr',0).n", "integer")]
+    [InlineData("typedef struct { unsigned int ready:1, mode:3; } T;", "f.new('T').ready", "integer")]
+    [InlineData("typedef struct { unsigned int ready:1, mode:3; } T;", "f.new('T').mode", "integer")]
+    [InlineData("typedef struct { unsigned :0; bool valid:1; } T;", "f.new('T').valid", "boolean")]
+    [InlineData("typedef struct { int * const ptr; } T;", "f.new('T').ptr[0]", "integer")]
+    [InlineData("typedef struct { const double * volatile * restrict ptr; } T;", "f.new('T').ptr[0][1]", "number")]
+    [InlineData("typedef struct { int n; double values[?]; } T;", "f.new('T',3).values[2]", "number")]
+    [InlineData("typedef struct { int n; unsigned char values[]; } T;", "f.new('T',3).values[2]", "integer")]
+    [InlineData("extern const double temperature;", "f.C.temperature", "number")]
+    [InlineData("extern int *counter;", "f.C.counter[0]", "integer")]
+    [InlineData("extern unsigned int flags[4];", "f.C.flags[1]", "integer")]
+    [InlineData("extern double first, second;", "f.load('demo').second", "number")]
+    [InlineData("extern int (*handler)(double);", "f.C.handler(1)", "integer")]
+    public void ComplexRecord(string declarations,string expression,string expected)
+    {
+        var text="local f=require('ffi') f.cdef[=["+declarations+"]=] local r="+expression;
+        Assert.Equal(expected,SemanticModel.Analyze(text,emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit}).FindSymbol("r").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("p.","bits","integer")]
+    [InlineData("p.","real","number")]
+    [InlineData("p.point.","x","number")]
+    [InlineData("p.next.","active","boolean")]
+    public void ForwardCompletion(string access,string member,string expected)
+    {
+        var service=new LanguageService(new Workspace(emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit}));
+        var text="local f=require('ffi') f.cdef[[typedef struct T T;]] f.cdef[[struct T { T *next; bool active; union {int bits; double real;}; struct {double x;} point; };]] local p=f.new('T') "+access;
+        var items=service.CompleteInText(text,text.Length);
+        Assert.Equal(expected,Assert.Single(items,i=>i.Label==member).Detail);
+        if (access=="p.") Assert.DoesNotContain(items,i=>i.Label=="x");
+    }
+
     [Fact]
     public void LoadedPrototype()
     {

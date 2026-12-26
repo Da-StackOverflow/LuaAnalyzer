@@ -9,6 +9,11 @@ public sealed partial class SemanticBuilder
     private readonly List<(string Name, Access Access, SourceRange Range)> _typeAccess = [];
     private bool _hiddenModule, _internalModule;
     internal bool HasModuleReturn { get; private set; }
+    internal SyntaxNode SingleExport()
+    {
+        var returns = OwnReturns(_tree.Root).Take(2).ToArray();
+        return returns.Length == 1 ? Operands(returns[0]).FirstOrDefault() : null;
+    }
     internal bool CanImport(Workspace workspace, string source, string target) =>
         !_hiddenModule && (!_internalModule || workspace.LibraryOf(source) == workspace.LibraryOf(target));
 

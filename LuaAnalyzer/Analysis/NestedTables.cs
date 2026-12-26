@@ -6,6 +6,7 @@ public sealed partial class SemanticBuilder
 {
     private int? TableIdentity(SyntaxNode expr, State state)
     {
+        if (expr?.SyntaxKind is BinaryExpr or UnaryExpr or ParenExpr && _sequenceResults.TryGetValue(expr.Range,out var operation)) return operation.Child;
         if (expr?.SyntaxKind == NameExpr && VisibleDeclaration(expr) is { } symbol &&
             state.Tables.TryGetValue(symbol, out var id)) return id;
         if (expr?.SyntaxKind == IndexExpr && IndexKey(expr) is { } key &&

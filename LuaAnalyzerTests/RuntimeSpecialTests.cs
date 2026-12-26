@@ -65,6 +65,21 @@ public class RuntimeSpecialTests
         Assert.Equal(LuaType.String, m.FindSymbol("y").Type);
     }
 
+    [Theory]
+    [InlineData("ensure", "ensure(x)")]
+    [InlineData("assert", "assert(x)")]
+    [InlineData("fail", "if x == nil then fail('missing') end")]
+    [InlineData("error", "if x == nil then error('missing') end")]
+    [InlineData("kind", "if kind(x) ~= 'string' then return end")]
+    [InlineData("type", "if type(x) ~= 'string' then return end")]
+    public void ShadowedFlow(string name,string guard)
+    {
+        var config = ProjectConfig.Parse("""{"runtime.special":{"ensure":"assert","fail":"error","kind":"type"}}""");
+        var m = SemanticModel.Analyze($"local function {name}(arg) return 'string' end\n---@type string?\nlocal x\n{guard}\nlocal y=x", emmyrc:config);
+        // Joining both branches expands the nullable annotation into an explicit union.
+        Assert.Equal(name is "error" or "fail" ? "string | nil" : "string?",m.FindSymbol("y").Type.DisplayName);
+    }
+
     [Fact]
     public void CompoundConstTargetOnly()
     {

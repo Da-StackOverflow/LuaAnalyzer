@@ -45,7 +45,7 @@ public sealed partial class SemanticBuilder
                     foreach (var f in obj.Fields)
                         if (f.Name != null) fields.TryAdd(f.Name, f);
                 if (type is NamedType or GenericType)
-                    foreach (var f in ClassMembers.Resolve(type, n => _classByName.GetValueOrDefault(n) ?? _globals?.FindClass(n)))
+                    foreach (var f in ClassMembers.Resolve(type, n => _classByName.GetValueOrDefault(n) ?? _globals?.FindClass(n), FindTypeAlias))
                         fields.TryAdd(f.Name, new(f.Name, f.Type));
             }
             var instance = Shape(args[0]);

@@ -5,6 +5,15 @@ public sealed partial class SemanticBuilder
 {
     private sealed record ProtectedResult(Symbol Status, LuaType Success, LuaType Failure);
 
+    private FunctionType ProtectedCallback(CallSlot[] slots, int prefix, bool open, bool report)
+    {
+        if (slots.Length < prefix || CallTarget(slots[0].Type,null) is not { } target) return null;
+        var args = slots[prefix..];
+        if (target.UnionBranches.Count == 0 && target.Overloads.Count == 0) return BindSlots(target,args,report);
+        return SelectCallable(target,args,open,null,(candidate,commit,mismatch) =>
+            BindSlots(candidate,args,commit && report,onMismatch:mismatch));
+    }
+
     private void BindProtectedResults(SyntaxNode stmt, State state)
     {
         var rhs = CollectAssignValues(stmt);
@@ -23,10 +32,9 @@ public sealed partial class SemanticBuilder
             InferExpr(callee, scope) is not FunctionType fn) return;
         bool extended = ReferenceEquals(fn, StdLib.FindGlobal("xpcall", _emmyrc.RuntimeVersion));
         if (!extended && !ReferenceEquals(fn, StdLib.FindGlobal("pcall", _emmyrc.RuntimeVersion))) return;
-        var slots = ArgumentSlots(call, scope, out _);
+        var slots = ArgumentSlots(call, scope, out var open);
         int prefix = extended ? 2 : 1;
-        if (slots.Length < prefix || slots[0].Type is not FunctionType target || target.Overloads.Count != 0) return;
-        var callback = BindSlots(target, slots[prefix..], false);
+        if (ProtectedCallback(slots,prefix,open,false) is not { } callback) return;
         var error = extended ? (slots[1].Type as FunctionType)?.Returns.FirstOrDefault() ?? LuaType.Any : LuaType.String;
         for (int i = 1; i < names.Length && i <= callback.Returns.Count; ++i)
         {
@@ -65,8 +73,7 @@ public sealed partial class SemanticBuilder
         }
 
         int prefix = extended ? 2 : 1;
-        if (slots.Length < prefix || slots[0].Type is not FunctionType target || target.Overloads.Count != 0) return fn;
-        var callback = BindSlots(target, slots[prefix..], report);
+        if (ProtectedCallback(slots,prefix,open,report) is not { } callback) return fn;
         List<LuaType> returns = [LuaType.Boolean];
         // A failed call supplies an error in slot two and no later values.
         LuaType error = extended ? (slots[1].Type as FunctionType)?.Returns.FirstOrDefault() ?? LuaType.Any : LuaType.String;

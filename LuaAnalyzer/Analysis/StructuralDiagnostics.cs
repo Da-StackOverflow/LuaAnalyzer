@@ -61,7 +61,7 @@ public sealed partial class SemanticBuilder
                     var target = node.ChildNodes().FirstOrDefault(c => IsExpr(c.SyntaxKind));
                     if (target == null) break;
                     var type = UnwrapModule(InferExpr(target, _root.InnermostAt(target.Start)));
-                    if (type is not ObjectType { CallSignature: not null } && HasNonCallable(type)) ReportIssue("call-non-callable", target.Range, $"Cannot call expression of type '{type.DisplayName}'.");
+                    if (type is not ObjectType { CallSignature: not null } && HasNonCallable(type) && ClassCall(type,target) == null) ReportIssue("call-non-callable", target.Range, $"Cannot call expression of type '{type.DisplayName}'.");
                     break;
             }
         }
@@ -146,7 +146,7 @@ public sealed partial class SemanticBuilder
             IReadOnlyList<ObjectField> members;
             if (expected is ObjectType shape) members = shape.Fields;
             else if (expected is NamedType or GenericType && Lookup(ClassMembers.Name(expected)) != null)
-                members = ClassMembers.Resolve(expected, Lookup).Select(f => new ObjectField(f.Name, f.Type, f.Optional)).ToArray();
+                members = ClassMembers.Resolve(expected, Lookup, FindTypeAlias).Select(f => new ObjectField(f.Name, f.Type, f.Optional)).ToArray();
             else return false;
 
             var supplied = new HashSet<string>();

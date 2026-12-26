@@ -32,13 +32,16 @@ internal sealed class CDeclarations
 {
     private readonly Dictionary<string,LuaType> types = new();
     internal readonly Dictionary<string,LuaType> Symbols = new();
+    internal readonly HashSet<string> ExternalData = [];
     private const RegexOptions Options = RegexOptions.NonBacktracking | RegexOptions.CultureInvariant;
     private static string Normalize(string text) => Regex.Replace(Regex.Replace(text, @"\b(const|volatile|restrict)\b", "", Options), @"\s+", " ", Options).Trim();
     internal LuaType Resolve(string text)
     {
         var name = Normalize(text);
         var callback = Callback(name);
-        if (callback.Success) return Prototype(callback.Groups[1].Value, callback.Groups[3].Value);
+        if (callback.Success) return CallbackType(callback);
+        var arrayPointer=ArrayPointer(name);
+        if (arrayPointer.Success) return ArrayPointerType(arrayPointer);
         var suffix = Regex.Match(name, @"^([\w ]+?)\s*((?:\*\s*)*(?:\[(?:\d*|\?)\]\s*)+|(?:\*\s*)+)$", Options);
         if (suffix.Success)
         {
@@ -56,27 +59,115 @@ internal sealed class CDeclarations
     }
     internal readonly Dictionary<string,SourceRange> TypeSites = new(), SymbolSites = new();
     internal readonly List<CRecord> Records = [];
+    private readonly Dictionary<string,Dictionary<string,LuaType>> recordFields = new();
+
+    private CRecord Record(string name)
+    {
+        if (types.GetValueOrDefault(name) is CRecord known) return known;
+        var fields = recordFields[name] = new();
+        var record = new CRecord(name,fields);
+        types[name] = record;
+        Records.Add(record);
+        return record;
+    }
+
+    // Split only outside nested records and callback parameter lists. Keep offsets in UTF-16.
+    private static IEnumerable<(string Value,int Index)> Parts(string text,char separator)
+    {
+        int start=0,depth=0;
+        char quote='\0';
+        for (int i=0;i<text.Length;i++)
+        {
+            char c=text[i];
+            if (quote!='\0')
+            {
+                if (c=='\\') i++;
+                else if (c==quote) quote='\0';
+                continue;
+            }
+            if (c is '\'' or '"') quote=c;
+            else if (c is '{' or '(' or '[') depth++;
+            else if (c is '}' or ')' or ']') depth=Math.Max(0,depth-1);
+            else if (c==separator && depth==0)
+            {
+                if (i>start) yield return (text[start..i],start);
+                start=i+1;
+            }
+        }
+        if (separator==',' && start<text.Length) yield return (text[start..],start);
+    }
+
+    private bool ParseRecord(string line,int start,Dictionary<string,LuaType> output,Dictionary<string,SourceRange> sites,int depth)
+    {
+        var head=Regex.Match(line,@"^(struct|union)\b\s*([A-Za-z_]\w*)?\s*\{",Options);
+        if (!head.Success) return false;
+        int end=line.LastIndexOf('}');
+        if (end<head.Length || depth>=48) return true;
+        var tag=head.Groups[2];
+        var tail=line[(end+1)..];
+        var first=Regex.Match(tail,@"[A-Za-z_]\w*",Options);
+        var name=tag.Success ? head.Groups[1].Value+" "+tag.Value :
+            output==types && first.Success ? first.Value : "$anonymous"+start;
+        var data=Record(name);
+        if (tag.Success) TypeSites[name]=new(start+tag.Index,tag.Length);
+        var fields=recordFields[name];
+        foreach (var (raw,index) in Parts(line[head.Length..end],';'))
+        {
+            var field=raw.TrimStart();
+            int offset=start+head.Length+index+raw.Length-field.Length;
+            if (!ParseRecord(field,offset,fields,data.Definitions,depth+1)) Declare(field,fields,data.Definitions,offset);
+        }
+        if (output==null) return true;
+        if (string.IsNullOrWhiteSpace(tail) && !tag.Success && output!=types)
+        {
+            foreach (var (key,value) in fields)
+            {
+                output[key]=value;
+                sites[key]=data.Definitions[key];
+            }
+        }
+        foreach (var (part,index) in Parts(tail,','))
+        {
+            var decl=Regex.Match(part,@"^([\s*]*)([A-Za-z_]\w*)((?:\s*\[[\s\d?]*\])*)\s*$",Options);
+            if (!decl.Success) continue;
+            var key=decl.Groups[2];
+            LuaType value=data;
+            foreach (var c in part) if (c is '*' or '[') value=new CSequence(value,c=='*');
+            output[key.Value]=value;
+            sites[key.Value]=new(start+end+1+index+key.Index,key.Length);
+        }
+        return true;
+    }
+
     internal void Add(string text, int origin)
     {
         text = Regex.Replace(text, @"/\*[\s\S]*?\*/|//[^\r\n]*", m => new string(' ',m.Length), Options);
-        foreach (Match m in Regex.Matches(text, @"(?:[^;{}]|\{[^{}]*\})+;", Options))
+        foreach (var m in Parts(text,';'))
         {
-            var line = m.Value[..^1].Trim();
+            var line = m.Value.Trim();
             int start = origin + m.Index + m.Value.Length - m.Value.TrimStart().Length;
             var prefix = Regex.Match(line,@"^typedef\s+",Options);
             bool alias = prefix.Success;
             line = line[prefix.Length..];
             start += prefix.Length;
             SourceRange Site(Group g) => new(start + g.Index,g.Length);
-            var record = Regex.Match(line, @"^(struct|union|enum)\s*([A-Za-z_]\w*)?\s*\{([^{}]*)\}\s*([A-Za-z_]\w*)?$", Options);
+            if (ParseRecord(line,start,alias ? types : Symbols,alias ? TypeSites : SymbolSites,0)) continue;
+            var forward=Regex.Match(line,@"^(struct|union)\s+([A-Za-z_]\w*)\b",Options);
+            if (forward.Success)
+            {
+                var name=forward.Groups[1].Value+" "+forward.Groups[2].Value;
+                Record(name);
+                TypeSites.TryAdd(name,Site(forward.Groups[2]));
+                if (forward.Length==line.Length) continue;
+            }
+            var record = Regex.Match(line, @"^(enum)\s*([A-Za-z_]\w*)?\s*\{([^{}]*)\}\s*([A-Za-z_]\w*)?$", Options);
             if (record.Success)
             {
                 var kind = record.Groups[1].Value;
                 var tag = record.Groups[2].Value;
                 var id = record.Groups[4].Value;
                 var body = record.Groups[3].Value;
-                var fields = new Dictionary<string,LuaType>();
-                LuaType type = kind == "enum" ? LuaType.Integer : new CRecord(tag.Length == 0 ? id : kind + " " + tag, fields);
+                var type = LuaType.Integer;
                 if (tag.Length > 0)
                 {
                     types[kind + " " + tag] = type;
@@ -84,26 +175,34 @@ internal sealed class CDeclarations
                 }
                 if (alias && id.Length > 0) { types[id] = type; TypeSites[id] = Site(record.Groups[4]); }
                 int bodyStart = start + record.Groups[3].Index;
-                if (kind == "enum")
+                foreach (Match item in Regex.Matches(body,@"(?:^|,)\s*([A-Za-z_]\w*)",Options))
                 {
-                    foreach (Match item in Regex.Matches(body,@"(?:^|,)\s*([A-Za-z_]\w*)",Options))
-                    {
-                        var key = item.Groups[1];
-                        Symbols[key.Value] = type;
-                        SymbolSites[key.Value] = new(bodyStart + key.Index,key.Length);
-                    }
-                }
-                else if (type is CRecord data)
-                {
-                    Records.Add(data);
-                    foreach (Match field in Regex.Matches(body,@"[^;]+",Options))
-                        Declare(field.Value, fields, data.Definitions, bodyStart + field.Index);
+                    var key = item.Groups[1];
+                    Symbols[key.Value] = type;
+                    SymbolSites[key.Value] = new(bodyStart + key.Index,key.Length);
                 }
             }
             else if (alias) Declare(line, types, TypeSites, start);
             else
             {
-                var fn = Regex.Match(line, @"^(?:extern\s+)?([\w\s]+?(?:\s+|\s*\*+[\s*]*))([A-Za-z_]\w*)\s*\(([^()]*)\)$", Options);
+                var external=Regex.Match(line,@"^extern\s+",Options);
+                if (external.Success)
+                {
+                    line=line[external.Length..];
+                    start+=external.Length;
+                    if (!line.Contains('(') || Callback(line).Success || ArrayPointer(line).Success)
+                    {
+                        var variables=new Dictionary<string,LuaType>();
+                        Declare(line,variables,SymbolSites,start);
+                        foreach (var (name,type) in variables)
+                        {
+                            Symbols[name]=type;
+                            ExternalData.Add(name);
+                        }
+                        continue;
+                    }
+                }
+                var fn = Regex.Match(line, @"^(?:extern\s+)?([\w\s]+?(?:\s+|\s*\*+[\s*]*))([A-Za-z_]\w*)\s*\(([\s\S]*)\)$", Options);
                 if (!fn.Success) continue;
                 SymbolSites[fn.Groups[2].Value] = Site(fn.Groups[2]);
                 Symbols[fn.Groups[2].Value] = Prototype(fn.Groups[1].Value, fn.Groups[3].Value);
@@ -115,40 +214,91 @@ internal sealed class CDeclarations
                 var parameters = new List<FunctionParam>();
                 var args = arguments.Trim();
                 if (args is not ("" or "void"))
-                foreach (var item in args.Split(','))
+                foreach (var (item,_) in Parts(args,','))
                 {
                     var arg = item.Trim();
                     if (arg == "...") { parameters.Add(new("...", LuaType.Any, false, true)); break; }
                     var type = Resolve(arg);
                     var name = $"arg{parameters.Count + 1}";
-                    int space = arg.LastIndexOf(' ');
-                    if (type == LuaType.Unknown && space > 0)
+                    var callback=Callback(arg);
+                    var pointer=ArrayPointer(arg);
+                    if (callback.Success && callback.Groups[2].Success) name=callback.Groups[2].Value;
+                    else if (pointer.Success && pointer.Groups[3].Success) name=pointer.Groups[3].Value;
+                    else if (type == LuaType.Unknown)
                     {
-                        name = arg[(space + 1)..];
-                        type = Resolve(arg[..space]);
+                        var parameter=Regex.Match(arg,@"^(.+[\s*])([A-Za-z_]\w*)((?:\s*\[[\d? ]*\])*)$",Options);
+                        if (parameter.Success)
+                        {
+                            name=parameter.Groups[2].Value;
+                            type=Resolve(parameter.Groups[1].Value+parameter.Groups[3].Value);
+                        }
                     }
                     parameters.Add(new(name, type, false, false));
                 }
         return new FunctionType(parameters, result.Trim() == "void" ? [] : [Resolve(result)]);
     }
     private static Match Callback(string text) => Regex.Match(text,
-        @"^([\w *]+?)\s*\(\s*\*\s*([A-Za-z_]\w*)?\s*\)\s*\(([^()]*)\)$", Options);
+        @"^([\w\s*]+?)\s*\(\s*(?:__(?:cdecl|stdcall|fastcall|thiscall)\s*)?\*\s*([A-Za-z_]\w*)?\s*((?:\[\s*\d*\s*\]\s*)*)\)\s*\(([\s\S]*)\)$", Options);
+
+    private int callbackDepth;
+    private LuaType CallbackType(Match match)
+    {
+        if (callbackDepth>=48) return LuaType.Unknown;
+        LuaType type;
+        callbackDepth++;
+        try { type=Prototype(match.Groups[1].Value,match.Groups[4].Value); }
+        finally { callbackDepth--; }
+        foreach (char c in match.Groups[3].Value) if (c=='[') type=new CSequence(type,false);
+        return type;
+    }
+
+    private static Match ArrayPointer(string text) => Regex.Match(text,
+        @"^([\w\s*]+?)\s*\(\s*(\*+)\s*([A-Za-z_]\w*)?\s*\)\s*((?:\[\s*[\d?]*\s*\]\s*)+)$", Options);
+
+    private LuaType ArrayPointerType(Match match)
+    {
+        var type=Resolve(match.Groups[1].Value);
+        foreach (char c in match.Groups[4].Value) if (c=='[') type=new CSequence(type,false);
+        foreach (char c in match.Groups[2].Value) type=new CSequence(type,true);
+        return type;
+    }
     private void Declare(string declaration, Dictionary<string,LuaType> output, Dictionary<string,SourceRange> sites, int origin)
     {
         origin += declaration.Length - declaration.TrimStart().Length;
-        declaration = declaration.Trim();
+        // Blank qualifiers without changing field offsets used for navigation.
+        declaration = Regex.Replace(declaration.Trim(),@"\b(?:const|volatile|restrict|__restrict|__restrict__)\b",m=>new string(' ',m.Length),Options);
         var callback = Callback(Regex.Replace(declaration,@"\s"," ",Options));
         if (callback.Success && callback.Groups[2].Success)
         {
             var key = callback.Groups[2];
             sites[key.Value] = new(origin + key.Index,key.Length);
-            output[key.Value] = Prototype(callback.Groups[1].Value, callback.Groups[3].Value);
+            output[key.Value] = CallbackType(callback);
+            return;
+        }
+        var pointer=ArrayPointer(declaration);
+        if (pointer.Success && pointer.Groups[3].Success)
+        {
+            var key=pointer.Groups[3];
+            sites[key.Value]=new(origin+key.Index,key.Length);
+            output[key.Value]=ArrayPointerType(pointer);
             return;
         }
         string shared = null;
-        foreach (Match part in Regex.Matches(declaration,@"[^,]+",Options))
+        foreach (var part in Parts(declaration,','))
         {
-            var field = Regex.Match(part.Value,@"^([\w\s]*?)([\s*]*)([A-Za-z_]\w*)((?:\s*\[\s*(?:\d*|\?)\s*\])*)\s*$",Options);
+            var spec=part.Value;
+            if (output!=types && output!=Symbols && spec.Contains(':'))
+            {
+                var width=Regex.Match(spec,@":\s*\d+\s*$",Options);
+                if (!width.Success) continue;
+                spec=spec[..width.Index];
+                if (shared==null && Resolve(spec)!=LuaType.Unknown)
+                {
+                    shared=spec.Trim(); // unnamed padding field
+                    continue;
+                }
+            }
+            var field = Regex.Match(spec,@"^([\w\s]*?)([\s*]*)([A-Za-z_]\w*)((?:\s*\[\s*(?:\d*|\?)\s*\])*)\s*$",Options);
             if (!field.Success) continue;
             shared ??= field.Groups[1].Value.Trim();
             if (shared.Length == 0) return;
@@ -161,7 +311,63 @@ internal sealed class CDeclarations
 
 public sealed partial class SemanticBuilder
 {
-    private readonly SortedDictionary<int,(string Text,int Origin)> _cdefs = new();
+    // C declarations use decoded offsets internally. Preserve both boundaries of
+    // each UTF-16 unit so a zero-width Lua escape between tokens belongs to neither.
+    private sealed record FfiLiteral(string Text,int Origin,List<SourceRange> Units)
+    {
+        internal SourceRange Map(int index,int length) => Units==null || length==0
+            ? new SourceRange(Origin+index,length)
+            : SourceRange.FromStartEnd(Units[index].Start,Units[index+length-1].End);
+
+        internal static FfiLiteral Decode(SyntaxToken token)
+        {
+            var raw=token.Text;
+            var body=SemanticModel.UnquoteLuaString(raw);
+            int origin=token.Start+(raw.Length-body.Length)/2;
+            if (raw.StartsWith('[') || !body.Contains('\\')) return new(body,origin,null);
+            var units=new List<SourceRange>();
+            var text=new System.Text.StringBuilder();
+            for (int i=0;i<body.Length;)
+            {
+                int first=i;
+                char c=body[i++];
+                if (c=='\\' && i<body.Length)
+                {
+                    char e=body[i++];
+                    if (e=='z')
+                    {
+                        while (i<body.Length && body[i] is ' ' or '\t' or '\n' or '\r' or '\v' or '\f') i++;
+                        continue;
+                    }
+                    if (e=='x' && i+2<=body.Length && byte.TryParse(body.AsSpan(i,2),System.Globalization.NumberStyles.AllowHexSpecifier,null,out var hex))
+                    { c=(char)hex; i+=2; }
+                    else if (char.IsAsciiDigit(e))
+                    {
+                        int n=e-'0';
+                        while (i<body.Length && i-first<4 && char.IsAsciiDigit(body[i])) n=n*10+body[i++]-'0';
+                        c=n<=255 ? (char)n : '\uFFFD';
+                    }
+                    else if (e is '\r' or '\n')
+                    {
+                        if (i<body.Length && body[i]!=e && body[i] is '\r' or '\n') i++;
+                        c='\n';
+                    }
+                    else c=e switch { 'a'=>'\a','b'=>'\b','f'=>'\f','n'=>'\n','r'=>'\r','t'=>'\t','v'=>'\v',_=>e };
+                }
+                text.Append(c);
+                units.Add(new(origin+first,i-first));
+            }
+            return new(text.ToString(),origin,units);
+        }
+    }
+
+    private object FfiIndexKey(SyntaxNode expr) => ExportKey(expr) is { TokenKind: LuaTokenKind.TkString } key
+        ? FfiLiteral.Decode(key).Text : IndexKey(expr);
+
+    private string FfiSpec(SyntaxNode expr) => expr.FirstToken(LuaTokenKind.TkString) is { } token
+        ? FfiLiteral.Decode(token).Text : LiteralKey(expr) as string;
+
+    private readonly SortedDictionary<int,FfiLiteral> _cdefs = new();
     private CDeclarations DeclarationsAt(int position)
     {
         var declarations = new CDeclarations();
@@ -176,8 +382,7 @@ public sealed partial class SemanticBuilder
         var arg = Operands(args).FirstOrDefault() ?? args;
         var token = arg.FirstToken(LuaTokenKind.TkLongString) ?? arg.FirstToken(LuaTokenKind.TkString);
         if (token == null) return;
-        var text = SemanticModel.UnquoteLuaString(token.Text);
         var resolved = InferExpr(callee, _root.InnermostAt(call.Start));
-        if (ReferenceEquals(resolved, StdLib.FfiMember("cdef"))) _cdefs[call.Start] = (text,token.Start + (token.Text.Length - text.Length)/2);
+        if (ReferenceEquals(resolved, StdLib.FfiMember("cdef"))) _cdefs[call.Start] = FfiLiteral.Decode(token);
     }
 }

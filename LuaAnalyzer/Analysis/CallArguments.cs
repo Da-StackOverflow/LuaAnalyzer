@@ -12,8 +12,35 @@ public sealed partial class SemanticBuilder
         bounds[name] = bound == null ? LuaType.Unknown : DocTypeBinder.Bind(bound);
         if (param.ChildNodes().FirstOrDefault(n => n.Start > split) is not { } value) return;
         defaults[name] = DocTypeBinder.Bind(value);
-        if (bound != null && !TypeCheck.IsAssignable(bounds[name], defaults[name]) && defaults[name] is PrimitiveType && bounds[name] is PrimitiveType)
+        if (bound != null && !ValidGenericDefault(bounds[name],defaults[name],bounds))
             ReportIssue("generic-constraint-mismatch", value.Range, $"Default type for {name} does not satisfy `{bounds[name]}`.");
+    }
+
+    private bool ValidGenericDefault(LuaType target,LuaType value,Dictionary<string,LuaType> bounds)
+    {
+        // An earlier parameter is rigid: its upper bound is not its actual type.
+        var seen = new HashSet<string>();
+        while (value is NamedType slot && bounds.TryGetValue(slot.Name,out var upper))
+        {
+            if (target.Equals(value)) return true;
+            if (!seen.Add(slot.Name)) return true;
+            value=upper;
+        }
+        if (target is NamedType required && bounds.ContainsKey(required.Name))
+            return value.Equals(LuaType.Unknown) || value.Equals(LuaType.Any);
+        if (target is KeyOfType keys)
+        {
+            if (target.Equals(value)) return true;
+            // Only the upper bound guarantees fields across all legal instantiations.
+            var guaranteed = ResolveAlias(ClassMembers.Replace(keys,bounds));
+            return guaranteed is KeyOfType || SatisfiesBound(guaranteed,ResolveAlias(value));
+        }
+        if (target is ArrayType a && value is ArrayType b)
+            return ValidGenericDefault(a.Element,b.Element,bounds);
+        // Unresolved external declarations are checked once workspace types are available.
+        if (target is NamedType parent && !Hierarchy(parent.Name).Any() ||
+            value is NamedType child && !Hierarchy(child.Name).Any()) return true;
+        return SatisfiesBound(target,value);
     }
 
     private void CheckClassBounds()
@@ -37,8 +64,7 @@ public sealed partial class SemanticBuilder
                 if (bounds.TryGetValue(key, out var bound) && !bound.Equals(LuaType.Unknown))
                 {
                     var expected = ResolveAlias(ClassMembers.Replace(bound, map));
-                    var derived = expected is NamedType parent && Hierarchy(ClassMembers.Name(arg)).Any(c => c.Name == parent.Name);
-                    if (!derived && !TypeCheck.IsAssignable(expected, arg) &&
+                    if (expected is not KeyOfType && !SatisfiesBound(expected, arg) &&
                         (arg is not NamedType named || Hierarchy(named.Name).Any()))
                         ReportIssue("generic-constraint-mismatch", sites.ElementAtOrDefault(i)?.Range ?? node.Range,
                             $"Type '{arg}' does not satisfy constraint '{expected}' for {key}.");
@@ -71,7 +97,7 @@ public sealed partial class SemanticBuilder
                     break;
                 }
                 if (arg.SyntaxKind == CallExpr && Operands(arg).FirstOrDefault() is { } callee &&
-                    UnwrapModule(InferExpr(callee, scope)) is FunctionType fn)
+                    CallTarget(InferExpr(callee, scope),callee) is { } fn)
                 {
                     var signature = Instantiate(fn, arg, scope);
                     if (signature.Returns.Count > 0)

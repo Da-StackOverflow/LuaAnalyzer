@@ -11,10 +11,27 @@ public sealed partial class SemanticBuilder
     {
         if (Operands(node).FirstOrDefault() is not { SyntaxKind: NameExpr } source ||
             TableIdentity(source,state) is not int table || !state.Methods.TryGetValue((table,MetaHook.Read),out var fn) ||
-            IndexKey(node) is not { } key || Shape(state,table) is not ObjectType shape ||
-            (key is string name ? shape.OwnKeys?.Contains(name) == true : shape.Fields.Any(f => Equals(FieldKey(f),key))) ||
+            Shape(state,table) is not ObjectType shape) return;
+        IEnumerable<object> keys = IndexKey(node) is { } fixedKey ? [fixedKey] :
+            KnownKey(Operands(node).Skip(1).FirstOrDefault()) is KeyChoices options ? options.Keys : [];
+        var fields = shape.Fields.ToList();
+        bool changed = false;
+        foreach (var key in keys)
+        {
+            if (GetterResult(fn,state,table,shape,key,node.Start) is not { } result) continue;
+            fields.RemoveAll(f => Equals(FieldKey(f),key));
+            fields.Add(ExactField(key,result));
+            changed = true;
+        }
+        if (changed) _flowReads[source.Start] = new ObjectType(fields) { OwnKeys = shape.OwnKeys, Metatable = shape.Metatable,
+            NewIndex = shape.NewIndex, CallSignature = shape.CallSignature, PrototypeFields = shape.PrototypeFields, IndexesSelf = shape.IndexesSelf };
+    }
+
+    private LuaType GetterResult(ClosureTarget fn, State state, int table, ObjectType shape, object key, int siteStart)
+    {
+        if ((key is string name ? shape.OwnKeys?.Contains(name) == true : shape.Fields.Any(f => Equals(FieldKey(f),key))) ||
             fn.Signature?.Returns.Count > 0 || fn.Node.FirstChild(Block) is not { } body || _remainingCalls <= 0 ||
-            _activeClosures.Count >= 24 || !_activeClosures.Add(fn.Node.Start)) return;
+            _activeClosures.Count >= 24 || !_activeClosures.Add(fn.Node.Start)) return null;
         var saved = (_context, _flowPoint, _flowReads, _keyReads);
         _hookDepth++;
         try
@@ -24,15 +41,14 @@ public sealed partial class SemanticBuilder
             var args = _root.InnermostAt(fn.Node.Start).Symbols.Where(s => s.Kind == SymbolKind.Param).OrderBy(s => s.Range.Start).ToArray();
             if (args.Length > 0) { frame[args[0]] = shape; frame.Tables[args[0]] = table; }
             if (args.Length > 1) { frame[args[1]] = ExactKeyType(key); frame.KnownConstants[args[1]] = key; }
-            var site = (_context, _flowPoint, node.Start);
+            var site = (_context, _flowPoint, siteStart);
             if (!_calls.TryGetValue(site,out _context)) _calls[site] = _context = _calls.Count + 1;
             _flowReads = [];
             _keyReads = [];
             var exits = new Dictionary<Point,LuaType>();
             AnalyzeBlock(body,frame,true,(p,edge) => exits[p] = CaptureReturns(p.Statement,edge,fn.Node,[]).FirstOrDefault().Type ?? LuaType.Nil);
-            if (exits.Count == 0 || exits.Values.Any(t => t.Equals(LuaType.Unknown))) return;
-            var fields = shape.Fields.Where(f => !Equals(FieldKey(f),key)).Append(ExactField(key,LuaType.UnionOf(exits.Values.ToArray())));
-            saved._flowReads[source.Start] = new ObjectType(fields.ToArray()) { OwnKeys = shape.OwnKeys, Metatable = shape.Metatable, NewIndex = shape.NewIndex, CallSignature = shape.CallSignature, PrototypeFields = shape.PrototypeFields };
+            if (exits.Count == 0 || exits.Values.Any(t => t.Equals(LuaType.Unknown))) return null;
+            return LuaType.UnionOf(exits.Values.ToArray());
         }
         finally
         {
@@ -42,7 +58,7 @@ public sealed partial class SemanticBuilder
         }
     }
 
-    private void InvokeSetter(ClosureTarget fn, int table, object key, SyntaxNode value, State caller, State input)
+    private void InvokeSetter(ClosureTarget fn, int table, object key, SyntaxNode value, State caller, State input, LuaType computed = null)
     {
         if (_remainingCalls <= 0 || _activeClosures.Count >= 24 || fn.Node.FirstChild(Block) is not { } body ||
             !_activeClosures.Add(fn.Node.Start)) return;
@@ -60,6 +76,12 @@ public sealed partial class SemanticBuilder
                     case 0: frame[p] = Shape(caller,table); frame.Tables[p] = table; break;
                     case 1: frame[p] = ExactKeyType(key); frame.KnownConstants[p] = key; break;
                     case 2:
+                        if (computed != null)
+                        {
+                            TrackTable(frame,p,null,input);
+                            frame[p] = computed;
+                            break;
+                        }
                         frame[p] = InferExpr(value, _root.InnermostAt(value.Start));
                         TrackTable(frame,p,value,input);
                         if (value.SyntaxKind is TableObjectExpr or TableArrayExpr) frame[p] = InitializeTable(value,frame,input);
@@ -93,6 +115,14 @@ public sealed partial class SemanticBuilder
             call.FirstChild(NameExpr) is not { } name || VisibleDeclaration(name) != null) return;
         state.Links.Remove((table,"metatable"));
         if (TableIdentity(meta,state) is int identity) state.Links[(table,"metatable")] = identity;
+        foreach (var op in OperatorHooks.Values.Concat(UnaryHooks.Values))
+        {
+            var slot = (table,(object)("operator",op));
+            state.Methods.Remove(slot);
+            if (meta.SyntaxKind != TableObjectExpr) continue;
+            var entry = meta.ChildrenOfKind(TableFieldAssign).LastOrDefault(f => KeyToken(f) is { } token && SemanticModel.UnquoteLuaString(token.Text) == op);
+            if (entry != null && FunctionValue(Operands(entry).LastOrDefault(),state) is { } method) state.Methods[slot] = method;
+        }
         foreach (var hook in new[] { "__newindex", "__index" })
         {
             state.Links.Remove((table, hook));

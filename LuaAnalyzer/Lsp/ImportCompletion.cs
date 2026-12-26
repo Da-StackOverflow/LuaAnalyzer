@@ -8,6 +8,53 @@ namespace LuaAnalyzer.Lsp;
 
 public sealed partial class LspServer
 {
+    private string CompletionSignature(string label,LuaType type,string signature)
+    {
+        var lines = new List<string> { label + ": " + signature };
+        if (type is FunctionType fn) lines.AddRange(fn.Overloads.Select(o => label + ": " + o.DisplayName));
+        var documentation = string.Join("\n",lines);
+        if (_completionFormat != "markdown") return documentation;
+        var fence = "```";
+        while (documentation.Contains(fence,StringComparison.Ordinal)) fence += "`";
+        return $"{fence}lua\n{documentation}\n{fence}";
+    }
+
+    private JsonNode ResolveImport(JsonObject item,Workspace workspace,string uri,string text,int offset,string label,string module)
+    {
+        item.Remove("documentation");
+        item.Remove("command");
+        var data = item["data"];
+        var file = workspace.FindModule(module);
+        if (file == null || !workspace.Config.AutoRequire || !workspace.Config.CompletionEnabled ||
+            PathToUri(file.Path) != (string)data["target"]) return item;
+        // Rebuild from the current buffer: never trust a cached command or a label alone.
+        var position = ToRange(text,new SourceRange(offset,0)).Start;
+        var current = Completion(JsonSerializer.SerializeToNode(new {textDocument=new {uri},position},LspJson.Options));
+        var valid = current?["items"]?.AsArray().FirstOrDefault(c => (string)c["label"] == label && JsonNode.DeepEquals(c["data"],data));
+        if (valid == null) return item;
+        var member = (string)data["member"];
+        var type = member == "" ? file.ExportType : (file.ExportType as ObjectType)?.Fields.FirstOrDefault(f => f.Name == member)?.ValueType;
+        if (type == null) return item;
+        item["command"] = valid["command"]?.DeepClone();
+        item["detail"] = module;
+        var body = CompletionSignature(label,type,type.DisplayName);
+        if (file.Model.Builder.SingleExport() is { } export)
+        {
+            var model = file.Model;
+            var owner = member == "" ? export.Parent : null;
+            if (type is FunctionType && SemanticBuilder.FunctionTarget(workspace,model,export,member == "" ? null : member) is { } fn)
+            {
+                model = fn.Model;
+                owner = model.SyntaxTree.Root.DescendantsAndSelf().FirstOrDefault(n => n.SyntaxKind == LuaSyntaxKind.ClosureExpr && n.Start == fn.Start)?.Parent;
+            }
+            else if (member == "" && export.SyntaxKind == LuaSyntaxKind.NameExpr)
+                owner = model.ResolveNameAt(export.Start)?.Syntax?.Parent ?? owner;
+            if (owner != null) body = WithDocumentation(body,_completionFormat,model.SyntaxTree.Root.GetText(),null,null,owner.Range);
+        }
+        item["documentation"] = new JsonObject { ["kind"]=_completionFormat,["value"]=body };
+        return item;
+    }
+
     private static string ImportName(LuaFile file, string style)
     {
         var name = file.ModuleName.Split('.').Last();
@@ -43,7 +90,8 @@ public sealed partial class LspServer
                     LuaParser.Parse($"local {label} = 1", workspace.ParserConfig).HasSyntaxErrors) return;
                 var command = new { title = "Import " + file.ModuleName, command = "emmy.auto.require",
                     arguments = new object[] {uri, PathToUri(file.Path), position, name, member} };
-                items.Add(JsonSerializer.SerializeToNode(new {label, kind, detail = file.ModuleName, command}, LspJson.Options));
+                var data = new {uri,offset,module=file.ModuleName,target=PathToUri(file.Path),member};
+                items.Add(JsonSerializer.SerializeToNode(new {label, kind, detail = file.ModuleName, command,data}, LspJson.Options));
             }
             if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) Offer(name, "", 9);
             else if (file.ExportType is ObjectType obj)

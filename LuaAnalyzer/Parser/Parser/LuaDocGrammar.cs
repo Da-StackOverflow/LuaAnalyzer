@@ -1041,7 +1041,7 @@ public static class LuaDocGrammar
         LuaTokenKind.TkLeftBrace => ParseObjectOrMappedType(p),
         LuaTokenKind.TkLeftBracket => ParseTupleType(p),
         LuaTokenKind.TkLeftParen => ParseParenType(p),
-        LuaTokenKind.TkString or LuaTokenKind.TkInt or LuaTokenKind.TkTrue or LuaTokenKind.TkFalse =>
+        LuaTokenKind.TkString or LuaTokenKind.TkInt or LuaTokenKind.TkTrue or LuaTokenKind.TkFalse or LuaTokenKind.TkNil =>
             ParseLiteralType(p),
         LuaTokenKind.TkName when p.State == LuaDocParserState.Extends && p.CurrentTokenText == "infer" =>
             ParseInferType(p),
@@ -1106,7 +1106,9 @@ public static class LuaDocGrammar
         switch (p.CurrentToken)
         {
             case LuaTokenKind.TkPlus or LuaTokenKind.TkMinus:
+                p.SetLexerState(LuaDocLexerState.Mapped);
                 p.Bump();
+                p.SetLexerState(LuaDocLexerState.Normal);
                 ExpectToken(p, LuaTokenKind.TkDocReadonly);
                 break;
             case LuaTokenKind.TkDocReadonly:
@@ -1182,7 +1184,9 @@ public static class LuaDocGrammar
         if (p.CurrentToken == LuaTokenKind.TkColon)
         {
             p.Bump();
-            ParseType(p);
+            p.ObjectFieldDepth++;
+            try { ParseType(p); }
+            finally { p.ObjectFieldDepth--; }
         }
 
         p.Complete(m);
@@ -1274,8 +1278,36 @@ public static class LuaDocGrammar
             parseParen = true;
         }
 
+        bool NextField()
+        {
+            if (parseParen || p.ObjectFieldDepth == 0) return false;
+            var lexer = p.Lexer.Clone();
+            LuaTokenKind Next()
+            {
+                LuaTokenKind token;
+                do { token=lexer.Lex(); } while (token == LuaTokenKind.TkWhitespace);
+                return token;
+            }
+            var first=Next();
+            if (first == LuaTokenKind.TkRightBrace) return true;
+            if (first == LuaTokenKind.TkLeftBracket)
+            {
+                int depth=1;
+                while (depth>0)
+                {
+                    var part=Next();
+                    if (part == LuaTokenKind.TkEof) return false;
+                    if (part == LuaTokenKind.TkLeftBracket) depth++;
+                    if (part == LuaTokenKind.TkRightBracket) depth--;
+                }
+            }
+            else if (first != LuaTokenKind.TkName) return false;
+            var separator=Next();
+            if (separator == LuaTokenKind.TkDocQuestion) separator=Next();
+            return separator == LuaTokenKind.TkColon;
+        }
         ParseFunReturnType(p);
-        while (p.CurrentToken == LuaTokenKind.TkComma)
+        while (p.CurrentToken == LuaTokenKind.TkComma && !NextField())
         {
             p.Bump();
             ParseFunReturnType(p);

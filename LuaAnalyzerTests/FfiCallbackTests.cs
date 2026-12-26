@@ -6,6 +6,34 @@ public class FfiCallbackTests
     private const string Prefix = "local f=require('ffi'); f.cdef[[typedef double (*Scale)(int); typedef struct {int id; double x; Scale scale; int (*read)(double); int *data;} Point; double apply(Scale cb,int n);]]; local p=f.new('Point'); ";
     private static SemanticModel Model(string code) => SemanticModel.Analyze(Prefix+code,emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit});
     [Theory]
+    [InlineData("double apply2(int (*cb)(int, double), int n);", "f.C.apply2", "cb", "integer")]
+    [InlineData("double apply2(int (__stdcall *cb)(int, double), int n);", "f.C.apply2", "cb", "integer")]
+    [InlineData("typedef int (*Run)(double (*cb)(int, double), int n);", "f.cast('Run',0)", "cb", "number")]
+    [InlineData("typedef struct { int (*run)(double (*cb)(int, double), int n); } Ops;", "f.new('Ops').run", "cb", "number")]
+    public void NestedCallback(string declaration,string expression,string name,string result)
+    {
+        var m=Model("f.cdef[=["+declaration+"]=] local r="+expression);
+        var fn=Assert.IsType<FunctionType>(m.FindSymbol("r").Type);
+        Assert.Equal(2,fn.Params.Count);
+        Assert.Equal(name,fn.Params[0].Name);
+        var cb=Assert.IsType<FunctionType>(fn.Params[0].Type);
+        Assert.Equal(result,Assert.Single(cb.Returns).DisplayName);
+        Assert.Equal(new[]{"integer","number"},cb.Params.Select(p=>p.Type.DisplayName));
+        Assert.Equal("integer",fn.Params[1].Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("typedef struct { double (*ops[3])(int); } Ops;", "f.new('Ops').ops[1](2)", "number")]
+    [InlineData("typedef int (__cdecl *Fn)(double);", "f.cast('Fn',0)(2)", "integer")]
+    [InlineData("typedef struct { int (*matrix)[4]; } Ops;", "f.new('Ops').matrix[0][1]", "integer")]
+    [InlineData("typedef double (*Row)[4];", "f.cast('Row',0)[0][2]", "number")]
+    public void ComplexPointer(string declaration,string expression,string expected)
+    {
+        var m=Model("f.cdef[=["+declaration+"]=] local r="+expression);
+        Assert.Equal(expected,m.FindSymbol("r").Type.DisplayName);
+    }
+
+    [Theory]
     [InlineData("T().tag", "string")]
     [InlineData("T().id", "integer")]
     [InlineData("f.new(T).tag", "string")]

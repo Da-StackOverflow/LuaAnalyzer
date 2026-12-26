@@ -73,6 +73,8 @@ public sealed partial class LspServer
                 "textDocument/foldingRange" => SyntaxRanges(msg.Params, false),
                 "textDocument/rename" => Rename(msg.Params),
                 "textDocument/semanticTokens/full" => SemanticTokens(msg.Params),
+                "textDocument/semanticTokens/full/delta" => SemanticTokens(msg.Params,delta:true),
+                "textDocument/semanticTokens/range" => SemanticTokens(msg.Params,true),
                 "textDocument/documentSymbol" => DocumentSymbol(msg.Params),
                 "workspace/symbol" => WorkspaceSymbols(msg.Params),
                 "workspace/executeCommand" => CommandEdit(msg.Params),
@@ -308,6 +310,7 @@ public sealed partial class LspServer
         _snippetSupport = client?["completion"]?["completionItem"]?["snippetSupport"]?.GetValue<bool>() == true;
         _hoverFormat=PreferredFormat(client?["hover"]?["contentFormat"],"markdown");
         _completionFormat=PreferredFormat(client?["completion"]?["completionItem"]?["documentationFormat"],"plaintext");
+        _signatureFormat=PreferredFormat(client?["signatureHelp"]?["signatureInformation"]?["documentationFormat"],"plaintext");
         var init = @params.Deserialize<InitializeParams>(LspJson.Options) ?? new InitializeParams();
         var folderUri = init.WorkspaceFolders?.FirstOrDefault()?.Uri;
         var root = UriToPath(init.RootUri)
@@ -320,7 +323,9 @@ public sealed partial class LspServer
         _projects = BuildProjects(roots, _settings, true);
         _service = _projects.Values.FirstOrDefault();
 
-        return JsonNode.Parse("""
+        _tokenSnapshots.Clear();
+        _deltaSupport=client?["semanticTokens"]?["requests"]?["full"] is JsonObject full && full["delta"]?.GetValue<bool>()==true;
+        var response=JsonNode.Parse("""
             {
               "capabilities": {
                 "workspace": { "workspaceFolders": { "supported": true, "changeNotifications": true } },
@@ -355,12 +360,14 @@ public sealed partial class LspServer
                     "tokenModifiers": ["declaration","definition","readonly","static","deprecated","defaultLibrary"]
                   },
                   "full": true,
-                  "range": false
+                  "range": true
                 }
               },
               "serverInfo": { "name": "emmylua-cs", "version": "0.2.0" }
             }
             """)!;
+        if (_deltaSupport) response["capabilities"]["semanticTokensProvider"]["full"]=new JsonObject { ["delta"]=true };
+        return response;
     }
 
     private JsonNode Completion(JsonNode @params)
@@ -403,20 +410,17 @@ public sealed partial class LspServer
         if (path == null || service.Workspace.FindFile(path)?.Model is not { } model) return item;
         var text = model.SyntaxTree.Root.GetText();
         if (offset < 0 || offset > text.Length) return item;
+        if (item["data"]["module"] is JsonValue module)
+            return ResolveImport(item.AsObject(),service.Workspace,uri,text,offset,label,module.GetValue<string>());
         var candidate = service.CompleteInText(text,offset,path).FirstOrDefault(c => c.Label == label);
         if (candidate == null) return item;
         var signature = candidate.Type?.DisplayName ?? candidate.Detail;
         if (signature == null) return item;
-        var lines = new List<string> { label + ": " + signature };
-        if (candidate.Type is FunctionType fn) lines.AddRange(fn.Overloads.Select(o => label + ": " + o.DisplayName));
         item["detail"] = signature;
-        var documentation=string.Join("\n",lines);
-        if(_completionFormat=="markdown")
-        {
-            var fence="```";
-            while(documentation.Contains(fence,StringComparison.Ordinal)) fence+="`";
-            documentation=$"{fence}lua\n{documentation}\n{fence}";
-        }
+        var documentation = CompletionSignature(label,candidate.Type,signature);
+        var memberDocs = candidate.Type is FunctionType ? MemberDocumentation(service.Workspace,model,offset,label,_completionFormat) : null;
+        documentation = memberDocs != null ? documentation + "\n\n" + memberDocs :
+            WithDocumentation(documentation,_completionFormat,text,path,candidate.FilePath,candidate.Range);
         item["documentation"] = new JsonObject { ["kind"]=_completionFormat, ["value"]=documentation };
         return item;
     }
@@ -432,10 +436,17 @@ public sealed partial class LspServer
         var (text, path) = Doc(p.TextDocument.Uri);
         var offset = ToOffset(text, p.Position);
         var loc = _service.GotoDefinitionInText(text, offset, path);
-        if (loc is null || string.IsNullOrEmpty(loc.FilePath))
+        if (loc is null)
         {
-            return null;
+            var members = _service.MemberDefinitionsInText(text,offset,path);
+            if (members.Count < 2) return null;
+            return JsonSerializer.SerializeToNode(members.Select(m => new LocationDto
+            {
+                Uri = PathToUri(m.FilePath),
+                Range = ToRange(FileText(m.FilePath,text,path),m.Range)
+            }).ToArray(),LspJson.Options);
         }
+        if (string.IsNullOrEmpty(loc.FilePath)) return null;
 
         var locText = FileText(loc.FilePath, text, path);
         var dto = new LocationDto
@@ -454,9 +465,11 @@ public sealed partial class LspServer
             return null;
         }
 
-        var (text, _) = Doc(p.TextDocument.Uri);
+        var (text, path) = Doc(p.TextDocument.Uri);
         var offset = ToOffset(text, p.Position);
-        var hover = _service.HoverInText(text, offset);
+        var service = ServiceFor(p.TextDocument.Uri) ?? _service;
+        var hover = path != null && service.Workspace.FindFile(path)?.Text == text
+            ? service.Hover(path,offset) : service.HoverInText(text, offset);
         if (hover is null)
         {
             return null;
@@ -466,6 +479,11 @@ public sealed partial class LspServer
         const string prefix="```lua\n", suffix="\n```";
         if(_hoverFormat=="plaintext" && contents.StartsWith(prefix,StringComparison.Ordinal) && contents.EndsWith(suffix,StringComparison.Ordinal))
             contents=contents[prefix.Length..^suffix.Length];
+        var memberDocs = hover.Type is FunctionType && path != null && service.Workspace.FindFile(path) is { } source && source.Text == text
+            ? MemberDocumentation(service.Workspace,source.Model,offset,hover.Name,_hoverFormat) : null;
+        if (memberDocs != null) contents += "\n\n" + memberDocs;
+        else if (hover.Location is { } location)
+            contents = WithDocumentation(contents,_hoverFormat,text,path,location.FilePath,location.Range);
         var dto = new HoverDto
         {
             Contents = new() { Kind = _hoverFormat, Value = contents },
@@ -481,25 +499,29 @@ public sealed partial class LspServer
             return null;
         }
 
-        var (text, _) = Doc(p.TextDocument.Uri);
+        var (text, path) = Doc(p.TextDocument.Uri);
         var offset = ToOffset(text, p.Position);
-        var help = _service.SignatureHelpInText(text, offset);
+        var service = ServiceFor(p.TextDocument.Uri) ?? _service;
+        var help = path != null && service.Workspace.FindFile(path)?.Text == text
+            ? service.SignatureHelp(path,offset) : service.SignatureHelpInText(text, offset);
         if (help is null)
         {
             return null;
         }
 
+        var docs = SignatureDocs(help);
         var dto = new SignatureHelpDto
         {
             ActiveParameter = help.ActiveParameter,
             ActiveSignature = help.ActiveSignature,
-            Signatures = help.Candidates.DefaultIfEmpty(help).Select(candidate => new SignatureInformationDto
+            Signatures = help.Candidates.DefaultIfEmpty(help).Select((candidate,index) => new SignatureInformationDto
             {
                 Label = candidate.Label,
+                Documentation = docs.ForCandidate(index,help.Candidates.Count),
                 Parameters = candidate.Parameters.Select(x => new ParameterInformationDto
                 {
                     Label = x.Label,
-                    Documentation = x.Documentation,
+                    Documentation = docs.Parameters.GetValueOrDefault(x.Name ?? "") ?? x.Documentation,
                 }).ToList(),
             }).ToList(),
         };
@@ -576,6 +598,14 @@ public sealed partial class LspServer
         var (text, path) = Doc(p.TextDocument.Uri);
         var offset = ToOffset(text, p.Position);
         var refs = _service.FindReferencesInText(text, offset, path);
+        if (@params["context"]?["includeDeclaration"]?.GetValue<bool>() == false)
+        {
+            if (refs.Any(r => r.IsDeclaration))
+                refs = refs.Where(r => !r.IsDeclaration).ToArray();
+            else if (_service.GotoDefinitionInText(text, offset, path) is { } definition)
+                refs = refs.Where(r => !r.Range.Equals(definition.Range) ||
+                    !string.Equals(r.FilePath, definition.FilePath, StringComparison.OrdinalIgnoreCase)).ToArray();
+        }
         var dtos = refs.Select(r =>
         {
             var locText = FileText(r.FilePath, text, path);
@@ -619,17 +649,74 @@ public sealed partial class LspServer
         return JsonSerializer.SerializeToNode(dto, LspJson.Options);
     }
 
-    private JsonNode SemanticTokens(JsonNode @params)
+    private bool _deltaSupport;
+    private sealed record TokenSnapshot(string Id,List<int> Data);
+    private readonly Dictionary<string,TokenSnapshot> _tokenSnapshots=new(StringComparer.Ordinal);
+
+    private JsonNode TokenResponse(string uri,List<int> data,string previous)
     {
+        _tokenSnapshots.TryGetValue(uri,out var baseline);
+        var resultId=Guid.NewGuid().ToString("N");
+        JsonNode response;
+        if (baseline!=null && baseline.Id==previous)
+        {
+            // Compare encoded tuples: changing one line also affects the next relative position.
+            var old=baseline.Data;
+            int start=0, oldEnd=old.Count, newEnd=data.Count;
+            bool Same(int a,int b)
+            {
+                _requestToken.ThrowIfCancellationRequested();
+                for (int k=0;k<5;k++) if (old[a+k]!=data[b+k]) return false;
+                return true;
+            }
+            while (start<oldEnd && start<newEnd && Same(start,start)) start+=5;
+            while (oldEnd>start && newEnd>start && Same(oldEnd-5,newEnd-5)) { oldEnd-=5; newEnd-=5; }
+            var edits=new JsonArray();
+            if (oldEnd!=start || newEnd!=start)
+                edits.Add(JsonSerializer.SerializeToNode(new {start,deleteCount=oldEnd-start,data=data.GetRange(start,newEnd-start)},LspJson.Options));
+            response=new JsonObject { ["resultId"]=resultId,["edits"]=edits };
+        }
+        else response=JsonSerializer.SerializeToNode(new {resultId,data},LspJson.Options);
+        _requestToken.ThrowIfCancellationRequested();
+        if (baseline==null && _tokenSnapshots.Count>=128) _tokenSnapshots.Remove(_tokenSnapshots.Keys.First());
+        _tokenSnapshots[uri]=new(resultId,data);
+        return response;
+    }
+
+    private JsonNode SemanticTokens(JsonNode @params,bool rangeOnly=false,bool delta=false)
+    {
+        if (@params is not JsonObject obj || obj["textDocument"] is not JsonObject doc || doc["uri"] is not JsonValue uri || !uri.TryGetValue<string>(out var id) || string.IsNullOrWhiteSpace(id)) throw new JsonException();
+        string previous=null;
+        if (delta && (obj["previousResultId"] is not JsonValue value || !value.TryGetValue<string>(out previous))) throw new JsonException();
         var p = @params.Deserialize<SemanticTokensParams>(LspJson.Options);
         if (p is null || _service is null)
         {
             return JsonSerializer.SerializeToNode(new SemanticTokensDto(), LspJson.Options);
         }
 
-        var (text, _) = Doc(p.TextDocument.Uri);
-        var tokens = _service.SemanticTokensInText(text);
-        return JsonSerializer.SerializeToNode(new SemanticTokensDto { Data = EncodeTokens(text, tokens) }, LspJson.Options);
+        var (text, path) = Doc(p.TextDocument.Uri);
+        var service=ServiceFor(p.TextDocument.Uri) ?? _service;
+        var tokens = path != null && service.Workspace.FindFile(path)?.Text == text
+            ? service.SemanticTokens(path,_requestToken) : service.SemanticTokensInText(text,_requestToken);
+        int from=0,to=text.Length;
+        if (rangeOnly)
+        {
+            Position ReadPoint(string key)
+            {
+                if (@params["range"] is not JsonObject range || range[key] is not JsonObject point ||
+                    point["line"] is not JsonValue l || !l.TryGetValue<int>(out var line) || line<0 ||
+                    point["character"] is not JsonValue c || !c.TryGetValue<int>(out var column) || column<0) throw new JsonException();
+                return new Position {Line=line,Character=column};
+            }
+            var start=ReadPoint("start");
+            var finish=ReadPoint("end");
+            if ((start.Line,start.Character).CompareTo((finish.Line,finish.Character))>0) throw new JsonException();
+            from=ToOffset(text,start);
+            to=ToOffset(text,finish);
+        }
+        var data=EncodeTokens(text,tokens,from,to);
+        if (!rangeOnly && (_deltaSupport || delta)) return TokenResponse(id,data,previous);
+        return JsonSerializer.SerializeToNode(new SemanticTokensDto { Data = data }, LspJson.Options);
     }
 
     private JsonNode DocumentColors(JsonNode parameters)
@@ -704,6 +791,40 @@ public sealed partial class LspServer
                 catch (Exception e) when (e is ArgumentException or IOException or NotSupportedException) { continue; }
             }
             if (target != null) links.Add(JsonSerializer.SerializeToNode(new { range = ToRange(text, token.Range), target = PathToUri(target), data = new {uri,name=value} }, LspJson.Options));
+        }
+        var markup = new DocumentationMarkup(text, _requestToken);
+        var descriptions = root.DescendantsAndSelf().Where(n => n.SyntaxKind == LuaSyntaxKind.DocDescription).ToArray();
+        markup.IndexReferences(text,descriptions);
+        foreach (var description in descriptions)
+        foreach (var (name, site) in markup.Links(description.GetText(), description.Start))
+        {
+            string target;
+            if (Uri.TryCreate(name, UriKind.Absolute, out var url))
+            {
+                if (url.Scheme is not ("http" or "https") || url.UserInfo.Length != 0) continue;
+                target = url.AbsoluteUri;
+            }
+            else
+            {
+                if (name.StartsWith('/') || name.Contains('\\') || string.IsNullOrEmpty(path)) continue;
+                var split = name.IndexOf('#');
+                var relative = split < 0 ? name : name[..split];
+                var fragment = split < 0 ? "" : name[split..];
+                if (relative.Length == 0) target = uri + fragment;
+                else
+                {
+                    try
+                    {
+                        var decoded = Uri.UnescapeDataString(relative);
+                        if (Path.IsPathRooted(decoded) || decoded.Contains(':')) continue;
+                        var file = Path.GetFullPath(decoded,Path.GetDirectoryName(path));
+                        if (workspace.FindFile(file) == null) continue;
+                        target = PathToUri(file) + fragment;
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { continue; }
+                }
+            }
+            links.Add(JsonSerializer.SerializeToNode(new {range=ToRange(text,site),target,data=new {uri,name,markdown=true}},LspJson.Options));
         }
         return links;
     }
@@ -864,6 +985,7 @@ public sealed partial class LspServer
 
     private JsonNode Shutdown()
     {
+        _tokenSnapshots.Clear();
         _shutdown = true;
         return JsonValue.Create((string)null);
     }
@@ -921,6 +1043,7 @@ public sealed partial class LspServer
 
         _versions.Remove(p.TextDocument.Uri);
         _openDocs.Remove(p.TextDocument.Uri);
+        _tokenSnapshots.Remove(p.TextDocument.Uri);
     }
 
     private (string Text, string Path) Doc(string uri)
@@ -1056,7 +1179,9 @@ public sealed partial class LspServer
         return TextEditUtil.ApplyIncrementalChange(text, SourceRange.FromStartEnd(start, end), change.Text);
     }
 
-    public static List<int> EncodeTokens(string text, IReadOnlyList<SemanticToken> tokens)
+    public static List<int> EncodeTokens(string text, IReadOnlyList<SemanticToken> tokens) => EncodeTokens(text,tokens,0,text.Length);
+
+    private static List<int> EncodeTokens(string text,IReadOnlyList<SemanticToken> tokens,int from,int to)
     {
         var index = LineIndex.Parse(text);
         var data = new List<int>(tokens.Count * 5);
@@ -1064,22 +1189,25 @@ public sealed partial class LspServer
         var lastChar = 0;
         foreach (var token in tokens)
         {
-            var lc = index.GetLineCol(token.Range.Start, text);
-            if (lc is null)
+            int start=Math.Max(from,token.Range.Start), end=Math.Min(to,token.Range.End);
+            while (start<end)
             {
-                continue;
+                int length=text.AsSpan(start,end-start).IndexOfAny('\r','\n');
+                if (length<0) length=end-start;
+                if (length>0 && index.GetLineCol(start,text) is { } point)
+                {
+                    var (line,col)=point;
+                    data.Add(line-lastLine);
+                    data.Add(line==lastLine ? col-lastChar : col);
+                    data.Add(length);
+                    data.Add((int)token.Type);
+                    data.Add((int)token.Modifier);
+                    lastLine=line;
+                    lastChar=col;
+                }
+                start+=length;
+                while (start<end && text[start] is '\r' or '\n') start++;
             }
-
-            var (line, col) = lc.Value;
-            var deltaLine = line - lastLine;
-            var deltaStart = deltaLine == 0 ? col - lastChar : col;
-            data.Add(deltaLine);
-            data.Add(deltaStart);
-            data.Add(token.Range.Length);
-            data.Add((int)token.Type);
-            data.Add((int)token.Modifier);
-            lastLine = line;
-            lastChar = col;
         }
 
         return data;

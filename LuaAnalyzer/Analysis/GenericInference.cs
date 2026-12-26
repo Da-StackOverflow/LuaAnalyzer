@@ -3,21 +3,63 @@ namespace LuaAnalyzer.Analysis;
 
 public sealed partial class SemanticBuilder
 {
+    internal FunctionType CallTarget(LuaType type, SyntaxNode target)
+    {
+        type = UnwrapModule(type);
+        if (type is NullableType optional) type = optional.Inner;
+        if (type is UnionType union)
+        {
+            var branches = union.Types.Select(part => CallTarget(part,null)).OfType<FunctionType>().ToArray();
+            if (branches.Length < 2) return branches.FirstOrDefault();
+            return new FunctionType(branches[0].Params,branches[0].Returns) { UnionBranches = branches };
+        }
+        return type as FunctionType ?? (type as ObjectType)?.CallSignature ??
+               StdLib.ConstructorOf(type) ?? ClassCall(type,target);
+    }
+
+    private FunctionType ClassCall(LuaType type, SyntaxNode target)
+    {
+        var name = type is NamedType or GenericType ? ClassMembers.Name(type) : target == null ? null : ReceiverClassName(target);
+        if (name == null || (_classByName.GetValueOrDefault(name) ?? _globals?.FindClass(name)) is not { } cls) return null;
+        var signatures = cls.Operators.Where(op => op.Name == "call").Select(op => op.Operand).OfType<FunctionType>().ToArray();
+        if (signatures.Length == 0) return null;
+        var fixedArgs = type is GenericType g ? cls.Generics.Zip(g.Args).ToDictionary(p=>p.First,p=>p.Second) : new Dictionary<string,LuaType>();
+        LuaType self = new NamedType(name);
+        if (cls.Generics.Count != 0) self = new GenericType(self,cls.Generics.Select(k=>fixedArgs.GetValueOrDefault(k,new NamedType(k))).ToArray());
+        fixedArgs["self"] = self;
+        FunctionType Bind(FunctionType template, FunctionType[] alternatives)
+        {
+            var fn = (FunctionType)ClassMembers.Replace(template,fixedArgs);
+            var bounds = new Dictionary<string,LuaType>();
+            var defaults = new Dictionary<string,LuaType>();
+            foreach (var key in cls.Generics)
+            {
+                if (fixedArgs.ContainsKey(key) || fn.TypeParameters.ContainsKey(key)) continue;
+                bounds[key] = ClassMembers.Replace(cls.GenericBounds.GetValueOrDefault(key,LuaType.Unknown),fixedArgs);
+                if (cls.GenericDefaults.TryGetValue(key,out var fallback)) defaults[key] = ClassMembers.Replace(fallback,fixedArgs);
+            }
+            foreach (var pair in fn.TypeParameters) bounds[pair.Key] = pair.Value;
+            foreach (var pair in fn.GenericDefaults) defaults[pair.Key] = pair.Value;
+            return new FunctionType(fn.Params,fn.Returns,fn.Async) { TypeParameters=bounds,GenericDefaults=defaults,Overloads=alternatives };
+        }
+        return Bind(signatures[^1],signatures.SkipLast(1).Select(f=>Bind(f,[])).ToArray());
+    }
+
     internal FunctionType Instantiate(FunctionType fn, SyntaxNode call, Scope scope, List<FunctionType> choices = null)
     {
         if (_cdefs.Count > 0 && ReferenceEquals(fn, StdLib.FfiMember("load")) && fn.Returns[0] is ObjectType ns)
         {
             var declarations = DeclarationsAt(call.Start);
-            var functions = declarations.Symbols.Where(p => p.Value is FunctionType).ToArray();
-            var fields = functions.Select(p => new ObjectField(p.Key,p.Value)).Concat(ns.Fields).ToArray();
-            var library = new ObjectType(fields) { LibrarySites = functions.ToDictionary(p => p.Key,p => declarations.SymbolSites[p.Key]) };
+            var exports = declarations.Symbols.Where(p => p.Value is FunctionType || declarations.ExternalData.Contains(p.Key)).ToArray();
+            var fields = exports.Select(p => new ObjectField(p.Key,p.Value)).Concat(ns.Fields).ToArray();
+            var library = new ObjectType(fields) { LibrarySites = exports.ToDictionary(p => p.Key,p => declarations.SymbolSites[p.Key]) };
             var loaded = new FunctionType(fn.Params, [library]);
             choices?.Add(loaded);
             return loaded;
         }
         if (ReferenceEquals(fn, StdLib.FfiMember("metatype")) && call.FirstChild(LuaSyntaxKind.CallArgList) is { } metaArgs &&
             Operands(metaArgs).ToArray() is [var specNode, _] &&
-            (LiteralKey(specNode) is string specName ? DeclarationsAt(call.Start).Resolve(specName) :
+            (FfiSpec(specNode) is string specName ? DeclarationsAt(call.Start).Resolve(specName) :
                 (InferExpr(specNode, scope) as CConstructor)?.Instance) is CRecord data)
         {
             var prototype = InferMetatable(call, scope) as ObjectType;
@@ -28,10 +70,10 @@ public sealed partial class SemanticBuilder
         if ((ReferenceEquals(fn, StdLib.FfiMember("new")) || ReferenceEquals(fn, StdLib.FfiMember("cast")) ||
              ReferenceEquals(fn, StdLib.FfiMember("typeof"))) && call.FirstChild(LuaSyntaxKind.CallArgList) is { } ffiArgs &&
             Operands(ffiArgs).FirstOrDefault() is { } firstType &&
-            (LiteralKey(firstType) is string cName ? DeclarationsAt(call.Start).Resolve(cName) :
+            (FfiSpec(firstType) is string cName ? DeclarationsAt(call.Start).Resolve(cName) :
                 (InferExpr(firstType, scope) as CConstructor)?.Instance) is LuaType record &&
             record is CRecord or CSequence or FunctionType &&
-            !(ReferenceEquals(fn, StdLib.FfiMember("typeof")) && LiteralKey(firstType) is string spec && spec.Contains("[?]", StringComparison.Ordinal)))
+            !(ReferenceEquals(fn, StdLib.FfiMember("typeof")) && FfiSpec(firstType) is string spec && spec.Contains("[?]", StringComparison.Ordinal)))
         {
             var instance = new FunctionType(fn.Params, [ReferenceEquals(fn, StdLib.FfiMember("typeof")) ? new CConstructor(record) : record]);
             choices?.Add(instance);
@@ -93,19 +135,32 @@ public sealed partial class SemanticBuilder
                 return read;
             }
         }
-        if (fn.Overloads.Count == 0)
+        if (fn.Overloads.Count == 0 && fn.UnionBranches.Count == 0)
         {
             var single = BindCandidate(fn, call, scope, choices == null);
             choices?.Add(single);
             return single;
         }
         var args = ArgumentSlots(call, scope, out var open);
+        return SelectCallable(fn,args,open,choices,(candidate,report,mismatch) => BindCandidate(candidate,call,scope,report,mismatch));
+    }
+
+    private FunctionType SelectCallable(FunctionType fn, CallSlot[] args, bool open, List<FunctionType> choices,
+        Func<FunctionType,bool,Action,FunctionType> bind)
+    {
         var actual = args.Select(a => a.Type).ToArray();
         var best = fn;
         var bestRank = (int.MaxValue, int.MaxValue, int.MaxValue);
-        foreach (var candidate in fn.Overloads.Append(fn))
+        var winners = new List<FunctionType>();
+        var branches = fn.UnionBranches.Count > 0 ? fn.UnionBranches : [fn];
+        foreach (var branch in branches)
         {
-            var resolved = BindCandidate(candidate, call, scope, false);
+        var branchRank = (int.MaxValue,int.MaxValue,int.MaxValue);
+        FunctionType template = null, selected = null;
+        foreach (var candidate in branch.Overloads.Append(branch))
+        {
+            int constraintErrors = 0;
+            var resolved = bind(candidate, false, () => constraintErrors++);
             choices?.Add(resolved);
             var ps = resolved.Params;
             var variadic = ps.Count > 0 && IsRest(ps[^1]);
@@ -118,9 +173,9 @@ public sealed partial class SemanticBuilder
             for (int i = 0; i < args.Length && (i < ps.Count || variadic); ++i)
             {
                 var target = ps[Math.Min(i, ps.Count - 1)].Type;
-                if (target is LiteralType { Value: string text } && LiteralKey(args[i].Site) is string key)
+                if (target is LiteralType literal && LiteralKey(args[i].Site) is { } key)
                 {
-                    if (key != text) errors++;
+                    if (!Equals(key,literal.Value)) errors++;
                     else cost--;
                     continue;
                 }
@@ -129,30 +184,81 @@ public sealed partial class SemanticBuilder
                 else if (!target.Equals(actual[i])) cost += 2;
                 if (candidate.Params[Math.Min(i, ps.Count - 1)].Type is NamedType n && candidate.TypeParameters.ContainsKey(n.Name)) cost++;
             }
-            var rank = (arity, errors, cost);
-            if (rank.CompareTo(bestRank) >= 0) continue;
-            bestRank = rank;
-            best = choices == null ? candidate : resolved;
+            var rank = (arity, errors + constraintErrors, cost);
+            if (rank.CompareTo(branchRank) >= 0) continue;
+            branchRank = rank;
+            template = candidate;
+            selected = resolved;
         }
-        return choices == null ? BindCandidate(best, call, scope, true) : best;
+        if (branchRank.CompareTo(bestRank) < 0)
+        {
+            bestRank = branchRank;
+            best = choices == null ? template : selected;
+            winners.Clear();
+        }
+        if (branchRank == bestRank) winners.Add(selected);
+        }
+        // Signature help needs the original selected candidate. Only merge successful
+        // branches for inference, never competing overloads of the same function.
+        if (choices != null) return best;
+        var result = bind(best,true,null);
+        if (winners.Count < 2 || bestRank.Item1 != 0 || bestRank.Item2 != 0) return result;
+        var returns = Enumerable.Range(0,winners.Max(w => w.Returns.Count))
+            .Select(i => LuaType.UnionOf(winners.Select(w => i < w.Returns.Count ? w.Returns[i] : LuaType.Nil).ToArray())).ToArray();
+        return new FunctionType(result.Params,returns,winners.Any(w => w.Async)) { NoDiscardMessage=result.NoDiscardMessage };
     }
 
-    private FunctionType BindCandidate(FunctionType fn, SyntaxNode call, Scope scope, bool report)
-        => fn.TypeParameters.Count == 0 ? fn : BindSlots(fn, ArgumentSlots(call, scope, out _), report);
+    private FunctionType BindCandidate(FunctionType fn, SyntaxNode call, Scope scope, bool report, Action onMismatch = null)
+    {
+        if (fn.TypeParameters.Count == 0) return fn;
+        var args = call.FirstChild(LuaSyntaxKind.CallArgList);
+        var callee = Operands(call).FirstOrDefault();
+        // Trailing documentation belongs to the callee, not to the argument list.
+        var explicitTypes = callee?.ChildrenOfKind(LuaSyntaxKind.Comment)
+            .Where(n=>n.Range.End <= args?.Start).Select(n=>n.FirstChild(LuaSyntaxKind.DocTagCallGeneric))
+            .LastOrDefault(n=>n != null)?.FirstChild(LuaSyntaxKind.DocTypeList)?.ChildNodes().ToArray();
+        return BindSlots(fn,ArgumentSlots(call,scope,out _),report,explicitTypes,onMismatch);
+    }
 
-    private FunctionType BindSlots(FunctionType fn, CallSlot[] args, bool report)
+    private bool SatisfiesBound(LuaType bound,LuaType value)
+    {
+        if (TypeCheck.IsAssignable(bound,value)) return true;
+        if (value is UnionType actual) return actual.Types.All(t=>SatisfiesBound(bound,t));
+        if (bound is UnionType alternatives) return alternatives.Types.Any(t=>SatisfiesBound(t,value));
+        if (bound is IntersectionType required) return required.Types.All(t=>SatisfiesBound(t,value));
+        return bound is NamedType parent && value is NamedType or GenericType &&
+            Hierarchy(ClassMembers.Name(value)).Any(c=>c.Name==parent.Name);
+    }
+
+    private FunctionType BindSlots(FunctionType fn, CallSlot[] args, bool report, SyntaxNode[] explicitTypes = null, Action onMismatch = null)
     {
         if (fn.TypeParameters.Count == 0) return fn;
         var bindings = new Dictionary<string, LuaType>();
         var sites = new Dictionary<string, SyntaxNode>();
+        var fixedSlots = new HashSet<string>();
+        if (explicitTypes != null)
+            foreach (var (name,node) in fn.TypeParameters.Keys.Zip(explicitTypes))
+            {
+                bindings[name] = ResolveAlias(DocTypeBinder.Bind(node));
+                sites[name] = node;
+                fixedSlots.Add(name);
+            }
         void Match(LuaType pattern, LuaType actual, SyntaxNode site)
         {
             if (actual == LuaType.Unknown) return;
             switch (pattern)
             {
-                case NamedType n when fn.TypeParameters.ContainsKey(n.Name):
+                case NamedType n when fn.TypeParameters.ContainsKey(n.Name) && !fixedSlots.Contains(n.Name):
                     bindings[n.Name] = bindings.TryGetValue(n.Name, out var old) && !old.Equals(actual) ? LuaType.UnionOf(old, actual) : actual;
                     sites[n.Name] = site;
+                    break;
+                case ObjectType patternObject when actual is ObjectType suppliedObject:
+                    foreach (var field in patternObject.Fields)
+                    {
+                        if (FieldKey(field) is not { } key) continue;
+                        var suppliedField=suppliedObject.Fields.LastOrDefault(f=>Equals(FieldKey(f),key));
+                        if (suppliedField!=null) Match(field.ValueType,suppliedField.ValueType,site);
+                    }
                     break;
                 case ArrayType a when actual is ArrayType b: Match(a.Element,b.Element,site); break;
                 case ArrayType a when actual is ObjectType sequence:
@@ -180,9 +286,18 @@ public sealed partial class SemanticBuilder
         {
             var p = fn.Params[Math.Min(i, fn.Params.Count - 1)];
             if (i >= fn.Params.Count && !IsRest(p)) break;
+            if (p.TypeNameSlot is { } slot && fn.TypeParameters.ContainsKey(slot) &&
+                LiteralKey(args[i].Site) is string className && !string.IsNullOrWhiteSpace(className))
+            {
+                Match(new NamedType(slot),new NamedType(className),args[i].Site);
+                continue;
+            }
             var actual = args[i].Type;
+            if (p.Type is NamedType keyParam && fn.TypeParameters.GetValueOrDefault(keyParam.Name) is KeyOfType &&
+                LiteralKey(args[i].Site) is { } literal) actual = new LiteralType(literal);
             if (actual.Equals(LuaType.Table) && args[i].Site?.SyntaxKind is LuaSyntaxKind.TableObjectExpr or LuaSyntaxKind.TableArrayExpr &&
-                fn.Params.Any(param => param.Type is FunctionType))
+                (p.Type is ObjectType or ArrayType || fn.Params.Any(param => param.Type is FunctionType) ||
+                 fn.TypeParameters.Values.Any(bound => bound is KeyOfType)))
             {
                 var scratch = new State();
                 actual = InitializeTable(args[i].Site, scratch, scratch);
@@ -190,16 +305,30 @@ public sealed partial class SemanticBuilder
             Match(p.Type is VariadicType rest ? rest.Inner : p.Type, actual, args[i].Site);
         }
 
+        // A default can supply callback context without becoming a binding. A later
+        // concrete callback result must still take precedence over that default.
+        var resolving=new HashSet<string>();
+        LuaType ResolveSlot(string name,LuaType bound)
+        {
+            if (bindings.TryGetValue(name,out var actual)) return actual;
+            if (!resolving.Add(name)) return LuaType.Unknown;
+            try { return Apply(fn.GenericDefaults.GetValueOrDefault(name,bound)); }
+            finally { resolving.Remove(name); }
+        }
         LuaType Apply(LuaType t) => t switch
         {
-            NamedType n when fn.TypeParameters.TryGetValue(n.Name, out var bound) => bindings.GetValueOrDefault(n.Name, bound),
+            NamedType n when fn.TypeParameters.TryGetValue(n.Name, out var bound) => ResolveSlot(n.Name,bound),
+            ConditionalType or MappedType => ResolveAlias(ClassMembers.Replace(t,fn.TypeParameters.ToDictionary(p=>p.Key,p=>ResolveSlot(p.Key,p.Value)))),
+            KeyOfType keys => ResolveAlias(new KeyOfType(Apply(keys.Target))),
+            IndexedType access => ResolveAlias(new IndexedType(Apply(access.Target),Apply(access.Index))),
+            IntersectionType intersection => new IntersectionType(intersection.Types.Select(Apply).ToArray()),
             ArrayType a => new ArrayType(Apply(a.Element)),
             NullableType q => new NullableType(Apply(q.Inner)),
             VariadicType v => new VariadicType(Apply(v.Inner)),
-            GenericType g => new GenericType(Apply(g.Base),g.Args.Select(Apply).ToArray()),
+            GenericType g => ResolveAlias(new GenericType(Apply(g.Base),g.Args.Select(Apply).ToArray())),
             UnionType u => LuaType.UnionOf(u.Types.Select(Apply).ToArray()),
             TupleType tuple => new TupleType(tuple.Elements.Select(Apply).ToArray()),
-            ObjectType o => new ObjectType(o.Fields.Select(f => new ObjectField(f.Name,Apply(f.ValueType),f.Optional,Apply(f.KeyType))).ToArray()),
+            ObjectType o => new ObjectType(o.Fields.Select(f => new ObjectField(f.Name,Apply(f.ValueType),f.Optional,Apply(f.KeyType),f.ReadOnly) { Definition=f.Definition }).ToArray()),
             FunctionType f => new FunctionType(f.Params.Select(p => new FunctionParam(p.Name,Apply(p.Type),p.Optional,p.Vararg)).ToArray(),f.Returns.Select(Apply).ToArray(),f.Async),
             _ => t
         };
@@ -234,8 +363,9 @@ public sealed partial class SemanticBuilder
         foreach (var (name,value) in bindings)
         {
             var constraint = Apply(fn.TypeParameters[name]);
-            if (report && sites.ContainsKey(name) && !TypeCheck.IsAssignable(constraint,value))
-                ReportIssue("generic-constraint-mismatch",sites[name].Range,$"Type '{value}' does not satisfy constraint '{constraint}' for {name}.");
+            if (!sites.TryGetValue(name,out var site) || SatisfiesBound(ResolveAlias(constraint),ResolveAlias(value))) continue;
+            onMismatch?.Invoke();
+            if (report) ReportIssue("generic-constraint-mismatch",site.Range,$"Type '{value}' does not satisfy constraint '{constraint}' for {name}.");
         }
         return (FunctionType)Apply(fn);
     }

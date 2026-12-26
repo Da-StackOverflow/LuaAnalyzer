@@ -289,11 +289,14 @@ public sealed class ParameterInformationDto
     public string Label { get; set; } = "";
 
     [JsonPropertyName("documentation")]
-    public string Documentation { get; set; }
+    public object Documentation { get; set; }
 }
 
 public sealed class SignatureInformationDto
 {
+    [JsonPropertyName("documentation")]
+    public object Documentation { get; set; }
+
     [JsonPropertyName("label")]
     public string Label { get; set; } = "";
 

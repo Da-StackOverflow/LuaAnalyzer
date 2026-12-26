@@ -27,10 +27,13 @@ public static class DocTypeBinder
             LuaSyntaxKind.TypeStringTemplate => LuaType.String,
             LuaSyntaxKind.TypeMultiLineUnion => BindMultiLineUnion(node),
             LuaSyntaxKind.DocTypeList => LuaType.UnionOf(TypeChildren(node).Select(Bind).ToArray()),
-            LuaSyntaxKind.TypeIndexAccess => Bind(FirstTypeChild(node)),
-            LuaSyntaxKind.TypeMapped => LuaType.Table,
-            LuaSyntaxKind.TypeConditional => Bind(FirstTypeChild(node)),
-            LuaSyntaxKind.TypeInfer => LuaType.Unknown,
+            LuaSyntaxKind.TypeIndexAccess => new IndexedType(Bind(FirstTypeChild(node)), Bind(TypeChildren(node).Skip(1).FirstOrDefault())),
+            LuaSyntaxKind.TypeMapped => BindMapped(node),
+            LuaSyntaxKind.TypeConditional => TypeChildren(node).ToArray() is [var test,var yes,var no] &&
+                TypeChildren(test).ToArray() is [var subject,var pattern]
+                ? new ConditionalType(Bind(subject),Bind(pattern),Bind(yes),Bind(no)) : LuaType.Unknown,
+            LuaSyntaxKind.TypeInfer => node.FirstChild(LuaSyntaxKind.DocGenericParameter)?.FirstToken(LuaTokenKind.TkName)?.Text is { } slot
+                ? new InferSlot(slot) : LuaType.Unknown,
             _ => Bind(FirstTypeChild(node)),
         };
     }
@@ -82,7 +85,7 @@ public static class DocTypeBinder
     {
         var inner = Bind(FirstTypeChild(node));
         return node.FirstToken(LuaTokenKind.TkDocKeyOf) is not null
-            ? new NamedType($"keyof {inner.DisplayName}")
+            ? new KeyOfType(inner)
             : inner;
     }
 
@@ -99,6 +102,8 @@ public static class DocTypeBinder
         var args = argsNode is null
             ? typeChildren.Skip(1).Select(Bind).ToArray()
             : TypeChildren(argsNode).Select(Bind).ToArray();
+        if (@base is NamedType { Name: "std.RawGet" } && args.Length == 2)
+            return new IndexedType(args[0],args[1]);
         return new GenericType(@base, args);
     }
 
@@ -112,7 +117,7 @@ public static class DocTypeBinder
             var value = Bind(FirstTypeChild(field));
             if (name is not null)
             {
-                fields.Add(new(name, value, optional));
+                fields.Add(new(name, value, optional) { Definition=field.FirstToken(LuaTokenKind.TkName) });
             }
             else
             {
@@ -126,11 +131,25 @@ public static class DocTypeBinder
         return new ObjectType(fields);
     }
 
+    private static LuaType BindMapped(SyntaxNode node)
+    {
+        var key = node.FirstChild(LuaSyntaxKind.DocMappedKey);
+        var param = key?.FirstChild(LuaSyntaxKind.DocGenericParameter);
+        if (param?.FirstToken(LuaTokenKind.TkName)?.Text is not { } name) return LuaType.Unknown;
+        var rename = FirstTypeChild(key);
+        bool? optional = node.FirstToken(LuaTokenKind.TkDocQuestion) == null ? null :
+            !node.ChildTokens().Any(t=>t.Start >= key.Range.End && t.Text == "-");
+        return new MappedType(name,Bind(FirstTypeChild(param)),Bind(FirstTypeChild(node)),
+            rename == null ? null : Bind(rename),optional,
+            node.FirstToken(LuaTokenKind.TkDocReadonly) == null ? null :
+                !node.ChildTokens().Any(t=>t.Start < key.Start && t.TokenKind == LuaTokenKind.TkMinus));
+    }
+
     private static LuaType BindFun(SyntaxNode node)
     {
         var async = node.ChildTokens().Any(t => t.Text is "async");
         var parameters = new List<FunctionParam>();
-        foreach (var param in node.DescendantsAndSelf().Where(n => n.SyntaxKind == LuaSyntaxKind.DocTypedParameter))
+        foreach (var param in node.ChildrenOfKind(LuaSyntaxKind.DocTypedParameter))
         {
             var vararg = param.FirstToken(LuaTokenKind.TkDots) is not null;
             var optional = param.FirstToken(LuaTokenKind.TkDocQuestion) is not null;
@@ -145,7 +164,7 @@ public static class DocTypeBinder
         {
             foreach (var ret in returnList.ChildrenOfKind(LuaSyntaxKind.DocNamedReturnType))
             {
-                var inner = FirstTypeChild(ret);
+                var inner = TypeChildren(ret).LastOrDefault();
                 if (inner is not null)
                 {
                     returns.Add(Bind(inner));
@@ -161,7 +180,18 @@ public static class DocTypeBinder
             }
         }
 
-        return new FunctionType(parameters, returns, async);
+        var bounds = new Dictionary<string,LuaType>();
+        var defaults = new Dictionary<string,LuaType>();
+        if (node.FirstChild(LuaSyntaxKind.DocGenericDeclareList) is { } list)
+            foreach (var slot in list.ChildrenOfKind(LuaSyntaxKind.DocGenericParameter))
+            {
+                if (slot.FirstToken(LuaTokenKind.TkName)?.Text is not { } name) continue;
+                var split = slot.FirstToken(LuaTokenKind.TkDocMatch)?.Start ?? int.MaxValue;
+                bounds[name] = Bind(TypeChildren(slot).FirstOrDefault(t=>t.Start < split));
+                if (TypeChildren(slot).FirstOrDefault(t=>t.Start > split) is { } fallback)
+                    defaults[name] = Bind(fallback);
+            }
+        return new FunctionType(parameters, returns, async) { TypeParameters=bounds,GenericDefaults=defaults };
     }
 
     private static LuaType BindMultiLineUnion(SyntaxNode node)

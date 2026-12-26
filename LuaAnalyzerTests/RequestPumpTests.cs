@@ -183,6 +183,527 @@ public class RequestPumpTests : IDisposable
         Assert.Empty(await Send(Ack(edit)));
     }
 
+    [Theory]
+    [InlineData("[api](./dep.lua)","./dep.lua","/dep.lua")]
+    [InlineData("[api](<dep.lua#L2>)","dep.lua#L2","/dep.lua#L2")]
+    [InlineData("[api](./dep.lua \"title\")","./dep.lua","/dep.lua")]
+    [InlineData("[outer [nested]](https://example.org/a(b))","https://example.org/a(b)","https://example.org/a(b)")]
+    [InlineData("[here](#section)","#section","/main.lua#section")]
+    [InlineData("`[api](./dep.lua)`",null,null)]
+    [InlineData("\\[api](./dep.lua)",null,null)]
+    [InlineData("[api](missing.lua)",null,null)]
+    [InlineData("[api](command:other)",null,null)]
+    [InlineData("[api](file:///other.lua)",null,null)]
+    [InlineData("[api](./dep.lua",null,null)]
+    [InlineData("<https://example.org/doc?q=1#api>","https://example.org/doc?q=1#api","/doc?q=1#api")]
+    [InlineData("<HTTP://example.org/a(b)>","HTTP://example.org/a(b)","/a(b)")]
+    [InlineData("<https://user@example.org/a>",null,null)]
+    [InlineData("<https://example.org/a b>",null,null)]
+    [InlineData("`<https://example.org>`",null,null)]
+    [InlineData("\\<https://example.org>",null,null)]
+    [InlineData("<file:///dep.lua>",null,null)]
+    public async Task MarkdownNavigation(string body,string destination,string suffix)
+    {
+        File.WriteAllText(Path.Combine(root.FullName,"dep.lua"),"return {}");
+        var text="--- 中文𐐀 "+body+"\nlocal a=1";
+        var r=await Send(Init(),OpenMain(text),Message("textDocument/documentLink",2,new {textDocument=new {uri=MainUri}}));
+        var items=r[^1]["result"].AsArray();
+        if(destination==null) { Assert.Empty(items); return; }
+        var item=Assert.Single(items);
+        Assert.EndsWith(suffix,(string)item["target"]);
+        var range=item["range"];
+        Assert.Equal(destination,text[(int)range["start"]["character"]..(int)range["end"]["character"]]);
+        var changed=Message("textDocument/didChange",null,new {textDocument=new {uri=MainUri,version=2},contentChanges=new[]{new {text="--- gone"}}});
+        var result=await Send(changed,Message("documentLink/resolve",3,item.DeepClone()));
+        Assert.Null(result[^1]["result"]["target"]);
+    }
+
+    [Theory]
+    [InlineData("markdown",false)] [InlineData("plaintext",false)]
+    [InlineData("markdown",true)] [InlineData("plaintext",true)]
+    public async Task DeclarationDocs(string format,bool completion)
+    {
+        var init=Init();
+        init.Params["capabilities"]["textDocument"]=System.Text.Json.JsonSerializer.SerializeToNode(new {hover=new {contentFormat=new[]{format}},completion=new {completionItem=new {documentationFormat=new[]{format}}}});
+        var text="--- 不应出现\r\n\r\n--- 查询 **用户**\r\n--- 第二行\r\n---@param id integer\r\nlocal function fetch(id) end\r\n"+(completion?"fe":"fetch(1)");
+        var r=await Send(init,OpenMain(text),Message(completion?"textDocument/completion":"textDocument/hover",2,new {textDocument=new {uri=MainUri},position=new {line=6,character=2}}));
+        var result=r[^1]["result"];
+        if(completion)
+        {
+            var candidate=Assert.Single(result["items"].AsArray(),x=>(string)x["label"]=="fetch");
+            result=(await Send(Message("completionItem/resolve",3,candidate.DeepClone())))[^1]["result"];
+        }
+        var doc=result[completion?"documentation":"contents"];
+        Assert.Equal(format,(string)doc["kind"]);
+        var body=(string)doc["value"];
+        Assert.EndsWith((format=="markdown"?"查询 **用户**":"查询 用户")+"\n第二行",body);
+        Assert.DoesNotContain("不应出现",body);
+        Assert.DoesNotContain("@param",body);
+    }
+
+    [Theory]
+    [InlineData("```lua\n**保持**\n```\n后文\n~~~\n*代码*\n~~~")]
+    [InlineData(".. code:: lua\n  **代码**")]
+    [InlineData("    **缩进**")]
+    public async Task DeclarationDocsCode(string example)
+    {
+        var init=Init();
+        init.Params["capabilities"]["textDocument"]=JsonNode.Parse("""{"hover":{"contentFormat":["plaintext"]}}""");
+        var block="中文𐐀 **说明**\n"+example+"\n*尾部*";
+        var text="--- "+block.Replace("\n","\n--- ")+"\nlocal function fetch() end\nfetch()";
+        var r=await Send(init,OpenMain(text),Message("textDocument/hover",2,new {textDocument=new {uri=MainUri},position=new {line=text.Count(c=>c=='\n'),character=2}}));
+        Assert.EndsWith("中文𐐀 说明\n"+example+"\n尾部",(string)r[^1]["result"]["contents"]["value"]);
+    }
+
+    [Theory]
+    [InlineData("markdown",false)]
+    [InlineData("plaintext",false)]
+    [InlineData("markdown",true)]
+    [InlineData("plaintext",true)]
+    public async Task SignatureDocs(string format,bool imported)
+    {
+        var init=Init();
+        init.Params["capabilities"]["textDocument"]=System.Text.Json.JsonSerializer.SerializeToNode(new {signatureHelp=new {signatureInformation=new {documentationFormat=new[]{format}}}});
+        var source="--- 查询 **用户**\n---@param id integer # **编号**\n---@param key string # 字段\nlocal function fetch(id,key) end\n";
+        if(imported) File.WriteAllText(Path.Combine(root.FullName,"dep.lua"),source+"return {fetch=fetch}");
+        var text=(imported?"local fetch=require('dep').fetch\n":source)+"fetch(1, 'a')";
+        var r=await Send(init,OpenMain(text),Message("textDocument/signatureHelp",2,new {textDocument=new {uri=MainUri},position=new {line=text.Count(c=>c=='\n'),character=9}}));
+        var result=r[^1]["result"];
+        Assert.Equal(1,(int)result["activeParameter"]);
+        var sig=result["signatures"][0];
+        Assert.Equal(format,(string)sig["documentation"]["kind"]);
+        Assert.Equal(format=="markdown"?"查询 **用户**":"查询 用户",(string)sig["documentation"]["value"]);
+        Assert.Equal(format=="markdown"?"**编号**":"编号",(string)sig["parameters"][0]["documentation"]["value"]);
+        Assert.Equal("字段",(string)sig["parameters"][1]["documentation"]["value"]);
+    }
+
+    [Theory]
+    [InlineData("markdown")]
+    [InlineData("plaintext")]
+    public async Task SignatureDocsMethod(string format)
+    {
+        var init=Init();
+        init.Params["capabilities"]["textDocument"]=System.Text.Json.JsonSerializer.SerializeToNode(new {signatureHelp=new {signatureInformation=new {documentationFormat=new[]{format}}}});
+        var text="local t={}\n--- 查询\n---@param id integer # 编号\n---@return string name # **名称**\n---@return integer # 等级\nfunction t:fetch(id) return 'x',1 end\nt:fetch(1)";
+        var r=await Send(init,OpenMain(text),Message("textDocument/signatureHelp",2,new {textDocument=new {uri=MainUri},position=new {line=6,character=8}}));
+        var sig=r[^1]["result"]["signatures"][0];
+        var param=Assert.Single(sig["parameters"].AsArray());
+        Assert.Equal("编号",(string)param["documentation"]["value"]);
+        Assert.Equal("查询\n\n@return name — "+(format=="markdown"?"**名称**":"名称")+"\n\n@return — 等级",(string)sig["documentation"]["value"]);
+    }
+
+    [Theory]
+    [InlineData("'abc'",0)]
+    [InlineData("true",1)]
+    [InlineData("42",2)]
+    public async Task SignatureDocsOverload(string arg,int active)
+    {
+        var text="--- 通用\n---@overload fun(x:string):string # **文本**\n---@overload fun(x:boolean):boolean\n---@overload fun(x:integer):integer # 整数\nlocal function convert(x) return x end\nconvert("+arg+")";
+        var r=await Send(Init(),OpenMain(text),Message("textDocument/signatureHelp",2,new {textDocument=new {uri=MainUri},position=new {line=5,character=8}}));
+        var result=r[^1]["result"];
+        Assert.Equal(new[]{"文本","通用","整数","通用"},result["signatures"].AsArray().Select(s=>(string)s["documentation"]["value"]).ToArray());
+        Assert.Equal(active,(int)result["activeSignature"]);
+    }
+
+    [Theory]
+    [InlineData("---@generic T\n---@param value T # 泛型值","value","泛型值")]
+    [InlineData("---@param ... string # 附加值","...","附加值")]
+    public async Task SignatureDocsParameter(string docs,string param,string expected)
+    {
+        var text=docs+"\nlocal function run("+param+") end\nrun('abc')";
+        var r=await Send(Init(),OpenMain(text),Message("textDocument/signatureHelp",2,new {textDocument=new {uri=MainUri},position=new {line=text.Count(c=>c=='\n'),character=4}}));
+        Assert.Equal(expected,(string)r[^1]["result"]["signatures"][0]["parameters"][0]["documentation"]["value"]);
+    }
+
+    [Theory]
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(false,true)]
+    [InlineData(true,true)]
+    [InlineData(true,true,true)]
+    [InlineData(true,false,true)]
+    public async Task ExportDocs(bool completion,bool unsaved,bool empty=false)
+    {
+        var path=Path.Combine(root.FullName,"dep.lua");
+        var source="--- 磁盘说明\nlocal function lookup(id) return id end\nreturn {fetch=lookup}";
+        File.WriteAllText(path,source);
+        var text="local dep=require('dep')\ndep."+(empty?"":completion?"fe":"fetch(1)");
+        await Send(Init(),OpenMain(text));
+        if(unsaved) await Send(Message("textDocument/didOpen",null,new {textDocument=new {uri=new Uri(path).AbsoluteUri,languageId="lua",version=1,text=source.Replace("磁盘说明","未保存说明")}}));
+        var r=await Send(Message(completion?"textDocument/completion":"textDocument/hover",2,new {textDocument=new {uri=MainUri},position=new {line=1,character=empty?4:6}}));
+        var result=r[^1]["result"];
+        if(completion)
+        {
+            var item=Assert.Single(result["items"].AsArray(),x=>(string)x["label"]=="fetch");
+            result=(await Send(Message("completionItem/resolve",3,item.DeepClone())))[^1]["result"];
+        }
+        Assert.EndsWith(unsaved?"未保存说明":"磁盘说明",(string)result[completion?"documentation":"contents"]["value"]);
+    }
+
+    [Theory]
+    [InlineData("markdown",true)]
+    [InlineData("plaintext",true)]
+    [InlineData("markdown",false)]
+    [InlineData("plaintext",false)]
+    public async Task ImportDocs(string format,bool member)
+    {
+        foreach(var name in new[]{"AlphaApi","BetaApi"})
+            File.WriteAllText(Path.Combine(root.FullName,name+".lua"),"--- **"+name+"**\nlocal function original(id) return id end\nreturn "+(member?"{fetchUser=original}":"original"));
+        var init=Init();
+        init.Params["capabilities"]["textDocument"]=System.Text.Json.JsonSerializer.SerializeToNode(new {completion=new {completionItem=new {documentationFormat=new[]{format}}}});
+        var text="return "+(member?"fet":"Alp");
+        var r=await Send(init,OpenMain(text),Message("textDocument/completion",2,new {textDocument=new {uri=MainUri},position=new {line=0,character=text.Length}}));
+        var items=r[^1]["result"]["items"].AsArray().Where(c=>c["command"]!=null).ToList();
+        Assert.Equal(member?2:1,items.Count);
+        foreach(var item in items)
+        {
+            var module=(string)item["detail"];
+            var resolved=(await Send(Message("completionItem/resolve",3,item.DeepClone())))[^1]["result"];
+            Assert.True(JsonNode.DeepEquals(item["command"],resolved["command"]));
+            Assert.Equal(format,(string)resolved["documentation"]["kind"]);
+            var body=(string)resolved["documentation"]["value"];
+            Assert.Contains("fun(",body);
+            Assert.EndsWith(format=="markdown"?"**"+module+"**":module,body);
+            resolved["data"]["target"]="file:///wrong.lua";
+            var stale=(await Send(Message("completionItem/resolve",4,resolved.DeepClone())))[^1]["result"];
+            Assert.Null(stale["documentation"]);
+            Assert.Null(stale["command"]);
+        }
+    }
+
+    [Theory]
+    [InlineData("[说明][API]","API")]
+    [InlineData("[Api][]","Api")]
+    [InlineData("[api]","api")]
+    [InlineData("![图片][api]","api")]
+    [InlineData("`[api]`",null)]
+    [InlineData("\\[api]",null)]
+    [InlineData("[missing]",null)]
+    [InlineData("[api][missing]",null)]
+    [InlineData("[api](missing.lua)",null)]
+    public async Task ReferenceDocs(string body,string span)
+    {
+        File.WriteAllText(Path.Combine(root.FullName,"dep.lua"),"return {}");
+        var first="--- 中文𐐀 "+body;
+        var text=first+"\r\n--- [api]: <./dep.lua#L2> \"说明\"\r\n--- [API]: #wrong\r\nlocal a=1";
+        var r=await Send(Init(),OpenMain(text),Message("textDocument/documentLink",2,new {textDocument=new {uri=MainUri}}));
+        var links=r[^1]["result"].AsArray();
+        if(span==null) { Assert.Empty(links); return; }
+        var link=Assert.Single(links);
+        Assert.EndsWith("dep.lua#L2",(string)link["target"]);
+        var range=link["range"];
+        Assert.Equal(0,(int)range["start"]["line"]);
+        Assert.Equal(span,first[(int)range["start"]["character"]..(int)range["end"]["character"]]);
+    }
+
+    [Theory]
+    [InlineData("[My   API]: https://example.org/api",true)]
+    [InlineData("[my api]: #section",true)]
+    [InlineData("[my api]: command:bad",false)]
+    [InlineData("[my api]: file:///a.lua",false)]
+    [InlineData("[my api]: https://example.org/x bad title",false)]
+    [InlineData("```\n--- [my api]: #hidden\n--- ```",false)]
+    [InlineData("    [my api]: #hidden",false)]
+    public async Task ReferenceDefinition(string definition,bool expected)
+    {
+        var text="--- "+definition+"\n--- [详情][my api]\nlocal a=1";
+        var r=await Send(Init(),OpenMain(text),Message("textDocument/documentLink",2,new {textDocument=new {uri=MainUri}}));
+        var links=r[^1]["result"].AsArray();
+        if(!expected) { Assert.Empty(links); return; }
+        var link=Assert.Single(links);
+        Assert.Equal(1,(int)link["range"]["start"]["line"]);
+        var change=Message("textDocument/didChange",null,new {textDocument=new {uri=MainUri,version=2},contentChanges=new[]{new {text="--- [my api]: #new\n--- [详情][my api]\nlocal a=1"}}});
+        var resolved=await Send(change,Message("documentLink/resolve",3,link.DeepClone()));
+        Assert.Null(resolved[^1]["result"]["target"]);
+    }
+
+    [Theory]
+    [InlineData("查看 [**接口**](./dep.lua \"标题\")","查看 接口")]
+    [InlineData("[one](a(b)) 和 [two](<x y>)","one 和 two")]
+    [InlineData("`[code](x)` [正文](y)","`[code](x)` 正文")]
+    [InlineData("<https://example.org/api>","https://example.org/api")]
+    [InlineData("[不完整](a","[不完整](a")]
+    [InlineData("\\[保留](a)","\\[保留](a)")]
+    [InlineData("中文𐐀 [标签](dir/**x**.lua)","中文𐐀 标签")]
+    [InlineData("## **标题** ##","标题")]
+    [InlineData("###### 中文𐐀","中文𐐀")]
+    [InlineData("####### 普通文本","####### 普通文本")]
+    [InlineData("#无空格","#无空格")]
+    [InlineData("# C#","C#")]
+    [InlineData("    # **代码**","    # **代码**")]
+    [InlineData("> ## 引用标题","> 引用标题")]
+    [InlineData("1. ## 列表标题","1. 列表标题")]
+    public async Task PlainLinkDocs(string input,string expected)
+    {
+        var init=Init();
+        init.Params["capabilities"]["textDocument"]=JsonNode.Parse("""{"hover":{"contentFormat":["plaintext"]}}""");
+        var text="--- "+input+"\nlocal function fetch() end\nfetch()";
+        var r=await Send(init,OpenMain(text),Message("textDocument/hover",2,new {textDocument=new {uri=MainUri},position=new {line=2,character=2}}));
+        Assert.EndsWith("\n\n"+expected,(string)r[^1]["result"]["contents"]["value"]);
+    }
+
+    [Theory]
+    [InlineData("**第一行\n第二行**","第一行\n第二行")]
+    [InlineData("*开头\n**中间**\n末尾*","开头\n中间\n末尾")]
+    [InlineData("> *开头\n> 末尾*","> 开头\n> 末尾")]
+    [InlineData("- *第一项\n- 第二项*","- *第一项\n- 第二项*")]
+    [InlineData("*前段\n\n后段*","*前段\n\n后段*")]
+    [InlineData("查看 [**接口**][api]\n[API]: ./dep.lua","查看 接口")]
+    [InlineData("[api]: <./a.lua>\n[api][] 和 [api]","api 和 api")]
+    [InlineData("[x][missing]\n[x]: a.lua","[x][missing]")]
+    [InlineData("`[x]` [x]\n[x]: a.lua\n结束","`[x]` x\n结束")]
+    [InlineData("[x]\n```\n[x]: a.lua\n```","[x]\n```\n[x]: a.lua\n```")]
+    [InlineData("[a] [b]\n[a]: a.lua\n[b]: b.lua","a b")]
+    public async Task ParagraphDocs(string input,string expected)
+    {
+        var init=Init();
+        init.Params["capabilities"]["textDocument"]=JsonNode.Parse("""{"hover":{"contentFormat":["plaintext"]}}""");
+        var text="--- "+input.Replace("\n","\r\n--- ")+"\r\nlocal function fetch() end\r\nfetch()";
+        var r=await Send(init,OpenMain(text),Message("textDocument/hover",2,new {textDocument=new {uri=MainUri},position=new {line=text.Count(c=>c=='\n'),character=2}}));
+        Assert.EndsWith("\n\n"+expected,(string)r[^1]["result"]["contents"]["value"]);
+    }
+
+    [Theory]
+    [InlineData("```lua","","```",true)]
+    [InlineData("~~~LuaJIT","","~~~",true)]
+    [InlineData("```{code-block} lua","","```",true)]
+    [InlineData(".. code-block:: lua","    ","结束",true)]
+    [InlineData(".. sourcecode:: lua","  ","结束",true)]
+    [InlineData("> ```lua","> ","> ```",true)]
+    [InlineData("- ```lua","  ","  ```",true)]
+    [InlineData("```python","","```",false)]
+    [InlineData("```luaX","","```",false)]
+    [InlineData("```lua","","```",false,false)]
+    public async Task ExampleTokens(string open,string pad,string close,bool highlight,bool enabled=true)
+    {
+        var lines=new[]{"--- "+open,"--- "+pad+"local x = '中文𐐀'; print(42) -- note","--- "+pad+"local s = [[first","--- "+pad+"last]]","--- "+close,"local real=3"};
+        var settings=new {semanticTokens=new {renderDocumentationMarkup=enabled}};
+        var r=await Send(Init(),Message("workspace/didChangeConfiguration",null,new {settings}),OpenMain(string.Join("\r\n",lines)),Message("textDocument/semanticTokens/full",2,new {textDocument=new {uri=MainUri}}));
+        var data=r[^1]["result"]["data"].AsArray().Select(x=>(int)x).ToArray();
+        int row=0,col=0,end=0;
+        var tokens=new List<(int,string,int)>();
+        for(int i=0;i<data.Length;i+=5)
+        {
+            row+=data[i];
+            if(data[i]!=0) col=end=0;
+            col+=data[i+1];
+            Assert.True(col>=end);
+            end=col+data[i+2];
+            tokens.Add((row,lines[row][col..end],data[i+3]));
+        }
+        Assert.Contains((5,"local",9),tokens);
+        Assert.Equal(highlight,tokens.Contains((1,"local",9)));
+        if(!highlight) return;
+        Assert.Contains((1,"x",6),tokens);
+        Assert.Contains((1,"=",13),tokens);
+        Assert.Contains((1,"'中文𐐀'",11),tokens);
+        Assert.Contains((1,"print",8),tokens);
+        Assert.Contains((1,"42",12),tokens);
+        Assert.Contains((1,"-- note",10),tokens);
+        Assert.Contains((2,"[[first",11),tokens);
+        Assert.Contains((3,"last]]",11),tokens);
+    }
+
+    [Theory]
+    [InlineData("\n",false)]
+    [InlineData("\r\n",false)]
+    [InlineData("\n",true)]
+    [InlineData("\r\n",true)]
+    public async Task MultilineTokens(string newline,bool rangeOnly)
+    {
+        var text=string.Join(newline,"local s=[[中文","𐐀abc","","end]]");
+        var range=new {start=new {line=1,character=2},end=new {line=3,character=3}};
+        var r=await Send(Init(),OpenMain(text),Message("textDocument/semanticTokens/"+(rangeOnly?"range":"full"),2,new {textDocument=new {uri=MainUri},range}));
+        var data=r[^1]["result"]["data"].AsArray().Select(x=>(int)x).ToArray();
+        if(rangeOnly) Assert.Equal(new[]{1,2,3,11,0,2,0,3,11,0},data);
+        else
+        {
+            int row=0,column=0;
+            var parts=new List<(int,int,int)>();
+            foreach(var t in data.Chunk(5))
+            {
+                row+=t[0]; column=t[0]==0?column+t[1]:t[1];
+                if(t[3]==11) parts.Add((row,column,t[2]));
+            }
+            Assert.Equal(new[]{(0,8,4),(1,0,5),(3,0,5)},parts);
+        }
+    }
+
+    [Theory]
+    [InlineData(-1,2)]
+    [InlineData(3,1)]
+    [InlineData(1,-1)]
+    [InlineData(2,2)]
+    public async Task SemanticRangeBounds(int a,int b)
+    {
+        var range=new {start=new {line=0,character=a},end=new {line=0,character=b}};
+        var replies=await Send(Init(),OpenMain("local x=1"),Message("textDocument/semanticTokens/range",2,new {textDocument=new {uri=MainUri},range}));
+        if(a==b) Assert.Empty(replies[^1]["result"]["data"].AsArray());
+        else Assert.Equal(-32602,(int)replies[^1]["error"]["code"]);
+    }
+
+    private RpcMessage DeltaInit()
+    {
+        var init=Init();
+        init.Params["capabilities"]["textDocument"]=JsonNode.Parse("""{"semanticTokens":{"requests":{"full":{"delta":true}}}}""");
+        return init;
+    }
+
+    [Theory]
+    [InlineData("local x=1","local x=1")]
+    [InlineData("local x=1","local x='abc'")]
+    [InlineData("local x=1","")]
+    [InlineData("","local x=1")]
+    [InlineData("local x=1\nlocal y=2","-- 中文𐐀\r\nlocal x=1\r\nlocal y=2")]
+    [InlineData("--- ```lua\n--- return 42\n--- ```","--- ```lua\n--- return 'x'\n--- ```")]
+    public async Task TokenDelta(string before,string after)
+    {
+        var doc=new {uri=MainUri};
+        RpcMessage Full(int id)=>Message("textDocument/semanticTokens/full",id,new {textDocument=doc});
+        var r=await Send(DeltaInit(),OpenMain(before),Full(2));
+        Assert.True((bool)r[0]["result"]["capabilities"]["semanticTokensProvider"]["full"]["delta"]);
+        var previous=r[^1]["result"];
+        var data=previous["data"].AsArray().Select(x=>(int)x).ToList();
+        var change=Message("textDocument/didChange",null,new {textDocument=new {uri=MainUri,version=2},contentChanges=new[]{new {text=after}}});
+        var delta=Message("textDocument/semanticTokens/full/delta",3,new {textDocument=doc,previousResultId=(string)previous["resultId"]});
+        var updated=(await Send(change,delta))[^1]["result"];
+        Assert.NotNull(updated["resultId"]);
+        var edits=updated["edits"].AsArray();
+        if(before==after) Assert.Empty(edits); else Assert.Single(edits);
+        foreach(var edit in edits)
+        {
+            int start=(int)edit["start"];
+            data.RemoveRange(start,(int)edit["deleteCount"]);
+            if(edit["data"] is JsonArray insert) data.InsertRange(start,insert.Select(x=>(int)x));
+        }
+        var actual=(await Send(Full(4)))[^1]["result"]["data"].AsArray();
+        Assert.Equal(actual.Select(x=>(int)x),data);
+    }
+
+    [Theory]
+    [InlineData("range")]
+    [InlineData("close")]
+    [InlineData("unknown")]
+    [InlineData("other")]
+    [InlineData("invalid")]
+    [InlineData("stale")]
+    public async Task TokenDeltaSnapshot(string action)
+    {
+        var doc=new {uri=MainUri};
+        var full=Message("textDocument/semanticTokens/full",2,new {textDocument=doc});
+        var r=await Send(DeltaInit(),OpenMain("local n=42"),full);
+        var original=r[^1]["result"];
+        object previous=(string)original["resultId"];
+        if(action=="range")
+        {
+            var range=new {start=new {line=0,character=0},end=new {line=0,character=5}};
+            var partial=await Send(Message("textDocument/semanticTokens/range",3,new {textDocument=doc,range}));
+            Assert.Null(partial[^1]["result"]["resultId"]);
+        }
+        if(action=="close") await Send(Message("textDocument/didClose",null,new {textDocument=doc}),OpenMain("local n=42"));
+        if(action=="unknown") previous="not-a-snapshot";
+        if(action=="invalid") previous=123;
+        if(action=="stale") await Send(full);
+        if(action=="other")
+        {
+            doc=new {uri=new Uri(Path.Combine(root.FullName,"other.lua")).AbsoluteUri};
+            await Send(Message("textDocument/didOpen",null,new {textDocument=new {uri=doc.uri,text="local n=42",languageId="lua",version=1}}));
+        }
+        var reply=(await Send(Message("textDocument/semanticTokens/full/delta",4,new {textDocument=doc,previousResultId=previous})))[^1];
+        if(action=="invalid") { Assert.Equal(-32602,(int)reply["error"]["code"]); return; }
+        var result=reply["result"];
+        if(action=="range") Assert.Empty(result["edits"].AsArray());
+        else Assert.True(JsonNode.DeepEquals(original["data"],result["data"]));
+        var next=(await Send(Message("textDocument/semanticTokens/full/delta",5,new {textDocument=doc,previousResultId=(string)result["resultId"]})))[^1]["result"];
+        Assert.Empty(next["edits"].AsArray());
+    }
+
+    [Theory]
+    [InlineData("json","{\"ok\":true}","true",9)]
+    [InlineData("Json","[null,-1.25e+3]","-1.25e+3",12)]
+    [InlineData("json","{\"中文𐐀\":\"a\\\"b\"}","\"a\\\"b\"",11)]
+    [InlineData("sql","select COUNT(*) FROM users","COUNT",8)]
+    [InlineData("Sql","SELECT 'it''s' AS title","'it''s'",11)]
+    [InlineData("sql","CREATE TABLE x (id INTEGER)","INTEGER",1)]
+    [InlineData("sql","SELECT :name -- note",":name",6)]
+    [InlineData("sql","/* first\nsecond */ SELECT 1","second */",10)]
+    [InlineData("protobuf","message User { string id = 1; }","string",1)]
+    [InlineData("Protobuf","repeated int32 ids = 2;","repeated",9)]
+    [InlineData("protobuf","// example","// example",10)]
+    [InlineData("Shell","echo ${HOME}","${HOME}",6)]
+    [InlineData("shell","if true; then echo ok; fi","echo",8)]
+    [InlineData("shell","echo 'ok' # comment","# comment",10)]
+    [InlineData("vim","let g:name = 'abc'","g:name",6)]
+    [InlineData("vimscript","call MyFunc(1)","MyFunc",8)]
+    [InlineData("vim","\" description","\" description",10)]
+    [InlineData("sql","COUNT SUM AVG","AVG",8)]
+    [InlineData("sql","select cOuNt","cOuNt",8)]
+    [InlineData("sql","SELECT 0xFF, 1.23e-4","1.23e-4",12)]
+    [InlineData("sql","SELECT @param1, :param2","@param1",6)]
+    [InlineData("sql","SELECT a::integer","::",13)]
+    [InlineData("sql","SELECT $$a -- b$$","$$a -- b$$",11)]
+    [InlineData("sql","SELECT $tag$a\n'b'$tag$","'b'$tag$",11)]
+    [InlineData("sql","SELECT $1","$1",6)]
+    [InlineData("protobuf","option x=-0xFF;","-0xFF",12)]
+    [InlineData("protobuf","option x=1.5e-10;","1.5e-10",12)]
+    [InlineData("vim","function! s:Run()","s:Run",8)]
+    [InlineData("vim","let x = &l:number","&l:number",6)]
+    [InlineData("vim","echo $HOME","$HOME",6)]
+    [InlineData("vim","if a:name =~# 'test'","=~#",13)]
+    [InlineData("shell","echo $?","$?",6)]
+    [InlineData("shell","echo $@","$@",6)]
+    [InlineData("shell","echo ${name:-${fallback}}","${name:-${fallback}}",6)]
+    [InlineData("shell","cat <<EOF\n# text\nEOF\necho ok","# text",11)]
+    [InlineData("shell","cat <<'END'\n$HOME\nEND\necho ok","$HOME",11)]
+    [InlineData("shell","cat <<-EOF\n\ttext\n\tEOF\necho ok","echo",8)]
+    [InlineData("shell","cat <<EOF\nEOF_extra\nEOF","EOF_extra",11)]
+    [InlineData("shell","cat <<A <<B\none\nA\ntwo\nB","two",11)]
+    [InlineData("shell","cat <<EOF\nnot closed","not closed",11)]
+    [InlineData("shell","cat <<< $HOME","$HOME",6)]
+    public async Task ForeignExample(string lang,string code,string expected,int kind)
+    {
+        var text="--- ```"+lang+"\n--- "+code.Replace("\n","\n--- ")+"\n--- ```\nlocal n=0";
+        var lines=text.Split('\n');
+        var r=await Send(Init(),OpenMain(text),Message("textDocument/semanticTokens/full",2,new {textDocument=new {uri=MainUri}}));
+        var data=r[^1]["result"]["data"].AsArray().Select(n=>(int)n);
+        var matches=new List<(string,int)>();
+        int row=0,col=0;
+        foreach(var t in data.Chunk(5))
+        {
+            row+=t[0]; col=t[0]==0?col+t[1]:t[1];
+            if(row>0 && row<lines.Length-2) matches.Add((lines[row].Substring(col,t[2]),t[3]));
+        }
+        Assert.Contains((expected,kind),matches);
+    }
+
+    [Theory]
+    [InlineData(".. code-block:: lua","   :linenos:\n   :caption: 示例\n\n   ::retry::\n   return 1","retry",6)]
+    [InlineData(".. code:: sql","   :name: query\n\n   :user_id"," :user_id",6)]
+    [InlineData(".. sourcecode:: lua","   :caption: test\n      extended\n\n   local n=1","local",9)]
+    [InlineData("```{code-block} lua",":linenos:\n:caption: text\n\nlocal x=1","local",9)]
+    [InlineData("~~~{code} sql",":name: example\n\nSELECT 1","SELECT",9)]
+    [InlineData("```{code-block} lua","---\ncaption: hello\nlinenos: true\n---\nreturn 1","return",9)]
+    [InlineData("```{code} lua",":linenos:\n\n::again::","again",6)]
+    [InlineData(".. code-block:: sql","   :param"," :param",6)]
+    [InlineData(":::{code-block} lua",":linenos:\n\nlocal x=1","local",9)]
+    [InlineData(":::{code} sql","SELECT :uid",":uid",6)]
+    [InlineData(":::{code-block} json","{\"key\":true}","true",9)]
+    public async Task DirectiveTokens(string open,string body,string expected,int kind)
+    {
+        var close=open.StartsWith("..")?"正文":open[..3];
+        var lines=(open+"\n"+body+"\n"+close).Split('\n').Select(s=>"--- "+s).ToArray();
+        var r=await Send(Init(),OpenMain(string.Join("\r\n",lines)+"\r\nlocal actual=0"),Message("textDocument/semanticTokens/full",2,new {textDocument=new {uri=MainUri}}));
+        int row=0,col=0;
+        var found=new List<(string,int)>();
+        foreach(var t in r[^1]["result"]["data"].AsArray().Select(n=>(int)n).Chunk(5))
+        {
+            row+=t[0]; col=t[0]==0?col+t[1]:t[1];
+            if(row>0 && row<lines.Length-1 && t[3]!=10) found.Add((lines[row].Substring(col,t[2]),t[3]));
+        }
+        Assert.DoesNotContain(found,x=>x.Item1 is "name" or "caption" or "linenos" or "extended");
+        Assert.Contains((expected.Trim(),kind),found);
+    }
+
     [Fact]
     public async Task ReloadLoaderLinks()
     {

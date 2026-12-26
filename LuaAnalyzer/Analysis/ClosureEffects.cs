@@ -61,7 +61,7 @@ public sealed partial class SemanticBuilder
         if (expr?.SyntaxKind == IndexExpr && IndexKey(expr) is { } key &&
             TableIdentity(Operands(expr).FirstOrDefault(), state) is int parent)
             return state.Methods.GetValueOrDefault((parent, key));
-        if (expr?.SyntaxKind == CallExpr && _returnedFunctions.TryGetValue(expr.Range, out var slots))
+        if (expr?.SyntaxKind is CallExpr or BinaryExpr or UnaryExpr or ParenExpr or AssignStat && _returnedFunctions.TryGetValue(expr.Range, out var slots))
             return slots.GetValueOrDefault(0);
         if (expr?.SyntaxKind == ClosureExpr)
             return new(Allocation(expr.Start), expr, InferExpr(expr, _root.InnermostAt(expr.Start)) as FunctionType);
@@ -84,6 +84,11 @@ public sealed partial class SemanticBuilder
             ApplyImported(call, caller);
             return;
         }
+        InvokeClosure(call, caller, fn, Operands(list).ToArray());
+    }
+
+    private void InvokeClosure(SyntaxNode call, State caller, ClosureTarget fn, SyntaxNode[] args)
+    {
         var closure = fn.Node;
         if (closure?.SyntaxKind != ClosureExpr || closure.FirstChild(Block) is not { } body ||
             !_activeClosures.Add(closure.Start)) return;
@@ -96,7 +101,7 @@ public sealed partial class SemanticBuilder
         try
         {
             _remainingCalls--;
-            var args = Operands(list).ToArray();
+            bool operation = call.SyntaxKind is BinaryExpr or AssignStat;
             int index = 0;
             foreach (var parameter in scope.Symbols.Where(s => s.Kind == SymbolKind.Param).OrderBy(s => s.Range.Start))
             {
@@ -119,7 +124,7 @@ public sealed partial class SemanticBuilder
                 if (KnownKey(arg) is { } key) frame.KnownConstants[parameter] = key;
             }
             var infer = fn.Signature is FunctionType { Returns.Count: 0, Overloads.Count: 0 };
-            if (infer && fn.Signature is FunctionType signature)
+            if (infer && !operation && fn.Signature is FunctionType signature)
             {
                 var callScope = _root.InnermostAt(call.Start);
                 CheckCallArgs(call, Instantiate(signature, call, callScope), callScope);
@@ -145,17 +150,21 @@ public sealed partial class SemanticBuilder
                 caller[cell] = output[cell];
                 if (output.Tables.TryGetValue(cell, out var table)) caller.Tables[cell] = table;
                 else caller.Tables.Remove(cell);
+                if (output.TableChoices.TryGetValue(cell,out var alternatives)) caller.TableChoices[cell] = alternatives;
+                else caller.TableChoices.Remove(cell);
                 if (output.KnownConstants.TryGetValue(cell, out var constant)) caller.KnownConstants[cell] = constant;
                 else caller.KnownConstants.Remove(cell);
                 if (output.Functions.TryGetValue(cell, out var function)) caller.Functions[cell] = function;
                 else caller.Functions.Remove(cell);
             }
             // Only propagate objects reachable from the caller, never the callee's locals.
-            foreach (var symbol in caller.Tables.Keys.ToArray())
+            foreach (var symbol in caller.Tables.Keys.Union(caller.TableChoices.Keys).ToArray())
             {
                 if (output.TryGetValue(symbol, out var value)) caller[symbol] = value;
                 if (output.Tables.TryGetValue(symbol, out var current)) caller.Tables[symbol] = current;
                 else caller.Tables.Remove(symbol);
+                if (output.TableChoices.TryGetValue(symbol,out var candidateIds)) caller.TableChoices[symbol] = candidateIds;
+                else caller.TableChoices.Remove(symbol);
             }
             var pending = new Stack<int>(caller.Tables.Values);
             if (infer && exits.Values.Any(path => path.Length > 0))

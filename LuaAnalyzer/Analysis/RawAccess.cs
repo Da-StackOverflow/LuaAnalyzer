@@ -47,7 +47,55 @@ public sealed partial class SemanticBuilder
 
     private object KnownKey(SyntaxNode expr) => expr?.SyntaxKind == NameExpr ? _keyReads.GetValueOrDefault(expr.Start) : LiteralKey(expr);
 
-    private bool ChoiceWrite(SyntaxNode receiver, SyntaxNode index, SyntaxNode value, State state, State input)
+    private bool ProxyChoiceWrite(SyntaxNode receiver, SyntaxNode index, SyntaxNode value, State state, State input, Func<LuaType,LuaType> compound)
+    {
+        if (KnownKey(index) is not KeyChoices choices || TableIdentity(receiver,input) is not int id ||
+            (!state.Links.ContainsKey((id,"__newindex")) && !state.Methods.ContainsKey((id,MetaHook.Write)))) return false;
+        var source = Shape(input,id);
+        if (input.Links.ContainsKey((id,"__index"))) source = LivePrototype(input,id,source);
+        var branches = new List<State>();
+        foreach (var key in choices.Keys)
+        {
+            var branch = new State(state);
+            branches.Add(branch);
+            if (WriteDestination(branch,id,key) is not int target) continue;
+            var shape = Shape(branch,target);
+            if (shape is not ObjectType && !shape.Equals(LuaType.Table)) continue;
+            var obj = shape as ObjectType ?? new ObjectType([]);
+            var prior = (source as ObjectType)?.Fields.FirstOrDefault(f => Equals(FieldKey(f),key));
+            var previous = prior?.ValueType;
+            if (compound != null && source is ObjectType proxy && input.Methods.TryGetValue((id,MetaHook.Read),out var getter))
+                previous = GetterResult(getter,input,id,proxy,key,receiver.Start) ?? previous;
+            var computed = compound?.Invoke(previous ?? LuaType.Nil);
+            bool own = key is string name && obj.OwnKeys != null ? obj.OwnKeys.Contains(name) : obj.Fields.Any(f => Equals(FieldKey(f),key));
+            if (!own && branch.Methods.TryGetValue((target,MetaHook.Write),out var setter))
+            {
+                InvokeSetter(setter,target,key,value,branch,input,computed);
+                continue;
+            }
+            if (!own && obj.NewIndex != null) continue;
+            if (computed != null)
+            {
+                branch.Children.Remove((target,key));
+                branch.Methods.Remove((target,key));
+            }
+            var next = computed ?? TableValue(value,branch,input,target,key);
+            SetShape(branch,target,WriteField(obj,key,next));
+            RefreshMeta(branch,target,key);
+        }
+        var merged = JoinPaths(branches);
+        if (merged == null) return false;
+        foreach (var pair in merged) state[pair.Key] = pair.Value;
+        state.Children.Clear();
+        foreach (var pair in merged.Children) state.Children.Add(pair.Key,pair.Value);
+        state.Methods.Clear();
+        foreach (var pair in merged.Methods) state.Methods.Add(pair.Key,pair.Value);
+        state.Links.Clear();
+        foreach (var pair in merged.Links) state.Links.Add(pair.Key,pair.Value);
+        return true;
+    }
+
+    private bool ChoiceWrite(SyntaxNode receiver, SyntaxNode index, SyntaxNode value, State state, State input, Func<LuaType,LuaType> compoundResult = null)
     {
         if (KnownKey(index) is not KeyChoices choices || TableIdentity(receiver,input) is not int id ||
             PlainSequence(Shape(state,id)) is not { } original) return false;
@@ -57,8 +105,16 @@ public sealed partial class SemanticBuilder
         {
             var old = original.Fields.FirstOrDefault(f => Equals(FieldKey(f),key));
             var branch = new State(state);
-            var next = TableValue(value,branch,input,id,key);
             var slot = (id,key);
+            LuaType next;
+            if (compoundResult == null) next = TableValue(value,branch,input,id,key);
+            else
+            {
+                var prior = (Shape(input,id) as ObjectType)?.Fields.FirstOrDefault(f => Equals(FieldKey(f),key));
+                next = compoundResult(prior?.ValueType ?? LuaType.Nil);
+                branch.Children.Remove(slot);
+                branch.Methods.Remove(slot);
+            }
             if (!branch.Children.TryGetValue(slot,out var child) || state.Children.GetValueOrDefault(slot) != child) state.Children.Remove(slot);
             if (state.Methods.GetValueOrDefault(slot)?.Id != branch.Methods.GetValueOrDefault(slot)?.Id) state.Methods.Remove(slot);
             if (old == null && next.Equals(LuaType.Nil)) continue;
@@ -71,10 +127,14 @@ public sealed partial class SemanticBuilder
     private LuaType ChoiceRead(SyntaxNode site, ObjectType table, bool raw)
     {
         if (site?.SyntaxKind != NameExpr || _keyReads.GetValueOrDefault(site.Start) is not KeyChoices choices ||
-            table.Metatable != null || table.Fields.Any(f => FieldKey(f) == null)) return null;
+            (table.Metatable == null && table.Fields.Any(f => FieldKey(f) == null))) return null;
         var types = new List<LuaType>();
         foreach (var field in table.Fields)
-            if (choices.Keys.Contains(FieldKey(field))) types.Add(field.ValueType);
+        {
+            var key = FieldKey(field);
+            if (raw && key is string name && table.OwnKeys != null && !table.OwnKeys.Contains(name)) continue;
+            if (key != null && choices.Keys.Contains(key)) types.Add(field.ValueType);
+        }
         if (types.Count != choices.Keys.Count)
         {
             if (!raw) return LuaType.Unknown;
@@ -111,6 +171,7 @@ public sealed partial class SemanticBuilder
             ulong.TryParse(token.Text.AsSpan(2),System.Globalization.NumberStyles.HexNumber,System.Globalization.CultureInfo.InvariantCulture,out var hex) && hex <= long.MaxValue) return (long)hex;
         if (token?.TokenKind == LuaTokenKind.TkFloat && double.TryParse(token.Text,System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture,out var d) && d >= long.MinValue && d < 9223372036854775808d && d == Math.Truncate(d)) return (long)d;
+        if (token?.TokenKind is LuaTokenKind.TkString or LuaTokenKind.TkLongString) return MemberToken(token).Name;
         var key = Constant(token);
         return key is string or long or bool ? key : null;
     }

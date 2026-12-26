@@ -11,6 +11,16 @@ public sealed partial class SemanticBuilder
         var result = new List<(LuaType, int?)>();
         foreach (var expr in expressions)
         {
+            if (expr.SyntaxKind is BinaryExpr or UnaryExpr or ParenExpr)
+            {
+                EvaluateOperators(expr,state);
+                if (_sequenceResults.TryGetValue(expr.Range,out var operation))
+                {
+                    if (FunctionValue(expr,state) is { } returned) functions[result.Count]=returned;
+                    result.Add(operation);
+                    continue;
+                }
+            }
             if (expr.SyntaxKind is TableObjectExpr or TableArrayExpr or TableEmptyExpr)
             {
                 var shape = InitializeTable(expr, state, state);

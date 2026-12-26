@@ -18,6 +18,7 @@ public sealed class LuaDocParser
     private SourceRange _currentTokenRange = SourceRange.Empty;
     private int _originTokenIndex;
     public LuaDocParserState State { get; set; } = LuaDocParserState.Normal;
+    internal int ObjectFieldDepth { get; set; }
 
     private LuaDocParser(LuaParser luaParser, IReadOnlyList<LuaTokenData> tokens)
     {

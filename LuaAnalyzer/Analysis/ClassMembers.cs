@@ -2,9 +2,41 @@ namespace LuaAnalyzer.Analysis;
 
 internal static class ClassMembers
 {
+    internal static LuaType Combine(LuaType receiver, IEnumerable<LuaType> values) =>
+        receiver is IntersectionType ? values.DefaultIfEmpty(LuaType.Unknown).Aggregate(IntersectMember)
+                                     : LuaType.UnionOf(values.ToArray());
+
+    private static LuaType IntersectMember(LuaType a, LuaType b)
+    {
+        if (a.Equals(b)) return a;
+        if (a.Equals(LuaType.Any)) return b;
+        if (b.Equals(LuaType.Any)) return a;
+        if (a.Equals(LuaType.Never) || b.Equals(LuaType.Never)) return LuaType.Never;
+        if (a.Equals(LuaType.Unknown)) return b;
+        if (b.Equals(LuaType.Unknown)) return a;
+        if (a is NullableType x) a = LuaType.UnionOf(x.Inner,LuaType.Nil);
+        if (b is NullableType y) b = LuaType.UnionOf(y.Inner,LuaType.Nil);
+        if (a is UnionType || b is UnionType)
+        {
+            var left = (a as UnionType)?.Types ?? [a];
+            var right = (b as UnionType)?.Types ?? [b];
+            var common = left.SelectMany(l => right.Select(r => IntersectMember(l,r)))
+                .Where(t => !t.Equals(LuaType.Never)).ToArray();
+            return common.Length == 0 ? LuaType.Never : LuaType.UnionOf(common);
+        }
+        if (a.Equals(LuaType.Integer) && b.Equals(LuaType.Number)) return LuaType.Number;
+        if (a is LiteralType or FunctionType) (a,b) = (b,a);
+        if (a.Equals(LuaType.Number) && (b.Equals(LuaType.Integer) || b is LiteralType { Value: long or int or double })) return LuaType.Number;
+        if (a.Equals(LuaType.Integer) && b is LiteralType { Value: long or int }
+            || a.Equals(LuaType.String) && b is LiteralType { Value: string }
+            || a.Equals(LuaType.Boolean) && b is LiteralType { Value: bool }
+            || a.Equals(LuaType.Function) && b is FunctionType) return b;
+        return LuaType.Never;
+    }
+
     public static string Name(LuaType type) => type is GenericType g ? g.Base.DisplayName : type.DisplayName;
 
-    public static IEnumerable<FieldSymbol> Resolve(LuaType receiver, Func<string, ClassSymbol> lookup)
+    public static IEnumerable<FieldSymbol> Resolve(LuaType receiver, Func<string, ClassSymbol> lookup, Func<string,AliasSymbol> findAlias = null)
     {
         var seen = new HashSet<string>();
         var names = new HashSet<string>();
@@ -12,8 +44,38 @@ internal static class ClassMembers
         queue.Enqueue(receiver);
         while (queue.TryDequeue(out var type))
         {
+            // A generic base can resolve to a structural object, not just a class name.
+            if (type is IntersectionType intersection)
+            {
+                foreach (var part in intersection.Types) queue.Enqueue(part);
+                continue;
+            }
+            if (type is ObjectType shape)
+            {
+                foreach (var field in shape.Fields)
+                {
+                    var key = field.Name ?? (field.KeyType as LiteralType)?.Value as string;
+                    if (key == null || !names.Add(key)) continue;
+                    yield return new FieldSymbol { Name=key,Type=field.ValueType,Optional=field.Optional,Definition=field.Definition,Range=field.Definition?.Range ?? default };
+                }
+                continue;
+            }
             var name = Name(type);
-            if (!seen.Add(name) || lookup(name) is not { } cls) continue;
+            if (!seen.Add(name)) continue;
+            if (lookup(name) is not { } cls)
+            {
+                if (findAlias?.Invoke(name) is not { } alias) continue;
+                var slots = new Dictionary<string,LuaType>();
+                if (type is GenericType instance)
+                    foreach (var (slot,arg) in alias.Generics.Zip(instance.Args)) slots[slot]=arg;
+                foreach (var slot in alias.Generics.Skip(slots.Count))
+                {
+                    if (!alias.GenericDefaults.TryGetValue(slot,out var fallback)) break;
+                    slots[slot]=Replace(fallback,slots);
+                }
+                if (slots.Count == alias.Generics.Count) queue.Enqueue(Replace(alias.Type,slots));
+                continue;
+            }
             var map = new Dictionary<string, LuaType>();
             if (type is GenericType g)
                 foreach (var (key, value) in cls.Generics.Zip(g.Args)) map[key] = value;
@@ -28,7 +90,7 @@ internal static class ClassMembers
                 yield return map.Count == 0 ? field : new FieldSymbol
                 {
                     Name = field.Name, Range = field.Range, Optional = field.Optional, Type = Replace(field.Type, map),
-                    Visibility = field.Visibility, DeclaringClass = field.DeclaringClass
+                    Visibility = field.Visibility, DeclaringClass = field.DeclaringClass, Definition = field.Definition
                 };
             }
             foreach (var parent in cls.BaseTypes) queue.Enqueue(Replace(parent, map));
@@ -40,6 +102,48 @@ internal static class ClassMembers
     internal static LuaType Replace(LuaType type, Dictionary<string, LuaType> map)
     {
         if (type is NamedType n) return map.GetValueOrDefault(n.Name, n);
+        if (type is FunctionType fn && fn.TypeParameters.Count > 0)
+        {
+            var visible = new Dictionary<string,LuaType>(map);
+            foreach (var slot in fn.TypeParameters.Keys) visible.Remove(slot);
+            LuaType Substitute(LuaType t) => Replace(t,visible);
+            return new FunctionType(fn.Params.Select(p=>new FunctionParam(p.Name,Substitute(p.Type),p.Optional,p.Vararg)
+                { TypeNameSlot=p.TypeNameSlot }).ToArray(),fn.Returns.Select(Substitute).ToArray(),fn.Async)
+            {
+                TypeParameters=fn.TypeParameters.ToDictionary(p=>p.Key,p=>Substitute(p.Value)),
+                GenericDefaults=fn.GenericDefaults.ToDictionary(p=>p.Key,p=>Substitute(p.Value)),
+                Overloads=fn.Overloads.Select(o=>(FunctionType)Substitute(o)).ToArray(),
+                ReceiverResult=fn.ReceiverResult,NoDiscardMessage=fn.NoDiscardMessage
+            };
+        }
+        if (type is MappedType m)
+        {
+            var inner = new Dictionary<string,LuaType>(map);
+            inner.Remove(m.Slot);
+            return new MappedType(m.Slot,Replace(m.Keys,map),Replace(m.Value,inner),Replace(m.Rename,inner),m.Optional,m.ReadOnly);
+        }
+        if (type is ConditionalType c)
+        {
+            // Distribute only a bare parameter, before replacing its uses in either branch.
+            if (c.Subject is NamedType parameter && map.TryGetValue(parameter.Name,out var subject))
+            {
+                if (subject.Equals(LuaType.Never)) return LuaType.Never;
+                if (subject is NullableType optional) subject = LuaType.UnionOf(optional.Inner,LuaType.Nil);
+                if (subject is UnionType variants)
+                    return LuaType.UnionOf(variants.Types.Select(part => Replace(c,
+                        new Dictionary<string,LuaType>(map) { [parameter.Name] = part })).ToArray());
+            }
+            // Pattern variables shadow outer parameters only in the successful branch.
+            var visible = new Dictionary<string,LuaType>(map);
+            LuaType Visit(LuaType part)
+            {
+                if (part is InferSlot slot) visible.Remove(slot.Name);
+                return part is ConditionalType ? part : MapChildren(part,Visit);
+            }
+            Visit(c.Pattern);
+            return new ConditionalType(Replace(c.Subject,map),Replace(c.Pattern,map),
+                Replace(c.Yes,visible),Replace(c.No,map));
+        }
         return MapChildren(type, t => Replace(t, map));
     }
 
@@ -47,6 +151,10 @@ internal static class ClassMembers
     {
         return type switch
         {
+            MappedType m => new MappedType(m.Slot,Apply(m.Keys),Apply(m.Value),m.Rename == null ? null : Apply(m.Rename),m.Optional,m.ReadOnly),
+            ConditionalType c => new ConditionalType(Apply(c.Subject),Apply(c.Pattern),Apply(c.Yes),Apply(c.No)),
+            KeyOfType k => new KeyOfType(Apply(k.Target)),
+            IndexedType x => new IndexedType(Apply(x.Target),Apply(x.Index)),
             IntersectionType i => LuaType.IntersectionOf(i.Types.Select(Apply).ToArray()),
             ArrayType a => new ArrayType(Apply(a.Element)),
             NullableType q => new NullableType(Apply(q.Inner)),
@@ -54,10 +162,10 @@ internal static class ClassMembers
             VariadicType v => new VariadicType(Apply(v.Inner)),
             TupleType t => new TupleType(t.Elements.Select(Apply).ToArray()),
             UnionType u => LuaType.UnionOf(u.Types.Select(Apply).ToArray()),
-            ObjectType o => new ObjectType(o.Fields.Select(f => new ObjectField(f.Name, Apply(f.ValueType), f.Optional, Apply(f.KeyType))).ToArray())
+            ObjectType o => new ObjectType(o.Fields.Select(f => new ObjectField(f.Name, Apply(f.ValueType), f.Optional, Apply(f.KeyType), f.ReadOnly) { Definition=f.Definition }).ToArray())
                 { LibrarySites = o.LibrarySites, CallSignature = o.CallSignature == null ? null : (FunctionType)Apply(o.CallSignature),
                   NewIndex = o.NewIndex == null ? null : (FunctionType)Apply(o.NewIndex), OwnKeys = o.OwnKeys, Metatable = o.Metatable, IndexesSelf = o.IndexesSelf, PrototypeFields = o.PrototypeFields },
-            FunctionType f => new FunctionType(f.Params.Select(p => new FunctionParam(p.Name, Apply(p.Type), p.Optional, p.Vararg)).ToArray(), f.Returns.Select(Apply).ToArray(), f.Async)
+            FunctionType f => new FunctionType(f.Params.Select(p => new FunctionParam(p.Name, Apply(p.Type), p.Optional, p.Vararg) { TypeNameSlot=p.TypeNameSlot }).ToArray(), f.Returns.Select(Apply).ToArray(), f.Async)
                 { ReceiverResult = f.ReceiverResult, TypeParameters = f.TypeParameters, GenericDefaults = f.GenericDefaults, NoDiscardMessage = f.NoDiscardMessage, Overloads = f.Overloads.Select(o => (FunctionType)Apply(o)).ToArray() },
             _ => type
         };

@@ -92,6 +92,7 @@ public sealed class ClassSymbol
 
 public sealed class FieldSymbol
 {
+    internal SyntaxToken Definition { get; init; }
     public string Visibility { get; init; } = "public";
     public string DeclaringClass { get; init; }
     public required string Name { get; init; }

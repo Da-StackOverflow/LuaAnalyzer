@@ -57,10 +57,24 @@ public sealed partial class SemanticBuilder
             if (group.Count() < 2 || !group.Key.Constructor && group.All(t => t.Partial)) continue;
             foreach (var t in group) ReportIssue("duplicate-type", t.Name.Range, $"Duplicate type '{t.Name.Text}'.");
         }
-        if (readOnlyNames.Count == 0 && readOnlyMembers.Count == 0) return;
-        foreach (var stmt in _tree.Root.DescendantsAndSelf().Where(n => n.SyntaxKind == AssignStat))
-        foreach (var lhs in Operands(stmt).TakeWhile(n => n.Start < stmt.FirstToken(TkAssign)?.Start))
+        if (!_emmyrc.IsDiagnosticEnabled("read-only")) return;
+        void CheckMappedWrite(SyntaxNode expr)
         {
+            while (expr?.SyntaxKind == IndexExpr && Operands(expr).FirstOrDefault() is { } receiver)
+            {
+                var key = IndexKey(expr);
+                var type = ResolveAlias(InferExpr(receiver,_root.InnermostAt(expr.Start)));
+                if (type is NullableType nullable) type = nullable.Inner;
+                if (type is ObjectType obj && key != null && obj.Fields.Any(f=>f.ReadOnly &&
+                    (FieldKey(f) is { } exact ? Equals(key,exact) : f.KeyType != null && TypeCheck.IsAssignable(f.KeyType,new LiteralType(key)))))
+                    ReportIssue("read-only",expr.Range,"Cannot assign to a readonly mapped field.");
+                expr = receiver;
+            }
+        }
+        foreach (var stmt in _tree.Root.DescendantsAndSelf().Where(n => n.SyntaxKind == AssignStat))
+        foreach (var lhs in Operands(stmt).TakeWhile(n => n.Start < stmt.ChildTokens().FirstOrDefault(t=>t.TokenKind.IsAssignOp())?.Start))
+        {
+            CheckMappedWrite(lhs);
             if (lhs.SyntaxKind == NameExpr && VisibleDeclaration(lhs) is { } symbol && symbol.Range.Start != lhs.Start && readOnlyNames.Contains(symbol.Range.Start)
                 || lhs.SyntaxKind == IndexExpr && MemberIdentity(lhs) is { } id && readOnlyMembers.TryGetValue(id, out var start) && start < lhs.Start)
                 ReportIssue("read-only", lhs.Range, "The variable is marked as readonly and cannot be assigned to.");

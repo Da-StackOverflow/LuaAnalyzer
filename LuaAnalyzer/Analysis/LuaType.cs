@@ -101,9 +101,19 @@ public abstract class LuaType : IEquatable<LuaType>
         };
     }
 
+    private static bool SameOrigins(LuaType left,LuaType right)
+    {
+        if (ReferenceEquals(left,right) || left is not ObjectType a || right is not ObjectType b) return true;
+        return a.Fields.Count == b.Fields.Count && a.Fields.Zip(b.Fields).All(pair =>
+            pair.First.Definition?.Start == pair.Second.Definition?.Start &&
+            ReferenceEquals(pair.First.Definition?.Green,pair.Second.Definition?.Green) &&
+            SameOrigins(pair.First.ValueType,pair.Second.ValueType));
+    }
+
     private static void AddUnique(List<LuaType> set, LuaType type)
     {
-        if (set.Any(t => t.Equals(type)))
+        // Identically shaped exports can still refer to different declarations.
+        if (set.Any(t => t.Equals(type) && SameOrigins(t,type)))
         {
             return;
         }
@@ -144,6 +154,46 @@ public sealed class NamedType : LuaType
     public NamedType(string name) => Name = name;
 
     public override string DisplayName => Name;
+}
+
+internal sealed class MappedType(string slot,LuaType keys,LuaType value,LuaType rename,bool? optional,bool? readOnly) : LuaType
+{
+    internal bool? ReadOnly => readOnly;
+    internal string Slot => slot;
+    internal LuaType Keys => keys;
+    internal LuaType Value => value;
+    internal LuaType Rename => rename;
+    internal bool? Optional => optional;
+    public override string DisplayName => "{ "+(readOnly == null ? "" : readOnly.Value ? "readonly " : "-readonly ")+"["+slot+" in "+keys+(rename == null ? "" : " as "+rename)+"]"+
+        (optional == null ? "" : optional.Value ? "?" : "-?")+": "+value+" }";
+}
+
+internal sealed class InferSlot(string name) : LuaType
+{
+    internal string Name => name;
+    public override string DisplayName => $"infer {name}";
+}
+
+internal sealed class ConditionalType(LuaType subject,LuaType pattern,LuaType yes,LuaType no) : LuaType
+{
+    internal LuaType Subject => subject;
+    internal LuaType Pattern => pattern;
+    internal LuaType Yes => yes;
+    internal LuaType No => no;
+    public override string DisplayName => $"{subject} extends {pattern} and {yes} or {no}";
+}
+
+internal sealed class KeyOfType(LuaType target) : LuaType
+{
+    public LuaType Target => target;
+    public override string DisplayName => $"keyof {target}";
+}
+
+internal sealed class IndexedType(LuaType target,LuaType index) : LuaType
+{
+    public LuaType Target => target;
+    public LuaType Index => index;
+    public override string DisplayName => $"{target}[{index}]";
 }
 
 public sealed class LiteralType : LuaType
@@ -225,6 +275,7 @@ internal sealed record MethodResult(string ReadField, IReadOnlyDictionary<string
 
 public sealed class FunctionType : LuaType
 {
+    internal IReadOnlyList<FunctionType> UnionBranches { get; init; } = [];
     internal MethodResult ReceiverResult { get; init; }
     public IReadOnlyList<FunctionParam> Params { get; }
     public IReadOnlyList<LuaType> Returns { get; }
@@ -255,6 +306,7 @@ public sealed class FunctionType : LuaType
 
 public sealed class FunctionParam
 {
+    internal string TypeNameSlot { get; init; }
     public string Name { get; }
     public LuaType Type { get; }
     public bool Optional { get; }
@@ -293,19 +345,28 @@ public sealed class ObjectType : LuaType
 
     public ObjectType(IReadOnlyList<ObjectField> fields) => Fields = fields;
 
+    internal ObjectType WithExportFields(IReadOnlyList<ObjectField> fields) => new(fields)
+    {
+        LibrarySites = LibrarySites, CallSignature = CallSignature, PrototypeFields = PrototypeFields,
+        IndexesSelf = IndexesSelf, Metatable = Metatable, NewIndex = NewIndex, OwnKeys = OwnKeys
+    };
+
     public override string DisplayName =>
         "{ " + string.Join(", ", Fields.Select(f => f.ToString())) + " }";
 }
 
 public sealed class ObjectField
 {
+    internal LuaAnalyzer.Parser.SyntaxToken Definition { get; init; }
     public string Name { get; }
     public LuaType KeyType { get; }
     public LuaType ValueType { get; }
     public bool Optional { get; }
 
-    public ObjectField(string name, LuaType valueType, bool optional = false, LuaType keyType = null)
+    public bool ReadOnly { get; }
+    public ObjectField(string name, LuaType valueType, bool optional = false, LuaType keyType = null, bool readOnly = false)
     {
+        ReadOnly = readOnly;
         Name = name;
         ValueType = valueType;
         Optional = optional;
@@ -316,10 +377,10 @@ public sealed class ObjectField
     {
         if (Name is not null)
         {
-            return Optional ? $"{Name}?: {ValueType.DisplayName}" : $"{Name}: {ValueType.DisplayName}";
+            return (ReadOnly ? "readonly " : "") + (Optional ? $"{Name}?: {ValueType.DisplayName}" : $"{Name}: {ValueType.DisplayName}");
         }
 
-        return $"[{KeyType?.DisplayName ?? "any"}]: {ValueType.DisplayName}";
+        return (ReadOnly ? "readonly " : "") + $"[{KeyType?.DisplayName ?? "any"}]: {ValueType.DisplayName}";
     }
 }
 

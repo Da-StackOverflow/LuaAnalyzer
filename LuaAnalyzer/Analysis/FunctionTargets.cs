@@ -17,10 +17,9 @@ public sealed partial class SemanticBuilder
         return names.ElementAtOrDefault(slot);
     }
 
-    internal static (SemanticModel Model, int Start)? FunctionTarget(Workspace workspace, SemanticModel model, SyntaxNode expr)
+    internal static (SemanticModel Model, int Start)? FunctionTarget(Workspace workspace, SemanticModel model, SyntaxNode expr, string member = null)
     {
         var seen = new HashSet<(SemanticModel, int, LuaSyntaxKind, string)>();
-        string member = null;
         int before = expr.Start;
         while (expr != null && seen.Add((model, expr.Start, expr.SyntaxKind, member)))
         {

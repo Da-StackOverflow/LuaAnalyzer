@@ -391,7 +391,7 @@ public sealed class Workspace
 
     public static LuaType InferExportType(SemanticModel model)
     {
-        LuaType lastReturn = null;
+        var exports = new List<LuaType>();
         foreach (var node in model.SyntaxTree.Root.DescendantsAndSelf())
         {
             if (node.SyntaxKind != LuaSyntaxKind.ReturnStat)
@@ -399,7 +399,7 @@ public sealed class Workspace
                 continue;
             }
 
-            if (!IsChunkLevelReturn(node))
+            if (!IsChunkLevelReturn(node) || model.Builder.ReachableModuleReturns?.Contains(node.Start) == false)
             {
                 continue;
             }
@@ -407,14 +407,15 @@ public sealed class Workspace
             var exprs = node.ChildNodes().Where(n => SemanticModel.IsExpression(n.SyntaxKind)).ToList();
             if (exprs.Count == 0)
             {
-                lastReturn = LuaType.Nil;
+                exports.Add(LuaType.Nil);
                 continue;
             }
 
-            lastReturn = AnnotateExport(model, exprs[0]);
+            var result = AnnotateExport(model, exprs[0]);
+            exports.Add(result is ModuleType module ? module.ExportType : result);
         }
 
-        return lastReturn ?? LuaType.Nil;
+        return exports.Count == 0 ? LuaType.Nil : LuaType.UnionOf(exports.ToArray());
     }
 
     private static LuaType AnnotateExport(SemanticModel model, SyntaxNode expr)
@@ -429,7 +430,8 @@ public sealed class Workspace
                 if (token == null) return LuaType.Table;
                 if (token.TokenKind == LuaTokenKind.TkInt) continue;
                 var value = field.ChildNodes().LastOrDefault(n => SemanticModel.IsExpression(n.SyntaxKind));
-                if (value != null) fields.Add(new ObjectField(SemanticModel.UnquoteLuaString(token.Text), AnnotateExport(model, value)));
+                if (value != null) fields.Add(new ObjectField(SemanticBuilder.MemberToken(token).Name, AnnotateExport(model, value))
+                { Definition = token });
             }
             return new ObjectType(fields);
         }
@@ -444,7 +446,7 @@ public sealed class Workspace
                     return LuaType.Named(cls.Name);
                 }
 
-                if (model.Builder.LocalExport(expr) is { } export) return export;
+                if (model.Builder.LocalExport(expr,expr.Start) is { } export) return export;
 
                 var tagged = model.FindSymbol(name);
                 if (tagged?.Type is NamedType nt)

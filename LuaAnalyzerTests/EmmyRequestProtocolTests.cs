@@ -36,6 +36,65 @@ public class EmmyRequestProtocolTests : IDisposable
         return replies;
     }
     [Theory]
+    [InlineData(true,true)]
+    [InlineData(true,false)]
+    [InlineData(false,true)]
+    [InlineData(false,false)]
+    public async Task FieldProtocol(bool declaration,bool includeDeclaration)
+    {
+        Open("---@class Record\n---@field title string\nlocal R={}");
+        Open("---@type Record\nlocal x\nlocal y=x.title\nx['title']='ok'","use.lua");
+        var textDocument=new {uri=UriFor(declaration?"main.lua":"use.lua")};
+        var position=new {line=declaration?1:2,character=11};
+        Send("textDocument/references",new {textDocument,position,context=new {includeDeclaration}},2);
+        Send("textDocument/rename",new {textDocument,position,newName="caption"},3);
+        var r=await Run(); var refs=r[2].AsArray();
+        Assert.Equal(includeDeclaration?3:2,refs.Count);
+        Assert.Equal(2,refs.Count(x=>(string)x["uri"]==UriFor("use.lua")));
+        var changes=r[3]["changes"];
+        Assert.Single(changes[UriFor("main.lua")].AsArray());
+        var edits=changes[UriFor("use.lua")].AsArray();
+        Assert.Equal(2,edits.Count);
+        var key=Assert.Single(edits,e=>(int)e["range"]["start"]["line"]==3);
+        Assert.Equal(3,(int)key["range"]["start"]["character"]);
+        Assert.Equal(8,(int)key["range"]["end"]["character"]);
+        Assert.Equal("caption",(string)key["newText"]);
+    }
+    [Theory]
+    [InlineData(true,3)]
+    [InlineData(false,1)]
+    public Task UnionFieldProtocol(bool includeDeclaration,int count) => CheckFieldProtocol("Left|Right",includeDeclaration,count);
+
+    [Theory]
+    [InlineData(true,3)]
+    [InlineData(false,1)]
+    public Task IntersectionFieldProtocol(bool includeDeclaration,int count) => CheckFieldProtocol("Left&Right",includeDeclaration,count);
+
+    private async Task CheckFieldProtocol(string type,bool includeDeclaration,int count)
+    {
+        Open("---@class Left\n---@field title string\nlocal L={}","left.lua");
+        Open("---@class Right\n---@field title integer\nlocal R={}","right.lua");
+        Open($"---@type {type}\nlocal x\nlocal y=x.title");
+        var textDocument=new {uri=UriFor("main.lua")};
+        var position=new {line=2,character=11};
+        Send("textDocument/references",new {textDocument,position,context=new {includeDeclaration}},2);
+        Send("textDocument/rename",new {textDocument,position,newName="caption"},3);
+        Send("textDocument/definition",new {textDocument,position},4);
+        var replies=await Run();
+        var definitions=replies[4].AsArray();
+        Assert.Equal(2,definitions.Count);
+        foreach(var file in new[]{"left.lua","right.lua"})
+        {
+            var loc=Assert.Single(definitions,r=>(string)r["uri"]==UriFor(file));
+            Assert.Equal(10,(int)loc["range"]["start"]["character"]);
+        }
+        var refs=replies[2].AsArray();
+        Assert.Equal(count,refs.Count);
+        Assert.Single(refs,r=>(string)r["uri"]==UriFor("main.lua"));
+        Assert.Null(replies[3]);
+    }
+
+    [Theory]
     [InlineData("widget",4)]
     [InlineData("Widget",3)]
     [InlineData("WIDGET",1)]
@@ -127,6 +186,68 @@ public class EmmyRequestProtocolTests : IDisposable
             Assert.Single(names.Distinct()); Assert.Equal(ranges.Count,ranges.Select(r=>r!.ToJsonString()).Distinct().Count());
         }
     }
+    [Theory]
+    [InlineData("***both***","***both***","***both***")]
+    [InlineData("___both___","___both___","___both___")]
+    [InlineData("both***in***text","***in***","***in***")]
+    [InlineData("a_b_c a__b__c","","")]
+    [InlineData("*outer **inside** end*","*outer **inside** end*","**inside**")]
+    [InlineData("**outer *inside* end**","*inside*","**outer *inside* end**")]
+    [InlineData("***both end* separately**","***both end*","***both end*| separately**")]
+    [InlineData("***both end** separately*","***both end**| separately*","***both end**")]
+    [InlineData("*both **start separately***","*both **start separately***","**start separately***")]
+    [InlineData("**both *start separately***","*start separately***","**both *start separately***")]
+    [InlineData("`broken *yes*","*yes*","")]
+    [InlineData("`` ` *no* ` `` **yes**","","**yes**")]
+    [InlineData("a*?*b","","")]
+    [InlineData("--- .. code-block:: lua\n---\n---   **hidden**\n--- *visible*","*visible*","")]
+    [InlineData("--- .. sourcecode:: python\n---   *hidden*\n--- **visible**","","**visible**")]
+    [InlineData("--- Example::\n---   *hidden*\n--- **visible**","","**visible**")]
+    [InlineData("--- ```{code-block} lua\n--- *hidden*\n--- ```\n--- **visible**","","**visible**")]
+    [InlineData("[api](path/**hidden**/readme) *ok*","*ok*","")]
+    [InlineData("[api](foo(bar)/**hidden**) **ok**","","**ok**")]
+    [InlineData("[api](<foo)/*hidden*>) **ok**","","**ok**")]
+    [InlineData("[api `]`](foo/*hidden*) **ok**","","**ok**")]
+    [InlineData("[a [b]](foo/*hidden*) *ok*","*ok*","")]
+    [InlineData("[broken](foo **visible**","","**visible**")]
+    [InlineData("---     *code*\r\n--- **yes**","","**yes**")]
+    [InlineData("--- ```\r\n--- *code*\r\n--- ```\r\n--- *yes*","*yes*","")]
+    [InlineData("--- ```lua\n--- *skip*\n--- ```\n--- **yes**","","**yes**")]
+    [InlineData("--- ~~~~\n--- **skip**\n--- ~~~\n--- *skip*","","")]
+    [InlineData("--- > ```lua\n--- > **hidden**\n--- > ```\n--- *after*","*after*","")]
+    [InlineData("--- > > ~~~\n--- > > *hidden*\n--- > **visible**","","**visible**")]
+    [InlineData("--- - ```lua\n---   *hidden*\n---   ```\n--- - **next**","","**next**")]
+    [InlineData("--- 1. ~~~\n---    **hidden**\n--- 2. *next*","*next*","")]
+    [InlineData("--- - parent\n---   - child\n---     **visible**","","**visible**")]
+    [InlineData("--- - parent\n---       **code**\n--- *after*","*after*","")]
+    [InlineData("--- >     **code**\n--- > *after*","*after*","")]
+    [InlineData("--- -测试\n---     **code**","","")]
+    [InlineData("--- 中文𐐀 **前半\r\n--- 后半**","","**前半|后半**")]
+    [InlineData("--- *first\n--- middle\n--- last*","*first|middle|last*","")]
+    [InlineData("--- > *first\n--- > last*","*first|last*","")]
+    [InlineData("--- - *first\n---   last*","*first|last*","")]
+    [InlineData("--- - *first\n--- - last*","","")]
+    [InlineData("--- *first\n---\n--- last*","","")]
+    [InlineData("--- # *first\n--- last*","","")]
+    [InlineData("--- *first\n--- ```\n--- last*\n--- ```","","")]
+    [InlineData("--- *first\n--- > last*","","")]
+    [InlineData("--- :::{code-block} lua\n--- **hidden**\n--- :::\n--- *after*","*after*","")]
+    [InlineData("--- ::::{code} sql\n--- :::\n--- **hidden**\n--- ::::\n--- *after*","*after*","")]
+    [InlineData("--- :::{note}\n--- **visible**\n--- :::","","**visible**")]
+    [InlineData("--- :::\n--- *visible*","*visible*","")]
+    public async Task DescriptionRanges(string body,string em,string strong)
+    {
+        var text=(body.StartsWith("---")?body:"--- "+body)+"\nlocal a=1";
+        Open(text); Query("annotator"); var groups=(await Run())[2].AsArray();
+        var lines=text.Split('\n');
+        foreach(var (type,expected) in new[]{(5,em),(6,strong)})
+        {
+            var ranges=groups.Where(g=>(int)g["type"]==type).SelectMany(g=>g["ranges"].AsArray());
+            var words=ranges.Select(r=>lines[(int)r["start"]["line"]][(int)r["start"]["character"]..(int)r["end"]["character"]]);
+            Assert.Equal(expected,string.Join('|',words));
+        }
+    }
+
     [Fact] public async Task Markup()
     {
         const string text="--- 中文𐐀 *em* **strong** `*code*` \\*escape\\*";

@@ -137,7 +137,7 @@ public sealed partial class SemanticBuilder
             return map.Args.Count == 2 && !TypeCheck.IsAssignable(map.Args[0], LuaType.String);
         if (type is not (NamedType or GenericType)) return false;
         var name = ClassMembers.Name(type);
-        if (Lookup(name) == null || ClassMembers.Resolve(type, Lookup).Any(f => f.Name == field)) return false;
+        if (Lookup(name) == null || ClassMembers.Resolve(type, Lookup, FindTypeAlias).Any(f => f.Name == field)) return false;
         return !Hierarchy(name).SelectMany(c => c.BaseTypes).Any(t => ClassMembers.Name(t) == "table" && !RejectsField(t, field));
     }
 }

@@ -32,17 +32,21 @@ public sealed class Location
     public required SourceRange Range { get; init; }
     public string Name { get; init; }
 
+    internal bool VariableKey { get; init; }
+    internal bool IsDeclaration { get; init; }
     public override string ToString() => $"{FilePath} {Range} {Name}";
 }
 
 public sealed class SignatureParameter
 {
+    internal string Name { get; init; }
     public required string Label { get; init; }
     public string Documentation { get; init; }
 }
 
 public sealed class SignatureHelp
 {
+    internal (SemanticModel Model, int Start)? Definition { get; init; }
     public int ActiveSignature { get; init; }
     public IReadOnlyList<SignatureHelp> Candidates { get; init; } = [];
     public required string Label { get; init; }
@@ -212,9 +216,19 @@ public sealed class LanguageService
         return FindReferencesInModel(file.Model, file.Text, offset, file.Path);
     }
 
+    private SemanticModel NavigationModel(string text, ref string filePath)
+    {
+        if (!string.IsNullOrEmpty(filePath) && Workspace.FindFile(filePath) is { } file)
+        {
+            filePath = file.Path;
+            if (file.Text == text && file.Model != null) return file.Model;
+        }
+        return new SemanticBuilder(LuaParser.Parse(text, Workspace.ParserConfig), Workspace.Config).Build(Workspace, Symbols);
+    }
+
     public IReadOnlyList<Location> FindReferencesInText(string text, int offset, string filePath = null)
     {
-        var model = new SemanticBuilder(LuaParser.Parse(text, Workspace.ParserConfig), Workspace.Config).Build(Workspace, Symbols);
+        var model = NavigationModel(text, ref filePath);
         return FindReferencesInModel(model, text, offset, filePath);
     }
 
@@ -231,11 +245,11 @@ public sealed class LanguageService
 
     public WorkspaceEdit RenameInText(string text, int offset, string newName, string filePath = null)
     {
-        var model = new SemanticBuilder(LuaParser.Parse(text, Workspace.ParserConfig), Workspace.Config).Build(Workspace, Symbols);
+        var model = NavigationModel(text, ref filePath);
         return RenameInModel(model, text, offset, filePath, newName);
     }
 
-    public IReadOnlyList<SemanticToken> SemanticTokens(string filePath)
+    public IReadOnlyList<SemanticToken> SemanticTokens(string filePath,CancellationToken cancellation=default)
     {
         var file = Workspace.FindFile(filePath);
         if (file is null)
@@ -243,13 +257,13 @@ public sealed class LanguageService
             return [];
         }
 
-        return BuildSemanticTokens(file.Model);
+        return BuildSemanticTokens(file.Model,cancellation);
     }
 
-    public IReadOnlyList<SemanticToken> SemanticTokensInText(string text)
+    public IReadOnlyList<SemanticToken> SemanticTokensInText(string text,CancellationToken cancellation=default)
     {
         var model = new SemanticBuilder(LuaParser.Parse(text, Workspace.ParserConfig), Workspace.Config).Build(Workspace, Symbols);
-        return BuildSemanticTokens(model);
+        return BuildSemanticTokens(model,cancellation);
     }
 
     public IReadOnlyList<SemanticDiagnostic> DiagnosticsFor(string filePath)
@@ -341,9 +355,18 @@ public sealed class LanguageService
         RebuildIndex();
     }
 
+    internal IReadOnlyList<Location> MemberDefinitionsInText(string text,int offset,string filePath)
+    {
+        if (text.Length == 0) return [];
+        var model = NavigationModel(text,ref filePath);
+        if (NavigationIdentifier(model,text,Math.Clamp(offset,0,text.Length-1)) is not { } id) return [];
+        return FieldOrigins(model,id.Name,id.Start).Select(t=>DeclaredLocation(model,filePath,t))
+            .Where(loc=>loc != null).ToArray();
+    }
+
     public Location GotoDefinitionInText(string text, int offset, string filePath = null)
     {
-        var model = new SemanticBuilder(LuaParser.Parse(text, Workspace.ParserConfig), Workspace.Config).Build(Workspace, Symbols);
+        var model = NavigationModel(text, ref filePath);
         return GotoInModel(model, text, offset, filePath);
     }
 
@@ -436,7 +459,7 @@ public sealed class LanguageService
         }
 
         offset = Math.Clamp(offset, 0, text.Length - 1);
-        var ident = IdentifierAt(text, offset);
+        var ident = NavigationIdentifier(model,text,offset);
         if (ident is null)
         {
             return null;
@@ -444,6 +467,9 @@ public sealed class LanguageService
 
         var (start, name) = ident.Value;
 
+        var origins = FieldOrigins(model,name,start);
+        if (origins.Length > 0)
+            return origins.Length == 1 ? DeclaredLocation(model,filePath,origins[0]) : null;
         if (model.Builder.FieldAt(start) is { } member) return Loc(filePath, member.Definition, name);
         if (model.ResolveNameAt(start) is { } resolved)
         {
@@ -465,6 +491,15 @@ public sealed class LanguageService
             if (field is not null)
             {
                 var cls = NamedName(recvType) is { } cn ? Symbols.FindClass(cn) : null;
+                if (field.Definition is { } definition)
+                {
+                    var root = definition.Parent;
+                    while (root.Parent != null) root = root.Parent;
+                    var path = ReferenceEquals(root.Green,model.SyntaxTree.Root.Green) ? filePath :
+                        Workspace.Files.FirstOrDefault(f=>ReferenceEquals(f.Model?.SyntaxTree.Root.Green,root.Green))?.Path;
+                    return path == null && !ReferenceEquals(root.Green,model.SyntaxTree.Root.Green) ? null : Loc(path,definition.Range,field.Name);
+                }
+                if (field.DeclaringClass is { } declaring) cls = Symbols.FindClass(declaring) ?? cls;
                 return Loc(cls?.FilePath ?? filePath, field.Range, field.Name);
             }
         }
@@ -560,9 +595,28 @@ public sealed class LanguageService
     private void AddMembers(List<CompletionItem> items, LuaType tableType, SemanticModel model)
     {
         tableType = MemberView(Unwrap(tableType));
+        if (tableType is NullableType optional) tableType = optional.Inner;
+        if (tableType is UnionType or IntersectionType)
+        {
+            var parts = tableType is UnionType union ? union.Types : ((IntersectionType)tableType).Types;
+            var branches = new List<CompletionItem>();
+            foreach (var part in parts)
+            {
+                var component = new List<CompletionItem>();
+                AddMembers(component,part,model);
+                branches.AddRange(component.DistinctBy(i => i.Label));
+            }
+            foreach (var group in branches.GroupBy(i=>i.Label))
+            {
+                var merged = ClassMembers.Combine(tableType,group.Select(i=>i.Type ?? LuaType.Unknown));
+                items.Add(new CompletionItem { Label=group.Key, InsertText=group.Key, Type=merged,
+                    Detail=merged.DisplayName, Kind=group.First().Kind });
+            }
+            return;
+        }
         if (tableType is NamedType or GenericType)
         {
-            foreach (var field in ClassMembers.Resolve(tableType, name => model.Classes.FirstOrDefault(c => c.Name == name) ?? Symbols.FindClass(name)).Concat(StdLib.MembersOf(ClassMembers.Name(tableType), Workspace.Config.RuntimeVersion)))
+            foreach (var field in ClassMembers.Resolve(tableType, name => model.Classes.FirstOrDefault(c => c.Name == name) ?? Symbols.FindClass(name), name => model.Aliases.FirstOrDefault(a=>a.Name==name) ?? Symbols.FindAlias(name)).Concat(StdLib.MembersOf(ClassMembers.Name(tableType), Workspace.Config.RuntimeVersion)))
             {
                 items.Add(new()
                 {
@@ -600,7 +654,7 @@ public sealed class LanguageService
         type = MemberView(Unwrap(type));
         if (type is NamedType or GenericType)
         {
-            return ClassMembers.Resolve(type, Symbols.FindClass).FirstOrDefault(f => f.Name == name)
+            return ClassMembers.Resolve(type, Symbols.FindClass, Symbols.FindAlias).FirstOrDefault(f => f.Name == name)
                 ?? StdLib.MembersOf(ClassMembers.Name(type), Workspace.Config.RuntimeVersion).FirstOrDefault(f => f.Name == name);
         }
 
@@ -609,7 +663,7 @@ public sealed class LanguageService
             var f = obj.Fields.FirstOrDefault(x => x.Name == name);
             if (f?.Name is not null)
             {
-                return new() { Name = f.Name, Type = f.ValueType, Range = default, Optional = f.Optional };
+                return new() { Name = f.Name, Type = f.ValueType, Definition=f.Definition, Range = f.Definition?.Range ?? default, Optional = f.Optional };
             }
         }
 
@@ -728,7 +782,7 @@ public sealed class LanguageService
         {
             var scope = model.RootScope.InnermostAt(target.Start);
             var targetType = Unwrap(model.Builder.InferExpr(target, scope));
-            if ((targetType as FunctionType ?? (targetType as ObjectType)?.CallSignature) is FunctionType signature)
+            if (model.Builder.CallTarget(targetType,target) is { } signature)
             {
                 var choices = new List<FunctionType>();
                 var selected = model.Builder.Instantiate(signature, call, scope, choices);
@@ -739,7 +793,8 @@ public sealed class LanguageService
                     colon && f.Params.Count > 0 && !f.Params[0].Vararg
                         ? new FunctionType(f.Params.Skip(1).ToArray(), f.Returns, f.Async) : f, index)).ToArray();
                 var current = candidates[active];
-                return new SignatureHelp { Label = current.Label, Parameters = current.Parameters,
+                return new SignatureHelp { Definition = SemanticBuilder.FunctionTarget(Workspace,model,target),
+                    Label = current.Label, Parameters = current.Parameters,
                     ActiveParameter = current.ActiveParameter, ActiveSignature = active, Candidates = candidates };
             }
         }
@@ -787,6 +842,7 @@ public sealed class LanguageService
             ActiveParameter = Math.Clamp(activeParam, 0, Math.Max(0, fn.Params.Count - 1)),
             Parameters = fn.Params.Select(p => new SignatureParameter
             {
+                Name = p.Vararg && string.IsNullOrEmpty(p.Name) ? "..." : p.Name,
                 Label = p.ToString(),
                 Documentation = p.Type.DisplayName,
             }).ToArray(),
@@ -795,7 +851,7 @@ public sealed class LanguageService
 
     private HoverInfo HoverInModel(SemanticModel model, string text, int offset, Location loc)
     {
-        var ident = text.Length == 0 ? null : IdentifierAt(text, Math.Clamp(offset, 0, text.Length - 1));
+        var ident = text.Length == 0 ? null : NavigationIdentifier(model,text, Math.Clamp(offset, 0, text.Length - 1));
         if (ident is null)
         {
             return null;
@@ -805,7 +861,12 @@ public sealed class LanguageService
         var scope = model.RootScope.InnermostAt(start);
         LuaType type = null;
         string kind = "variable";
-        if (model.Builder.FieldAt(start) is { } member)
+        if (model.Builder.DeclaredFields(name,start:start).FirstOrDefault() is { Definition:not null } declared)
+        {
+            type = declared.Type;
+            kind = "field";
+        }
+        else if (model.Builder.FieldAt(start) is { } member)
         {
             type = member.Type;
             kind = "field";
@@ -940,6 +1001,12 @@ public sealed class LanguageService
         return pi >= prefix.Length;
     }
 
+    private static (int Start, string Name)? NavigationIdentifier(SemanticModel model,string text,int offset)
+    {
+        var field = model.Builder.DeclaredFields(null,start:offset).FirstOrDefault();
+        return field.Definition != null ? (field.Site.Start,SemanticBuilder.MemberToken(field.Definition).Name) : IdentifierAt(text,offset);
+    }
+
     private static (int Start, string Name)? IdentifierAt(string text, int offset)
     {
         if (!IsIdent(text[offset]) && offset > 0)
@@ -1023,15 +1090,62 @@ public sealed class LanguageService
         return text[..i];
     }
 
-    private IReadOnlyList<Location> FindReferencesInModel(SemanticModel model, string text, int offset, string filePath)
+    private static GreenElement DefinitionTree(SyntaxToken token)
     {
-        var ident = text.Length == 0 ? null : IdentifierAt(text, Math.Clamp(offset, 0, text.Length - 1));
+        var node=token.Parent;
+        while (node.Parent!=null) node=node.Parent;
+        return node.Green;
+    }
+
+    private Location DeclaredLocation(SemanticModel model,string filePath,SyntaxToken token)
+    {
+        var tree=DefinitionTree(token);
+        var (name,range) = SemanticBuilder.MemberToken(token);
+        if (ReferenceEquals(tree,model.SyntaxTree.Root.Green)) return Loc(filePath,range,name);
+        var file=Workspace.Files.FirstOrDefault(f=>ReferenceEquals(f.Model?.SyntaxTree.Root.Green,tree));
+        return file==null ? null : Loc(file.Path,range,name);
+    }
+
+    private static SyntaxToken[] FieldOrigins(SemanticModel model,string name,int start) =>
+        model.Builder.DeclaredFields(name,start:start).Select(f=>f.Definition)
+            .DistinctBy(t=>(DefinitionTree(t),t.Start)).ToArray();
+
+    private IReadOnlyList<Location> DeclaredReferences(SemanticModel model,string filePath,int start,string name,string replacement)
+    {
+        var origins=FieldOrigins(model,name,start);
+        if (origins.Length==0) return null;
+        if (replacement!=null && origins.Length!=1) return [];
+        var targets=origins.Select(t=>(DefinitionTree(t),t.Start)).ToHashSet();
+        var result=new List<Location>();
+        foreach (var origin in origins)
+        {
+            var declaration=DeclaredLocation(model,filePath,origin);
+            if (declaration==null) return [];
+            result.Add(new Location { FilePath=declaration.FilePath, Range=declaration.Range, Name=name, IsDeclaration=true });
+        }
+        var models=Workspace.Files.Where(f=>f.Model!=null && !string.Equals(f.Path,filePath,StringComparison.OrdinalIgnoreCase))
+            .Select(f=>(Model:f.Model,Path:f.Path)).Prepend((Model:model,Path:filePath));
+        foreach (var doc in models)
+        foreach (var item in doc.Model.Builder.DeclaredFields(name,replacement))
+        {
+            if (!targets.Contains((DefinitionTree(item.Definition),item.Definition.Start))) continue;
+            if (item.Conflict) return [];
+            if (result.Any(r=>r.FilePath==(doc.Path ?? "") && r.Range.Equals(item.Site))) continue;
+            result.Add(new Location { FilePath=doc.Path ?? "", Range=item.Site, Name=name, VariableKey=item.VariableKey });
+        }
+        return result;
+    }
+
+    private IReadOnlyList<Location> FindReferencesInModel(SemanticModel model, string text, int offset, string filePath,string replacement=null)
+    {
+        var ident = text.Length == 0 ? null : NavigationIdentifier(model,text, Math.Clamp(offset, 0, text.Length - 1));
         if (ident is null)
         {
             return [];
         }
 
         var (start, name) = ident.Value;
+        if (DeclaredReferences(model,filePath,start,name,replacement) is { } declared) return declared;
         if (model.Builder.FieldAt(start) is { } member)
             return member.Uses.Select(range => Loc(filePath, range, name)).ToArray();
         var decl = model.ResolveNameAt(start) ?? model.RootScope.InnermostAt(start).Lookup(name);
@@ -1041,6 +1155,13 @@ public sealed class LanguageService
             results.Add(new() { FilePath = filePath ?? decl.FilePath ?? "", Range = decl.Range, Name = name });
         }
 
+        if (decl?.Kind is SymbolKind.Local or SymbolKind.Param)
+        {
+            foreach (var (position, target) in model.NameRefs)
+                if (ReferenceEquals(target, decl) && position != decl.Range.Start)
+                    results.Add(Loc(filePath, new SourceRange(position, name.Length), name));
+            return results;
+        }
         CollectNameOccurrences(model, text, filePath ?? "", name, results, decl);
 
         foreach (var file in Workspace.Files)
@@ -1125,12 +1246,13 @@ public sealed class LanguageService
             return null;
         }
 
-        if (model.Builder.CBindingAt(offset) is { } c && (c.IsType || c.Names.Contains(newName) ||
+        if (model.Builder.CBindingAt(offset) is { } c && (c.IsType && (!c.RenameType || c.Ambiguous || new CDeclarations().Resolve(newName)!=LuaType.Unknown) || c.Names.Contains(newName) ||
             !char.IsAsciiLetter(newName[0]) && newName[0] != '_' || newName.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch != '_') ||
             Keywords.Contains(newName) || newName is "struct" or "typedef" or "union" or "enum" or "int" or "double" or "float" or "void" or
             "auto" or "case" or "char" or "const" or "continue" or "default" or "extern" or "inline" or "long" or "register" or "restrict" or
             "short" or "signed" or "sizeof" or "static" or "switch" or "unsigned" or "volatile" or "_Bool" or "_Complex" or "_Imaginary")) return null;
-        var refs = FindReferencesInModel(model, text, offset, filePath);
+        if (Keywords.Contains(newName) || char.IsDigit(newName[0])) return null;
+        var refs = FindReferencesInModel(model, text, offset, filePath,newName);
         if (refs.Count == 0)
         {
             return null;
@@ -1145,7 +1267,7 @@ public sealed class LanguageService
                 : Workspace.FindFile(path)?.Text ?? (File.Exists(path) ? Workspace.ReadSource(path) : text);
             var changes = group
                 .OrderByDescending(r => r.Range.Start)
-                .Select(r => new TextEdit { Range = r.Range, NewText = newName, FilePath = path })
+                .Select(r => new TextEdit { Range = r.Range, NewText = r.VariableKey ? $"'{newName}'" : newName, FilePath = path })
                 .ToList();
             edit.Changes[path] = changes;
             _ = docText;
@@ -1154,7 +1276,7 @@ public sealed class LanguageService
         return edit;
     }
 
-    private IReadOnlyList<SemanticToken> BuildSemanticTokens(SemanticModel model)
+    private IReadOnlyList<SemanticToken> BuildSemanticTokens(SemanticModel model,CancellationToken cancellation)
     {
         var tokens = new List<SemanticToken>();
         foreach (var node in model.SyntaxTree.Root.DescendantsAndSelf())
@@ -1176,8 +1298,81 @@ public sealed class LanguageService
             }
         }
 
+        if (Workspace.Config.RenderDocumentationMarkup)
+            HighlightExamples(model.SyntaxTree.Root,tokens,cancellation);
         tokens.Sort((a, b) => a.Range.Start.CompareTo(b.Range.Start));
         return tokens;
+    }
+
+    private void HighlightExamples(SyntaxNode root,List<SemanticToken> tokens,CancellationToken cancellation)
+    {
+        var text=root.GetText();
+        var markup=new DocumentationMarkup(text,cancellation);
+        if (markup.Examples.Count==0) return;
+        var descriptions=root.DescendantsAndSelf().Where(n=>n.SyntaxKind==LuaSyntaxKind.DocDescription).ToArray();
+        foreach (var (opening,language,lines) in markup.Examples)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (lines.Count==0 || !descriptions.Any(n=>n.Start<=opening && opening<n.End)) continue;
+            // Remove only shared container indentation, keeping relative Lua indentation and UTF-16 offsets.
+            int margin=lines.Select(l=>text.Substring(l.Start,l.Length)).Where(s=>!string.IsNullOrWhiteSpace(s))
+                .Select(s=>s.Length-s.TrimStart().Length).DefaultIfEmpty(0).Min();
+            for (int i=0;i<lines.Count && margin>0;i++)
+            {
+                var original=lines[i];
+                int skip=Math.Min(margin,original.Length);
+                lines[i]=new SourceRange(original.Start+skip,original.Length-skip);
+            }
+            var code=new System.Text.StringBuilder();
+            var starts=new List<int>();
+            foreach (var line in lines)
+            {
+                starts.Add(code.Length);
+                code.Append(text,line.Start,line.Length).Append('\n');
+            }
+            var source=code.ToString();
+            IEnumerable<(SourceRange Range,SemanticTokenType Type)> LuaTokens()
+            {
+            var lexed=new LuaLexer(source,Workspace.ParserConfig.LexerConfig).Tokenize()
+                .Where(t=>t.Range.Length>0 && t.Kind is not (LuaTokenKind.TkWhitespace or LuaTokenKind.TkEndOfLine)).ToArray();
+            for (int i=0;i<lexed.Length;i++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var token=lexed[i];
+                var kind=token.Kind;
+                var type=kind switch
+                {
+                    LuaTokenKind.TkShortComment or LuaTokenKind.TkLongComment => SemanticTokenType.Comment,
+                    LuaTokenKind.TkString or LuaTokenKind.TkLongString => SemanticTokenType.String,
+                    LuaTokenKind.TkInt or LuaTokenKind.TkFloat or LuaTokenKind.TkComplex => SemanticTokenType.Number,
+                    LuaTokenKind.TkName when i+1<lexed.Length && lexed[i+1].Kind==LuaTokenKind.TkLeftParen => SemanticTokenType.Function,
+                    LuaTokenKind.TkName when i>0 && lexed[i-1].Kind is LuaTokenKind.TkDot or LuaTokenKind.TkColon => SemanticTokenType.Property,
+                    LuaTokenKind.TkName => SemanticTokenType.Variable,
+                    _ when kind.IsKeyword() => SemanticTokenType.Keyword,
+                    _ => SemanticTokenType.Operator
+                };
+                yield return (token.Range,type);
+            }
+            }
+            var overlay=new List<SemanticToken>();
+            int row=0;
+            var spans=language=="lua" ? LuaTokens() : ExampleLexer.Scan(source,language,cancellation);
+            foreach (var token in spans)
+            {
+                var type=token.Type;
+                while (row+1<starts.Count && starts[row+1]<=token.Range.Start) row++;
+                for (int j=row;j<lines.Count && starts[j]<token.Range.End;j++)
+                {
+                    int from=Math.Max(0,token.Range.Start-starts[j]);
+                    int to=Math.Min(lines[j].Length,token.Range.End-starts[j]);
+                    if (from<to) overlay.Add(new SemanticToken {Range=new SourceRange(lines[j].Start+from,to-from),Type=type});
+                }
+            }
+            if (overlay.Count==0) continue;
+            tokens.RemoveAll(t=>t.Range.Start<lines[^1].End && t.Range.End>lines[0].Start &&
+                lines.Any(l=>l.Start<t.Range.End && l.End>t.Range.Start));
+            tokens.AddRange(overlay);
+        }
     }
 
     private SemanticTokenType? ClassifyToken(SemanticModel model, SyntaxNode parent, SyntaxToken token)

@@ -30,12 +30,14 @@ public sealed partial class LspServer
             groups[symbol]=result.Count;
             result.Add((symbol.Range.Start,symbol.Kind==SymbolKind.Param || symbol.Syntax.SyntaxKind is ForStat or ForRangeStat ? 0 : 2,[symbol.Range]));
         }
+        var markup = config.RenderDocumentationMarkup ? new DocumentationMarkup(text,_requestToken) : null;
+        markup?.IndexReferences(text,root.DescendantsAndSelf().Where(n => n.SyntaxKind == DocDescription));
         foreach(var node in root.DescendantsAndSelf())
         {
             _requestToken.ThrowIfCancellationRequested();
-            if(node.SyntaxKind==DocDescription && config.RenderDocumentationMarkup)
+            if(node.SyntaxKind==DocDescription && markup != null)
             {
-                var marks=Emphasis(node.GetText(),node.Start).ToLookup(p=>p.Type,p=>p.Range);
+                var marks=markup.Emphasis(node.GetText(),node.Start).ToLookup(p=>p.Type,p=>p.Range);
                 result.Add((node.Start,5,marks[5].ToList()));
                 result.Add((node.Start,6,marks[6].ToList()));
             }
@@ -56,28 +58,6 @@ public sealed partial class LspServer
         return JsonSerializer.SerializeToNode(result.OrderBy(r=>r.Start).Select(r=>new {type=r.Type,ranges=r.Ranges.Distinct().Select(s=>ToRange(text,s))}),LspJson.Options);
     }
 
-    private static IEnumerable<(int Type,SourceRange Range)> Emphasis(string text,int start)
-    {
-        var open=new Dictionary<(char,int),int>();
-        int code=0;
-        for(int i=0;i<text.Length;)
-        {
-            char ch=text[i];
-            if(ch=='\\') { i+=2; continue; }
-            if(ch is '\r' or '\n') { open.Clear(); code=0; }
-            if(ch is not ('*' or '_' or '`')) { i++; continue; }
-            int pos=i++;
-            while(i<text.Length && text[i]==ch) i++;
-            int count=i-pos;
-            if(ch=='`') { if(code==0) code=count; else if(code==count) code=0; continue; }
-            if(code!=0 || count>2) continue;
-            var left=pos==0?' ':text[pos-1]; var right=i==text.Length?' ':text[i];
-            if(ch=='_' && char.IsLetterOrDigit(left) && char.IsLetterOrDigit(right)) continue;
-            if(!char.IsWhiteSpace(left) && open.Remove((ch,count),out var first))
-                yield return (count==1?5:6,new SourceRange(start+first,i-first));
-            else if(!char.IsWhiteSpace(right)) open[(ch,count)]=pos;
-        }
-    }
 
     private static JsonNode Gutters(Workspace workspace,SemanticModel model)
     {
