@@ -16,6 +16,8 @@ public sealed partial class SemanticBuilder
         {
             var owner = FindDocOwner(comment);
             var closure = owner?.SyntaxKind == ClosureExpr ? owner : owner?.FirstChild(ClosureExpr);
+            if (closure == null && owner?.FirstChild(CallExpr)?.FirstChild(CallArgList)?.ChildrenOfKind(ClosureExpr).ToArray() is [var callback])
+                closure = callback;
             foreach (var tag in comment.ChildNodes())
             {
                 switch (tag.SyntaxKind)
@@ -46,7 +48,7 @@ public sealed partial class SemanticBuilder
                         {
                             if (op.FirstToken(TkPlus) != null || op.FirstToken(TkMinus) != null) continue;
                             var dest = ResolveAlias(DocTypeBinder.Bind(op.ChildNodes().FirstOrDefault()));
-                            if (!CastCompatible(source, dest)) ReportIssue("cast-type-mismatch", op.Range, $"Cannot cast '{source}' to '{dest}'.");
+                            if (!CastCompatible(DiagnosticBound(source, key), dest)) ReportIssue("cast-type-mismatch", op.Range, $"Cannot cast '{source}' to '{dest}'.");
                         }
                         break;
                 }
@@ -75,6 +77,9 @@ public sealed partial class SemanticBuilder
         foreach (var lhs in Operands(stmt).TakeWhile(n => n.Start < stmt.ChildTokens().FirstOrDefault(t=>t.TokenKind.IsAssignOp())?.Start))
         {
             CheckMappedWrite(lhs);
+            if (lhs.SyntaxKind == IndexExpr && Operands(lhs).FirstOrDefault() is { SyntaxKind: NameExpr } receiver &&
+                VisibleDeclaration(receiver) is { } root && readOnlyNames.Contains(root.Range.Start))
+                ReportIssue("read-only", lhs.Range, "Cannot modify a field of a readonly variable.");
             if (lhs.SyntaxKind == NameExpr && VisibleDeclaration(lhs) is { } symbol && symbol.Range.Start != lhs.Start && readOnlyNames.Contains(symbol.Range.Start)
                 || lhs.SyntaxKind == IndexExpr && MemberIdentity(lhs) is { } id && readOnlyMembers.TryGetValue(id, out var start) && start < lhs.Start)
                 ReportIssue("read-only", lhs.Range, "The variable is marked as readonly and cannot be assigned to.");
@@ -83,8 +88,9 @@ public sealed partial class SemanticBuilder
 
     private bool CastCompatible(LuaType source, LuaType target)
     {
-        if (source is UnionType a) return a.Types.Any(t => CastCompatible(t, target));
-        if (target is UnionType b) return b.Types.Any(t => CastCompatible(source, t));
+        if (source.Equals(target)) return true;
+        if (source is UnionType a) return a.Types.Any(t => t != LuaType.Nil && CastCompatible(t, target));
+        if (target is UnionType b) return b.Types.All(t => CastCompatible(source, t));
         if (source is NamedType x && target is NamedType y &&
             (Hierarchy(x.Name).Any(c => c.Name == y.Name) || Hierarchy(y.Name).Any(c => c.Name == x.Name))) return true;
         return TypeCheck.IsAssignable(source, target) || TypeCheck.IsAssignable(target, source);

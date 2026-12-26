@@ -12,6 +12,89 @@ public sealed partial class SemanticBuilder
             _diagnostics.Add(new() { Code = code, Range = range, Message = message });
     }
 
+    private bool FitsDiagnostic(LuaType target, LuaType actual, SyntaxNode site)
+    {
+        if (TypeCheck.IsAssignable(target, actual)) return true;
+        var expanded = ResolveAlias(actual);
+        if (target.Equals(expanded)) return true;
+        target = ResolveAlias(target);
+        actual = DiagnosticBound(expanded, site);
+        if (site.SyntaxKind == BinaryExpr && site.ChildTokens().Any(t => t.TokenKind is TkOr or TkLogicalOr) &&
+            Operands(site).ToArray() is [var first, var fallback])
+        {
+            var scope = _root.InnermostAt(site.Start);
+            var lhs = ResolveAlias(InferExpr(first, scope));
+            if (lhs is NullableType maybe) lhs = maybe.Inner;
+            var choices = lhs is UnionType u ? u.Types : new[] { lhs };
+            if (choices.Where(t => t != LuaType.Nil && t != LuaType.False).All(t => Fits(target, t)))
+                return CheckContainerLiteral(fallback, target, scope, "assign-type-mismatch") ||
+                    FitsDiagnostic(target, InferExpr(fallback, scope), fallback);
+        }
+        if (target is NamedType enumType && site.SyntaxKind == IndexExpr && IndexKey(site) is string key &&
+            Operands(site).FirstOrDefault() is { SyntaxKind: NameExpr } root && VisibleDeclaration(root)?.Syntax?.Parent is { } decl &&
+            _enums.Any(e => e.Name == enumType.Name && (e.Fields.Any(f => f.Name == key) || e.ConstantNames.ContainsValue(key)) &&
+                FindLeadingDocs(decl).Any(d => d.ChildrenOfKind(DocTagEnum).Any(tag => tag.Range.Equals(e.Range))))) return true;
+        if (LiteralKey(site) is { } literal && TypeCheck.IsAssignable(target, new LiteralType(literal))) return true;
+        if (target == LuaType.Integer && site.SyntaxKind == BinaryExpr && site.ChildTokens().Any(t => t.Text == "/") &&
+            Operands(site).ToArray() is [var left, var right] && LiteralKey(left) is long a && LiteralKey(right) is long b &&
+            b != 0 && !(a == long.MinValue && b == -1) && a % b == 0) return true;
+        bool Fits(LuaType to, LuaType from)
+        {
+            if (TypeCheck.IsAssignable(to, from)) return true;
+            if (from is UnionType union) return union.Types.All(t => Fits(to, t));
+            if (to is UnionType options) return options.Types.Any(t => Fits(t, from));
+            if (to is NullableType nullable) return Fits(nullable.Inner, from);
+            if (from is NamedType e && _enums.FirstOrDefault(x => x.Name == e.Name) is { Constants.Count: > 0, HasDynamicValues: false } enumeration)
+                return enumeration.Constants.All(value => Fits(to, new LiteralType(value)));
+            if (to is NamedType name && Hierarchy(name.Name).SelectMany(c => c.BaseTypes)
+                .Any(t => t is PrimitiveType && TypeCheck.IsAssignable(t, from))) return true;
+            if (from == LuaType.Table && to is ArrayType or GenericType { Base: PrimitiveType { Kind: LuaPrimitiveKind.Table } }) return true;
+            if (to is ArrayType array && from is GenericType map && map.Base == LuaType.Table && map.Args.Count == 2)
+                return TypeCheck.IsAssignable(LuaType.Integer, map.Args[0]) && TypeCheck.IsAssignable(array.Element, map.Args[1]);
+            if (from is ArrayType sourceArray && to is ObjectType shape && shape.Fields.Count > 0)
+                return shape.Fields.All(f => (f.KeyType == LuaType.Integer || f.KeyType is LiteralType { Value: long or int }) &&
+                    TypeCheck.IsAssignable(f.ValueType, sourceArray.Element));
+            if (from is ObjectType obj)
+            {
+                if (to is ArrayType sequence) return obj.Fields.Any(f => f.KeyType == LuaType.Integer && TypeCheck.IsAssignable(sequence.Element, f.ValueType));
+                if (to is NamedType nominal)
+                {
+                    var required = ClassMembers.Resolve(nominal, n => _globals?.FindClass(n) ?? _classByName.GetValueOrDefault(n), FindTypeAlias).ToArray();
+                    if (required.Length > 0 && required.All(member =>
+                    {
+                        var field = obj.Fields.FirstOrDefault(f => f.Name == member.Name);
+                        var contract = ResolveAlias(member.Type);
+                        if (field == null) return member.Optional || MayBeNil(contract);
+                        return (!field.Optional || member.Optional || MayBeNil(contract)) &&
+                            (TypeCheck.IsAssignable(contract, field.ValueType) || field.Constant != null &&
+                             TypeCheck.IsAssignable(contract, new LiteralType(field.Constant)));
+                    })) return true;
+                }
+                if (to is NamedType record) return Hierarchy(record.Name).SelectMany(c => c.BaseTypes)
+                    .OfType<GenericType>().Any(t => t.Base == LuaType.Table && t.Args.Count == 2 && obj.Fields.Any(f =>
+                        f.KeyType != null && f.KeyType.Equals(t.Args[0]) && TypeCheck.IsAssignable(t.Args[1], f.ValueType)));
+            }
+            return false;
+        }
+        return Fits(target, actual);
+    }
+
+    private LuaType DiagnosticBound(LuaType type, SyntaxNode site)
+    {
+        if (type is not NamedType slot) return type;
+        for (var parent = site.Parent; parent != null; parent = parent.Parent)
+        {
+            if (parent.SyntaxKind != ClosureExpr || parent.Parent == null) continue;
+            var parameter = FindLeadingDocs(parent.Parent).SelectMany(d => d.ChildrenOfKind(DocTagGeneric))
+                .SelectMany(t => t.Descendants()).FirstOrDefault(n => n.SyntaxKind == DocGenericParameter && n.NameText() == slot.Name);
+            if (parameter == null) continue;
+            var split = parameter.FirstToken(TkDocMatch)?.Start ?? int.MaxValue;
+            return parameter.ChildNodes().FirstOrDefault(n => n.Start < split) is { } bound
+                ? ResolveAlias(DocTypeBinder.Bind(bound)) : LuaType.Unknown;
+        }
+        return type;
+    }
+
     private void CheckStructuralDiagnostics()
     {
         foreach (var cls in _classes)
@@ -22,10 +105,13 @@ public sealed partial class SemanticBuilder
             {
                 if (name == cls.Name)
                 {
-                    ReportIssue("circle-doc-class", cls.Range, $"Circular inheritance for '{name}'.");
+                    var tag = _tree.Root.DescendantsAndSelf().FirstOrDefault(n => n.SyntaxKind == DocTagClass && n.Range.Equals(cls.Range));
+                    var span = tag?.FirstToken(TkName) is { } token && tag.FirstChild(DocTypeList) is { } parents
+                        ? new SourceRange(token.Start, parents.End - token.Start) : cls.Range;
+                    ReportIssue("circle-doc-class", span, $"Circular inheritance for '{name}'.");
                     break;
                 }
-                if (seen.Add(name) && _classByName.TryGetValue(name, out var parent))
+                if (seen.Add(name) && (_globals?.FindClass(name) ?? _classByName.GetValueOrDefault(name)) is { } parent)
                     foreach (var ancestor in parent.Bases) pending.Push(ancestor);
             }
         }
@@ -34,6 +120,12 @@ public sealed partial class SemanticBuilder
         {
             switch (node.SyntaxKind)
             {
+                case TableFieldAssign when TypeFromDocs(node) is { } annotation && Operands(node).LastOrDefault() is { } initializer:
+                    var fieldScope = _root.InnermostAt(initializer.Start);
+                    if (!CheckContainerLiteral(initializer, annotation, fieldScope, "assign-type-mismatch") &&
+                        !FitsDiagnostic(annotation, InferExpr(initializer, fieldScope), initializer))
+                        ReportIssue("assign-type-mismatch", initializer.Range, $"Expected '{annotation.DisplayName}' for annotated field.");
+                    break;
                 case LocalStat or AssignStat:
                     CheckAssignmentShape(node);
                     break;
@@ -72,11 +164,14 @@ public sealed partial class SemanticBuilder
             ReportIssue("duplicate-doc-field", field.Range, $"Duplicate field '{field.Name}' in '{group.Key}'.");
     }
 
-    private static bool HasNonCallable(LuaType type) => type switch
+    private bool HasNonCallable(LuaType type) => type switch
     {
+        NamedType named => (_globals?.FindClass(named.Name) ?? _classByName.GetValueOrDefault(named.Name)) != null,
+        ObjectType obj => obj.CallSignature == null && obj.Metatable == null,
+        PrimitiveType { Kind: LuaPrimitiveKind.Table } => true,
         LiteralType => true,
         PrimitiveType { Kind: LuaPrimitiveKind.Integer or LuaPrimitiveKind.Number or LuaPrimitiveKind.String or LuaPrimitiveKind.Boolean or LuaPrimitiveKind.Nil or LuaPrimitiveKind.Thread } => true,
-        UnionType union => union.Types.Any(HasNonCallable),
+        UnionType union => union.Types.Any(t => t != LuaType.Nil && HasNonCallable(t)),
         NullableType optional => HasNonCallable(optional.Inner),
         _ => false
     };
@@ -133,9 +228,31 @@ public sealed partial class SemanticBuilder
 
     private bool CheckContainerLiteral(SyntaxNode table, LuaType expected, Scope scope, string code)
     {
+        if (table.SyntaxKind == ClosureExpr && expected is FunctionType contract)
+        {
+            if (!contract.Params.Any(IsRest) && table.FirstChild(ParamList) is { } parameters)
+                foreach (var extra in parameters.ChildrenOfKind(ParamName).Skip(contract.Params.Count))
+                    if (extra.FirstToken(TkDots) == null)
+                        ReportIssue("redundant-parameter", extra.Range, "Callback declares more parameters than its contract.");
+            if (contract.Returns.Count == 0 && table.FirstChild(Block) is { } body &&
+                !FindLeadingDocs(table.Parent).Any(c => c.FirstChild(DocTagReturn) != null))
+                foreach (var ret in OwnReturns(body))
+                    foreach (var value in Operands(ret))
+                        if (value.FirstToken(TkNil) == null)
+                            ReportIssue("redundant-return-value", value.Range, "Callback contract declares no return values.");
+        }
         if (table.SyntaxKind is not (TableEmptyExpr or TableObjectExpr or TableArrayExpr)) return false;
         expected = ResolveAlias(expected);
         if (expected is NullableType nullable) expected = nullable.Inner;
+        if (expected is IntersectionType intersection)
+        {
+            bool checkedPart = false;
+            foreach (var part in intersection.Types) checkedPart |= CheckContainerLiteral(table, part, scope, code);
+            return checkedPart;
+        }
+        if (expected is UnionType alternatives && table.ChildrenOfKind(TableFieldAssign).Any() &&
+            alternatives.Types.Where(t => t is not ArrayType && t != LuaType.Nil).ToArray() is [var record])
+            return CheckContainerLiteral(table, record, scope, code);
         LuaType key, element;
         if (expected is ArrayType array) (key, element) = (LuaType.Integer, array.Element);
         else if (expected is GenericType map && map.Base.Equals(LuaType.Table) && map.Args.Count == 2)
@@ -149,28 +266,41 @@ public sealed partial class SemanticBuilder
                 members = ClassMembers.Resolve(expected, Lookup, FindTypeAlias).Select(f => new ObjectField(f.Name, f.Type, f.Optional)).ToArray();
             else return false;
 
+            var indexes = expected is ObjectType ? members.Where(m => m.KeyType != null).ToArray() :
+                Hierarchy(ClassMembers.Name(expected)).SelectMany(c => c.Indexers).ToArray();
             var supplied = new HashSet<string>();
             bool computed = false;
-            foreach (var field in table.ChildrenOfKind(TableFieldAssign))
+            int position = 0;
+            foreach (var field in table.ChildNodes().Where(n => n.SyntaxKind is TableFieldValue or TableFieldAssign))
             {
                 var token = KeyToken(field);
-                if (token == null) { computed = true; continue; }
-                if (token.TokenKind == TkInt) continue;
-                var name = SemanticModel.UnquoteLuaString(token.Text);
-                supplied.Add(name);
-                var member = members.FirstOrDefault(f => f.Name == name);
+                var numeric = field.SyntaxKind == TableFieldValue || token?.TokenKind == TkInt;
+                if (!numeric && token == null) { computed = true; continue; }
+                var name = numeric ? token?.Text ?? (++position).ToString() : SemanticModel.UnquoteLuaString(token.Text);
+                if (!numeric) supplied.Add(name);
+                var member = numeric ? null : members.FirstOrDefault(f => f.Name == name);
+                member ??= indexes.FirstOrDefault(f => f.KeyType == (numeric ? LuaType.Integer : LuaType.String));
                 if (member == null || Operands(field).LastOrDefault() is not { } value) continue;
                 var target = ResolveAlias(member.ValueType);
                 if (CheckContainerLiteral(value, target, scope, code)) continue;
                 var actual = InferExpr(value, scope);
                 if (member.Optional && actual.Equals(LuaType.Nil)) continue;
-                if (!TypeCheck.IsAssignable(target, actual))
+                if (target is NamedType enumName && LiteralKey(value) is { } constant &&
+                    _enums.FirstOrDefault(e => e.Name == enumName.Name) is { HasDynamicValues: false, Constants.Count: > 0 } enumeration)
+                {
+                    if (!enumeration.Constants.Contains(constant))
+                        ReportIssue("assign-type-mismatch", value.Range, $"Field '{name}' expects a member of '{enumName.Name}'.");
+                    continue;
+                }
+                if (!FitsDiagnostic(target, actual, value))
                     ReportIssue(code, value.Range, $"Field '{name}' expects '{target.DisplayName}', got '{actual.DisplayName}'.");
             }
             if (!computed)
             {
-                var missing = members.Where(f => f.Name != null && !f.Optional && !MayBeNil(f.ValueType) && !supplied.Contains(f.Name))
+                var missing = members.Where(f => f.Name != null && !f.Optional && !MayBeNil(ResolveAlias(f.ValueType)) && !supplied.Contains(f.Name))
                     .Select(f => f.Name).Order(StringComparer.Ordinal).ToArray();
+                if (missing.Length > 0 && position > 0 && indexes.Any(f => f.KeyType == LuaType.Integer))
+                    ReportIssue(code, table.Range, $"Sequence does not supply required fields: {string.Join(", ", missing)}.");
                 if (missing.Length > 0) ReportIssue("missing-fields", table.Range, $"Missing fields for '{expected.DisplayName}': {string.Join(", ", missing)}.");
             }
             return true;
@@ -218,8 +348,8 @@ public sealed partial class SemanticBuilder
                 field.ChildNodes().LastOrDefault(n => IsExpr(n.SyntaxKind)) is { } value)
                 CheckRequiredFields(value, member.Type);
         }
-        var absent = fields.Values.Where(f => !f.Optional && f.Type is not NullableType && !LuaType.Nil.Equals(f.Type)
-            && !(f.Type is UnionType u && u.Types.Contains(LuaType.Nil))).Select(f => f.Name).Order(StringComparer.Ordinal).ToArray();
+        var absent = fields.Values.Where(f => !f.Optional && !MayBeNil(ResolveAlias(f.Type)))
+            .Select(f => f.Name).Order(StringComparer.Ordinal).ToArray();
         if (absent.Length > 0) ReportIssue("missing-fields", table.Range, $"Missing fields for '{named.Name}': {string.Join(", ", absent)}.");
     }
 }

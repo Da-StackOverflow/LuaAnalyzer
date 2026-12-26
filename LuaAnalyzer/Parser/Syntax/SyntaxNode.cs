@@ -103,6 +103,12 @@ public sealed class SyntaxNode : SyntaxElement
         }
     }
 
+    public SyntaxNode TagDescription()
+    {
+        var next = Parent?.ChildNodes().FirstOrDefault(n => n.Start >= End && n.Start > Start);
+        return next?.SyntaxKind == LuaSyntaxKind.DocDescription ? next : FirstChild(LuaSyntaxKind.DocDescription);
+    }
+
     public SyntaxNode FirstChild(LuaSyntaxKind kind)
     {
         foreach (var child in ChildNodes())

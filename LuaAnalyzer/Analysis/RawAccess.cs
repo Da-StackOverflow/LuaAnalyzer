@@ -200,7 +200,7 @@ public sealed partial class SemanticBuilder
     private static ObjectField ExactField(object key, LuaType value, bool optional = false) =>
         new(key as string, value, optional, key is long or bool ? new LiteralType(key) : null);
 
-    private static ObjectType WriteField(ObjectType obj, object key, LuaType value, SyntaxToken declaration = null)
+    private static ObjectType WriteField(ObjectType obj, object key, LuaType value, SyntaxToken declaration = null, object constant = null)
     {
         var own = obj.OwnKeys?.ToHashSet() ?? obj.Fields.Where(f => f.Name != null).Select(f => f.Name).ToHashSet();
         var fields = obj.Fields.Where(f => !Equals(FieldKey(f), key)).ToList();
@@ -213,7 +213,7 @@ public sealed partial class SemanticBuilder
         {
             if (key is string name) own.Add(name);
             var definition = obj.Fields.FirstOrDefault(f => Equals(FieldKey(f),key))?.Definition ?? declaration;
-            fields.Add(key is string field && definition != null ? new ObjectField(field,value) { Definition = definition } : ExactField(key,value));
+            fields.Add(key is string field ? new ObjectField(field,value) { Definition = definition, Constant = constant } : ExactField(key,value));
         }
         return new ObjectType(fields) { OwnKeys = own, Metatable = obj.Metatable, PrototypeFields = obj.PrototypeFields,
             NewIndex = obj.NewIndex, CallSignature = obj.CallSignature, IndexesSelf = obj.IndexesSelf };

@@ -20,6 +20,28 @@ public static partial class StdLib
             ["package"] = PackageLib(),
         };
 
+    // Annotate the actual signatures once, so aliases retain the contract and shadowed names do not.
+    static StdLib()
+    {
+        static void Mark(IReadOnlyDictionary<string, LuaType> members, params string[] names)
+        {
+            foreach (var name in names)
+                if (members.GetValueOrDefault(name) is FunctionType fn) fn.MarkNoDiscard();
+        }
+        Mark(Globals, "load", "loadstring", "tonumber");
+        foreach (var lib in new[] { "bit", "bit32" }) Mark(Libraries[lib], Libraries[lib].Keys.ToArray());
+        Mark(Libraries["coroutine"], "create", "isyieldable", "running", "status", "wrap");
+        Mark(Libraries["debug"], "getfenv", "getinfo", "getlocal", "getmetatable", "getregistry", "getupvalue", "upvalueid");
+        Mark(Libraries["io"], "read");
+        Mark(FileMethods, "read");
+        Mark(Libraries["jit"], "status");
+        Mark(Libraries["string"], "find", "format", "sub");
+        Mark(Libraries["table"], "concat", "maxn", "pack", "getn", "create");
+        Mark(Libraries["utf8"], "len");
+        foreach (var name in new[] { "load", "new", "typeof", "cast", "sizeof", "alignof", "offsetof", "istype", "errno" })
+            ((FunctionType)FfiMember(name)).MarkNoDiscard();
+    }
+
     internal static bool Available(string library, string member, LuaLanguageLevel version) => (library,member) switch
     {
         ("string", "pack" or "packsize" or "unpack") or ("utf8", _) or
@@ -57,6 +79,19 @@ public static partial class StdLib
 
     private static LuaType Versioned(string library,string name,LuaLanguageLevel version,LuaType type)
     {
+        var result = VersionSignature(library, name, version, type);
+        if (!ReferenceEquals(result, type) && type is FunctionType { NoDiscardMessage: not null } && result is FunctionType fn)
+            fn.MarkNoDiscard();
+        return result;
+    }
+
+    private static LuaType VersionSignature(string library,string name,LuaLanguageLevel version,LuaType type)
+    {
+        if (library == "file" && name == "close" && version >= LuaLanguageLevel.Lua53)
+        {
+            var why = LuaType.UnionOf(new LiteralType("exit"), new LiteralType("signal"));
+            return new FunctionType([SelfFile()], []) { ReturnRows = [[LuaType.True, why, LuaType.Integer], [LuaType.Nil, why, LuaType.Integer]] };
+        }
         if (library == "string" && name == "gmatch" && version >= LuaLanguageLevel.Lua54) return PatternIterator54;
         if (library == "math" && name == "atan" && version >= LuaLanguageLevel.Lua53)
             return Fn([P("y", LuaType.Number), P("x", LuaType.Number, true)], [LuaType.Number]);
@@ -72,7 +107,7 @@ public static partial class StdLib
         if (library == "coroutine" && name == "running" && version < LuaLanguageLevel.Lua52)
             return Fn([], [new NullableType(LuaType.Thread)]);
         if (library == "utf8" && version >= LuaLanguageLevel.Lua54 && name is "codes" or "len" or "codepoint" && type is FunctionType fn)
-            return Fn([..fn.Params,P("lax",LuaType.Boolean,true)],fn.Returns.ToArray());
+            return new FunctionType([..fn.Params,P("lax",LuaType.Boolean,true)],fn.DeclaredReturns) { ReturnRows = fn.ReturnRows };
         return type;
     }
 
@@ -143,11 +178,10 @@ public static partial class StdLib
         var mode = P("mode", s, true);
         var env = P("env", t, true);
         var chunk = P("chunkname", s, true);
-        LuaType[] loaded = [new NullableType(LuaType.Function), new NullableType(s)];
         return Dict(("_VERSION", s), ("_G", t),
-            ("load", Fn([P("chunk", LuaType.UnionOf(s, LuaType.Function)), chunk, mode, env], loaded)),
-            ("loadfile", Fn([P("filename", s, true), mode, env], loaded)),
-            ("loadstring", Fn([P("text", s), chunk], loaded)),
+            ("load", ResultPair([P("chunk", LuaType.UnionOf(s, LuaType.Function)), chunk, mode, env], LuaType.Function)),
+            ("loadfile", ResultPair([P("filename", s, true), mode, env], LuaType.Function)),
+            ("loadstring", ResultPair([P("text", s), chunk], LuaType.Function)),
             ("getfenv", Fn([P("f", target, true)], [t])),
             ("setfenv", Fn([P("f", target), P("env", t)], [])),
             ("newproxy", Fn([P("proxy", LuaType.UnionOf(LuaType.Boolean, t, LuaType.Named("userdata")))], [LuaType.Named("userdata")])),
@@ -193,7 +227,7 @@ public static partial class StdLib
         ("char",Fn([P("...",LuaType.Integer,vararg:true)],[LuaType.String])),
         ("codes",Fn([P("s",LuaType.String)],[Fn([P("s",LuaType.String),P("i",LuaType.Integer,true)],[LuaType.Integer,LuaType.Integer])])),
         ("codepoint",Fn([P("s",LuaType.String),P("i",LuaType.Integer,true),P("j",LuaType.Integer,true)],[LuaType.Integer])),
-        ("len",Fn([P("s",LuaType.String),P("i",LuaType.Integer,true),P("j",LuaType.Integer,true)],[new NullableType(LuaType.Integer),new NullableType(LuaType.Integer)])),
+        ("len",ResultPair([P("s",LuaType.String),P("i",LuaType.Integer,true),P("j",LuaType.Integer,true)], LuaType.Integer, LuaType.Integer)),
         ("offset",Fn([P("s",LuaType.String),P("n",LuaType.Integer),P("i",LuaType.Integer,true)],[LuaType.Integer])));
 
     private static IReadOnlyDictionary<string, LuaType> StringLib() => Dict(
@@ -275,7 +309,7 @@ public static partial class StdLib
         ("tmpfile",Fn([],[LuaType.Named("file")])),
         ("popen",Fn([P("prog",LuaType.String),P("mode",LuaType.String,true)],[LuaType.Named("file")])),
         ("type",Fn([P("obj",LuaType.Any)],[LuaType.UnionOf(new LiteralType("file"),new LiteralType("closed file"),LuaType.Nil)])),
-        ("open", Fn([P("filename", LuaType.String), P("mode", LuaType.String, true)], [new NullableType(LuaType.Named("file")),new NullableType(LuaType.String)])),
+        ("open", ResultPair([P("filename", LuaType.String), P("mode", LuaType.String, true)], LuaType.Named("file"))),
         ("read", ReadSignature(false)),
         ("write", WriteSignature(false)),
         ("close", Fn([P("file", LuaType.Named("file"), true)], FileStatus())),
@@ -288,18 +322,17 @@ public static partial class StdLib
     private static FunctionType WriteSignature(bool method)
     {
         var rest = P("...", LuaType.UnionOf(LuaType.String, LuaType.Number), vararg: true);
-        return Fn(method ? [SelfFile(), rest] : [rest], [new NullableType(LuaType.Named("file")), new NullableType(LuaType.String)]);
+        return ResultPair(method ? [SelfFile(), rest] : [rest], LuaType.Named("file"));
     }
 
     private static FunctionType ReadSignature(bool method) =>
         Fn(method ? [SelfFile(), Formats()] : [Formats()], [LuaType.Any, new VariadicType(LuaType.Any)]);
 
     private static readonly IReadOnlyDictionary<string, LuaType> FileMethods = Dict(
-        ("close", Fn([SelfFile()], FileStatus())), ("flush", Fn([SelfFile()], FileStatus())),
+        ("close", ResultPair([SelfFile()], LuaType.True)), ("flush", ResultPair([SelfFile()], LuaType.True)),
         ("read", ReadSignature(true)), ("write", WriteSignature(true)),
         ("lines", Fn([SelfFile(), Formats()], [Fn([], [LuaType.UnionOf(LuaType.String, LuaType.Integer, LuaType.Nil)])])),
-        ("seek", Fn([SelfFile(), P("whence", LuaType.String, true), P("offset", LuaType.Integer, true)],
-            [new NullableType(LuaType.Integer), new NullableType(LuaType.String)])),
+        ("seek", ResultPair([SelfFile(), P("whence", LuaType.String, true), P("offset", LuaType.Integer, true)], LuaType.Integer)),
         ("setvbuf", Fn([SelfFile(), P("mode", LuaType.String), P("size", LuaType.Integer, true)], [])));
 
     private static IReadOnlyDictionary<string, LuaType> OsLib() => Dict(
@@ -393,12 +426,20 @@ public static partial class StdLib
         ("searchers", LuaType.Table),
         ("loadlib", Fn([P("libname", LuaType.String), P("funcname", LuaType.String)],
             [new NullableType(LuaType.Function), new NullableType(LuaType.String)])),
-        ("searchpath", Fn([P("name", LuaType.String), P("path", LuaType.String, true),
-            P("sep", LuaType.String, true), P("rep", LuaType.String, true)],
-            [new NullableType(LuaType.String), new NullableType(LuaType.String)])),
+        ("searchpath", ResultPair([P("name", LuaType.String), P("path", LuaType.String, true),
+            P("sep", LuaType.String, true), P("rep", LuaType.String, true)], LuaType.String)),
         ("seeall", Fn([P("module", LuaType.Table)], [])));
 
     private static FunctionType Fn(FunctionParam[] ps, LuaType[] rets) => new(ps, rets);
+
+    // Keep the public nullable projection, but retain the paired alternatives for flow analysis.
+    private static FunctionType ResultPair(FunctionParam[] args, LuaType value, LuaType error = null)
+    {
+        error ??= LuaType.String;
+        LuaType first = value == LuaType.True ? LuaType.UnionOf(value, LuaType.Nil) : new NullableType(value);
+        return new FunctionType(args, [first, new NullableType(error)])
+            { ReturnRows = [[value], [LuaType.Nil, error]] };
+    }
 
     private static FunctionParam P(string name, LuaType type, bool optional = false, bool vararg = false) =>
         new(name, type, optional, vararg);

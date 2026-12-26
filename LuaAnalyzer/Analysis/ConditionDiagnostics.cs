@@ -46,7 +46,7 @@ public sealed partial class SemanticBuilder
             PrimitiveType { Kind: LuaPrimitiveKind.Nil } => false,
             LiteralType literal => literal.Value is not false,
             PrimitiveType { Kind: LuaPrimitiveKind.String or LuaPrimitiveKind.Number or LuaPrimitiveKind.Integer or LuaPrimitiveKind.Table or LuaPrimitiveKind.Function or LuaPrimitiveKind.Thread } => true,
-            ArrayType or ObjectType or FunctionType => true,
+            ArrayType or ObjectType or FunctionType or NamedType { Name: "file" } => true,
             _ => null
         };
     }

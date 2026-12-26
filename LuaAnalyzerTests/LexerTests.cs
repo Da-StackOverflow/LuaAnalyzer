@@ -4,6 +4,39 @@ namespace LuaAnalyzer.Tests;
 
 public class LexerTests
 {
+    [Theory]
+    [InlineData("'abc","def'",LuaTokenKind.TkString)]
+    [InlineData("\"abc","def\"",LuaTokenKind.TkString)]
+    [InlineData("[[abc","def]]",LuaTokenKind.TkLongString)]
+    [InlineData("[==[abc","]=]def]==]",LuaTokenKind.TkLongString)]
+    [InlineData("--[[abc","def]]",LuaTokenKind.TkLongComment)]
+    [InlineData("--[=[abc","#def]=]",LuaTokenKind.TkLongComment)]
+    public void ResumeLexing(string start,string end,LuaTokenKind kind)
+    {
+        var lexer=new LuaLexer(start,LexerConfig.Default);
+        Assert.Equal(kind,Assert.Single(lexer.Tokenize()).Kind);
+        var state=lexer.State;
+        Assert.NotEqual(LexerState.Normal,state);
+        Assert.Empty(lexer.ContinueWithNewReader(new Reader("")));
+        Assert.Equal(state,lexer.State);
+        var text=start+end+"+1";
+        Reader Tail()=>Reader.FromRange(text,new SourceRange(start.Length,end.Length+2));
+        var restored=new LuaLexer(Tail(),state,LexerConfig.Default);
+        var tokens=lexer.ContinueWithNewReader(Tail());
+        Assert.Equal(restored.Tokenize(),tokens);
+        Assert.Equal(new[]{kind,LuaTokenKind.TkPlus,LuaTokenKind.TkInt},tokens.Select(t=>t.Kind));
+        Assert.Equal(new SourceRange(start.Length,end.Length),tokens[0].Range);
+        Assert.Equal(LexerState.Normal,lexer.State);
+    }
+
+    [Fact]
+    public void UnconsumedInputIsPreserved()
+    {
+        var lexer=new LuaLexer("return",LexerConfig.Default);
+        Assert.Throws<InvalidOperationException>(()=>lexer.ContinueWithNewReader(new Reader("1")));
+        Assert.Equal(LuaTokenKind.TkReturn,Assert.Single(lexer.Tokenize()).Kind);
+    }
+
     [Fact]
     public void TokenizesBasicLua()
     {

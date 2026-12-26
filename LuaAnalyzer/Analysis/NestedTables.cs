@@ -70,7 +70,8 @@ public sealed partial class SemanticBuilder
             }
             else key = parts.Length == 2 ? LiteralKey(parts[0]) : null;
             if (key is not (string or long or bool)) continue;
-            fields[key] = ExactField(key, TableValue(value, state, input, Allocation(expr.Start), key));
+            var fieldType = TableValue(value, state, input, Allocation(expr.Start), key);
+            fields[key] = key is string fieldName ? new ObjectField(fieldName, fieldType) { Constant = LiteralKey(value) } : ExactField(key, fieldType);
             // Only an unparenthesized call in the final list field expands.
             if (entry != entries[^1] || entry.SyntaxKind != TableFieldValue || value.SyntaxKind != CallExpr ||
                 Operands(value).FirstOrDefault() is not { } callee) continue;

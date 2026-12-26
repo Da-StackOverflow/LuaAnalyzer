@@ -25,11 +25,25 @@ public sealed partial class SemanticBuilder
         var names = targets.Skip(rhs.Count - 1).Select(t => local ?
             _root.InnermostAt(t.Start).Symbols.FirstOrDefault(s => s.Range.Start == t.Start) :
             t.SyntaxKind == LuaSyntaxKind.NameExpr ? VisibleDeclaration(t) : null).ToArray();
-        if (names.Length < 2 || names[0] == null) return;
+        if (names.Length < 2) return;
         var call = rhs[^1];
         var scope = _root.InnermostAt(call.Start);
-        if (Operands(call).FirstOrDefault() is not { SyntaxKind: LuaSyntaxKind.NameExpr } callee ||
-            InferExpr(callee, scope) is not FunctionType fn) return;
+        if (Operands(call).FirstOrDefault() is not { } callee || InferExpr(callee,scope) is not FunctionType fn) return;
+        if (fn.ReturnRows.Length > 0)
+        {
+            var signature = Instantiate(fn,call,scope);
+            // Materialize only the requested slots; a decision belongs to one call, not its signature.
+            var rows = signature.ReturnRows.Select(row => Enumerable.Range(0, names.Length)
+                .Select(i => FunctionType.SlotAt(row, i)).ToArray()).ToArray();
+            for (int i=0;i<names.Length;i++)
+            {
+                if (names[i] is not { } target || Array.LastIndexOf(names,target) != i) continue;
+                state[target] = FunctionType.SlotAt(signature.Returns, i);
+                if (rows.Length > 0) state.Rows[target] = new(call.Start,i,rows);
+            }
+            return;
+        }
+        if (names[0] == null || callee.SyntaxKind != LuaSyntaxKind.NameExpr) return;
         bool extended = ReferenceEquals(fn, StdLib.FindGlobal("xpcall", _emmyrc.RuntimeVersion));
         if (!extended && !ReferenceEquals(fn, StdLib.FindGlobal("pcall", _emmyrc.RuntimeVersion))) return;
         var slots = ArgumentSlots(call, scope, out var open);

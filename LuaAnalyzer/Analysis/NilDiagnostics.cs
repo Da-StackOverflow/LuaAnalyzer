@@ -22,7 +22,9 @@ public sealed partial class SemanticBuilder
             {
                 if (arg.SyntaxKind == SafeIndexExpr) continue;
                 var type = InferExpr(arg, _root.InnermostAt(arg.Start));
-                if (MayBeNil(type) && !NilGuarded(arg))
+                var arrayLookup = arg.SyntaxKind == IndexExpr && Operands(arg).FirstOrDefault() is { } receiver &&
+                    InferExpr(receiver, _root.InnermostAt(receiver.Start)) is ArrayType;
+                if ((MayBeNil(type) || arrayLookup) && !NilGuarded(arg))
                     ReportIssue("need-check-nil", arg.Range, $"'{arg.GetText().Trim()}' may be nil.");
             }
         }

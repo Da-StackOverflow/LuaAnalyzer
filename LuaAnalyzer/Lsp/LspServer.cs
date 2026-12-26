@@ -112,7 +112,7 @@ public sealed partial class LspServer
         .Where(r => Path.GetRelativePath(r, path) is var rel && !Path.IsPathRooted(rel) && rel != ".." && !rel.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
         .MaxBy(r => r.Length);
     private LanguageService ServiceFor(string uri) => Owner(UriToPath(uri), _projects.Keys) is string key ? _projects[key] : null;
-    private bool _dynamicWatch, _initialized;
+    private bool _dynamicWatch, _initialized, _diagnosticVersions;
     private const string WatchMethod="workspace/didChangeWatchedFiles";
     private string _activeWatch, _pendingWatch;
     private string[] _activePatterns=[], _pendingPatterns=[];
@@ -210,15 +210,45 @@ public sealed partial class LspServer
         _watchStarts[id]=System.Diagnostics.Stopwatch.GetTimestamp();
     }
     private JsonObject _settings = new();
+    private bool _pullConfiguration;
+    private long _configurationSequence;
+    private string _pendingConfiguration;
+    private string[] _configurationRoots = [];
+    private Dictionary<string, JsonObject> _scopedSettings = new(StringComparer.OrdinalIgnoreCase);
 
-    private Dictionary<string, LanguageService> BuildProjects(IEnumerable<string> roots, JsonObject settings, bool initial = false)
+    private async Task RequestConfigurationAsync()
+    {
+        _pendingConfiguration = null;
+        if (!_initialized || !_pullConfiguration || _projects.Count == 0 || _shutdown) return;
+        _configurationRoots = _projects.Keys.ToArray();
+        _pendingConfiguration = $"config-{++_configurationSequence}";
+        var items = _configurationRoots.Select(root => new { scopeUri = PathToUri(root), section = "emmylua" });
+        await LspIo.WriteMessageAsync(_output, new RpcMessage
+        {
+            Id = _pendingConfiguration, Method = "workspace/configuration",
+            Params = JsonSerializer.SerializeToNode(new { items })
+        }, CancellationToken.None);
+    }
+
+    private async Task ApplyConfigurationAsync(JsonObject reply)
+    {
+        _pendingConfiguration = null;
+        if (_shutdown || reply.ContainsKey("error") || reply["result"] is not JsonArray entries ||
+            entries.Count != _configurationRoots.Length || entries.Any(e => e is not (null or JsonObject))) return;
+        var scoped = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < entries.Count; i++)
+            if (entries[i] is JsonObject settings) scoped[_configurationRoots[i]] = settings;
+        await ReloadAsync(scoped: scoped);
+    }
+
+    private Dictionary<string, LanguageService> BuildProjects(IEnumerable<string> roots, JsonObject settings, bool initial = false, Dictionary<string, JsonObject> scoped = null)
     {
         var projects = new Dictionary<string, LanguageService>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in roots)
         {
             var root = ProjectConfig.Find(folder) != null ? folder : GuessLuaRoot(folder);
             Emmyrc config;
-            try { config = ProjectConfig.Load(root, settings); }
+            try { config = ProjectConfig.Load(root, scoped?.GetValueOrDefault(folder) ?? settings); }
             catch (Exception e) when (initial && e is (JsonException or ArgumentException or InvalidOperationException or IOException or FormatException))
             {
                 config = Emmyrc.AnalyzerDefaults(new ParserConfig().Level);
@@ -232,11 +262,14 @@ public sealed partial class LspServer
         return projects;
     }
 
-    private async Task ReloadAsync(JsonObject settings = null, HashSet<string> folders = null)
+    private async Task ReloadAsync(JsonObject settings = null, HashSet<string> folders = null, Dictionary<string, JsonObject> scoped = null)
     {
         try
         {
-            _projects = BuildProjects(folders ?? (IEnumerable<string>)_projects.Keys, settings ?? _settings);
+            scoped ??= settings == null ? _scopedSettings : new(StringComparer.OrdinalIgnoreCase);
+            _projects = BuildProjects(folders ?? (IEnumerable<string>)_projects.Keys, settings ?? _settings, scoped: scoped);
+            _scopedSettings = scoped;
+            foreach (var removed in scoped.Keys.Except(_projects.Keys, StringComparer.OrdinalIgnoreCase).ToArray()) scoped.Remove(removed);
             _service = _projects.Values.FirstOrDefault();
             if (settings != null) _settings = settings;
         }
@@ -254,7 +287,11 @@ public sealed partial class LspServer
         switch (msg.Method)
         {
             case "initialized":
-                _initialized = true;
+                if (!_initialized)
+                {
+                    _initialized = true;
+                    await RequestConfigurationAsync();
+                }
                 await RegisterWatchersAsync();
                 break;
             case "workspace/didChangeWorkspaceFolders":
@@ -268,10 +305,13 @@ public sealed partial class LspServer
                                 else folders.Add(Folder(path));
                             }
                 await ReloadAsync(folders: folders);
+                await RequestConfigurationAsync();
                 break;
             case "workspace/didChangeConfiguration":
+                _pendingConfiguration = null;
                 var settings = msg.Params?["settings"] as JsonObject;
-                await ReloadAsync(settings?["Lua"] as JsonObject ?? settings);
+                if (_pullConfiguration && settings is null or { Count: 0 }) await RequestConfigurationAsync();
+                else await ReloadAsync(settings?["emmylua"] as JsonObject ?? settings?["Lua"] as JsonObject ?? settings);
                 break;
             case "workspace/didChangeWatchedFiles":
                 if (msg.Params?["changes"] is JsonArray { Count: > 0 }) await ReloadAsync();
@@ -279,7 +319,7 @@ public sealed partial class LspServer
             case "textDocument/didOpen":
             case "textDocument/didChange":
                 if (msg.Method == "textDocument/didOpen") DidOpen(msg.Params);
-                else DidChange(msg.Params);
+                else if (!DidChange(msg.Params)) break;
                 foreach (var uri in _openDocs.Keys) await PublishDiagnosticsAsync(uri);
                 break;
             case "textDocument/didClose":
@@ -307,6 +347,7 @@ public sealed partial class LspServer
     {
         _applyEdits=@params?["capabilities"]?["workspace"]?["applyEdit"]?.GetValue<bool>()==true;
         var client=@params?["capabilities"]?["textDocument"];
+        _diagnosticVersions = client?["publishDiagnostics"]?["versionSupport"]?.GetValue<bool>() == true;
         _snippetSupport = client?["completion"]?["completionItem"]?["snippetSupport"]?.GetValue<bool>() == true;
         _hoverFormat=PreferredFormat(client?["hover"]?["contentFormat"],"markdown");
         _completionFormat=PreferredFormat(client?["completion"]?["completionItem"]?["documentationFormat"],"plaintext");
@@ -317,6 +358,7 @@ public sealed partial class LspServer
                    ?? init.RootPath
                    ?? UriToPath(folderUri)
                    ?? Directory.GetCurrentDirectory();
+        _pullConfiguration = @params["capabilities"]?["workspace"]?["configuration"]?.GetValue<bool>() == true;
         _dynamicWatch = @params["capabilities"]?["workspace"]?["didChangeWatchedFiles"]?["dynamicRegistration"]?.GetValue<bool>() == true;
         var roots = init.WorkspaceFolders?.Select(f => UriToPath(f.Uri)).Where(p => p != null).Select(Folder).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new(StringComparer.OrdinalIgnoreCase);
         if (roots.Count == 0) roots.Add(Folder(root));
@@ -1008,29 +1050,36 @@ public sealed partial class LspServer
 
     }
 
-    private void DidChange(JsonNode @params)
+    private bool DidChange(JsonNode @params)
     {
-        var p = @params.Deserialize<DidChangeTextDocumentParams>(LspJson.Options);
-        if (p is null || p.ContentChanges.Count == 0)
-        {
-            return;
-        }
+        if (@params?["textDocument"] is not JsonObject doc || !IsString(doc["uri"], out var uri) ||
+            doc["version"] is not JsonValue number || !number.TryGetValue<int>(out var version) ||
+            !_openDocs.TryGetValue(uri, out var current) || !_versions.TryGetValue(uri, out var previous) ||
+            version <= previous || @params["contentChanges"] is not JsonArray { Count: > 0 } changes) return false;
 
-        var uri = p.TextDocument.Uri;
-        var current = _openDocs.TryGetValue(uri, out var existing) ? existing : Doc(uri).Text;
-        foreach (var change in p.ContentChanges)
+        // Each range is relative to the preceding edit. Commit only after the entire batch validates.
+        foreach (var item in changes)
         {
-            current = ApplyChange(current, change);
+            if (item is not JsonObject edit || !IsString(edit["text"], out var replacement)) return false;
+            if (edit["range"] == null) { current = replacement; continue; }
+            if (edit["range"] is not JsonObject range) return false;
+            var index = LineIndex.Parse(current);
+            bool Offset(JsonNode point, out int offset)
+            {
+                offset = 0;
+                if (point is not JsonObject pos || pos["line"] is not JsonValue l || pos["character"] is not JsonValue c ||
+                    !l.TryGetValue<int>(out var line) || !c.TryGetValue<int>(out var col) ||
+                    line < 0 || line >= index.LineCount || col < 0) return false;
+                offset = index.GetOffset(line, col, current);
+                return offset == 0 || offset == current.Length || !char.IsSurrogatePair(current, offset - 1);
+            }
+            if (!Offset(range["start"], out var start) || !Offset(range["end"], out var end) || start > end) return false;
+            current = current[..start] + replacement + current[end..];
         }
-
-        _versions[uri]=p.TextDocument.Version;
+        _versions[uri] = version;
         _openDocs[uri] = current;
-        var path = UriToPath(uri);
-        if (path is not null)
-        {
-            ServiceFor(uri)?.UpdateDocument(path, current);
-        }
-
+        if (UriToPath(uri) is { } path) ServiceFor(uri)?.UpdateDocument(path, current);
+        return true;
     }
 
     private void DidClose(JsonNode @params)
@@ -1155,6 +1204,7 @@ public sealed partial class LspServer
         var dto = new PublishDiagnosticsParams
         {
             Uri = uri,
+            Version = _diagnosticVersions && _versions.TryGetValue(uri, out var version) ? version : null,
             Diagnostics = DiagnosticItems(text,diags),
         };
         var msg = new RpcMessage

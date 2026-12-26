@@ -102,7 +102,7 @@ public sealed partial class LspServer
             _requestToken.ThrowIfCancellationRequested();
             if (tag.SyntaxKind is not (LuaSyntaxKind.DocTagParam or LuaSyntaxKind.DocTagReturn or LuaSyntaxKind.DocTagOverload)) continue;
             var name = (tag.FirstToken(LuaTokenKind.TkName) ?? tag.FirstToken(LuaTokenKind.TkDots))?.Text;
-            var body = tag.FirstChild(LuaSyntaxKind.DocDescription)?.GetText().Trim();
+            var body = tag.TagDescription()?.GetText().Trim();
             if (body?.StartsWith('#') == true) body = body[1..].TrimStart();
             var rendered = string.IsNullOrEmpty(body) ? null : RenderDescription(body,_signatureFormat);
             if (tag.SyntaxKind == LuaSyntaxKind.DocTagOverload)

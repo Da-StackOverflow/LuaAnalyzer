@@ -57,6 +57,7 @@ public sealed partial class LspServer
     private async Task HandleClientReply(JsonObject reply,Stream output,CancellationToken ct)
     {
         if(!IsString(reply["jsonrpc"],out var version) || version!="2.0" || !IsString(reply["id"],out var id)) return;
+        if (id == _pendingConfiguration) { await ApplyConfigurationAsync(reply); return; }
         if(!_pendingEdits.Remove(id,out var edit)) { await WatchReplyAsync(reply); return; }
         var commandId = edit.Id;
         var result=reply["result"] as JsonObject;

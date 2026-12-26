@@ -22,8 +22,9 @@ public sealed class LineIndex
         for (var i = 0; i < text.Length; i++)
         {
             var ch = text[i];
-            if (ch == '\n')
+            if (ch is '\r' or '\n')
             {
+                if (ch == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
                 offsets.Add(i + 1);
                 ascii.Add(isAscii);
                 isAscii = true;
@@ -112,7 +113,9 @@ public sealed class LineIndex
 
         var start = _lineOffsets[line];
         var end = line + 1 < _lineOffsets.Length ? _lineOffsets[line + 1] : sourceText.Length;
-        return Math.Min(start + col, end);
+        if (end > start && sourceText[end - 1] == '\n') end--;
+        if (end > start && sourceText[end - 1] == '\r') end--;
+        return start + Math.Clamp(col, 0, end - start);
     }
 }
 

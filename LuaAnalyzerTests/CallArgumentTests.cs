@@ -881,6 +881,15 @@ public class CallArgumentTests
     [InlineData("return function(x) return 1,x end","local _,S=f(R) S.title=false","false")]
     [InlineData("return {set=function(x) x.title=false end}","f.set(R)","false")]
     [InlineData("return function(x) return x end","local S=f((R)) S.title=false","false")]
+    [InlineData("if flag then return function(x) x.title=false end else return function(x) x.title=true end end","f(R)","false,true")]
+    [InlineData("if flag then return function(x) x.title=false end end return function(x) x.title=true end","f(R)","false,true")]
+    [InlineData("if true then return function(x) x.title=false end end return function(x) x.title=true end","f(R)","false")]
+    [InlineData("if flag then return {set=function(x) x.title=false end} else return {set=function(x) x.title=true end} end","f.set(R)","false,true")]
+    [InlineData("local function id(x) return x end if flag then return id else return id end","local s=f(R) s.title=false","false")]
+    [InlineData("if flag then return function(x) return 1,x end else return function(x) return 2,x end end","local _,s=f(R) s.title=false","false")]
+    [InlineData("if false then return function(x) x.title=false end elseif other then return function(x) x.title=true end else return function(x) x.title=true end end","f(R)","true")]
+    [InlineData("if flag then return function(x) x.title=false end else return function(x) end end","f(R)","false,integer,string")]
+    [InlineData("local m={} if flag then function m.set(x) x.title=true end return m end function m.set(x) x.title=false end return m","f.set(R)","false,true")]
     public void ImportedCandidateFlow(string module,string call,string expected)
     {
         var ws=new Workspace(["/proj"]);
@@ -1036,6 +1045,24 @@ public class CallArgumentTests
     {
         var model=SemanticModel.Analyze("---@generic A,R\n---@param f fun(x:A):R\n---@param x A\n---@return R\nlocal function apply(f,x) return f(x) end\n---@alias NumFn fun(x:integer):integer\n---@alias StrFn fun(x:string):string\n---@type NumFn|StrFn\nlocal run\n---@type table\nlocal source\nlocal result=apply(run,"+arg+")");
         Assert.Equal(expected.Split(','),model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    [Theory]
+    [InlineData("if flag then return require('a') else return require('b') end","false,true")]
+    [InlineData("if flag then return require('a') end return require('b')","false,true")]
+    [InlineData("if false then return require('a') end return require('b')","true")]
+    [InlineData("if flag then return require('a') else return require('a') end","false")]
+    [InlineData("if flag then return require('a') else return function(x) x.title=true end end","false,true")]
+    public void ConditionalModuleForwarding(string body,string expected)
+    {
+        var ws=new Workspace(["/proj"]);
+        ws.AddFile("/proj/a.lua","return function(x) x.title=false end");
+        ws.AddFile("/proj/b.lua","return function(x) x.title=true end");
+        ws.AddFile("/proj/lib.lua",body);
+        ws.AddFile("/proj/api.lua","local f=require('lib') local A={title=1} local B={title='s'} local R=A if flag then R=B end f(R) return R");
+        var use=ws.AddFile("/proj/use.lua","local m=require('api') local result=m.title");
+        ws.Analyze();
+        Assert.Equal(expected.Split(','),use.Model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
     }
 
     private const string GenericBases = "---@class Parent<T>\n---@field value T\nlocal P={}\n---@class Mid<U>: Parent<U>\nlocal M={}\n---@class Left: Mid<string>\nlocal L={}\n---@class Right: Mid<integer>\nlocal R={}\n---@class Both: Left, Right\nlocal B={}\n---@class ArrayChild<V>: Parent<V[]>\nlocal A={}\n---@class Loop<T>: Loop<T[]>\nlocal C={}\n";

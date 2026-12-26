@@ -56,7 +56,7 @@ public static class TypeCheck
 
         if (source is UnionType alternatives)
             return alternatives.Types.All(t => IsAssignable(target, t));
-        if (target.Equals(LuaType.Table) && source is ArrayType or GenericType) return true;
+        if (target.Equals(LuaType.Table) && source is ArrayType or GenericType or TupleType) return true;
         if (target is ArrayType array && source is ArrayType otherArray)
             return IsAssignable(array.Element, otherArray.Element);
         if (target is GenericType map && map.Base.Equals(LuaType.Table) && map.Args.Count == 2)
@@ -117,6 +117,8 @@ public static class TypeCheck
             if (accept == null) break;
             var offered = contract.Params.ElementAtOrDefault(i) ?? contract.Params.LastOrDefault(Rest);
             if ((offered == null || Optional(offered)) && !Optional(accept)) return false;
+            if (i == 0 && offered is { Name: "self", Type: NamedType { Name: "self" } } &&
+                accept.Name == "self" && accept.Type is NamedType or GenericType) continue;
             if (offered != null && !IsAssignable(Inner(accept.Type), Inner(offered.Type))) return false;
         }
         // An unannotated function may not have inferred returns yet.

@@ -160,7 +160,13 @@ public sealed class Workspace
 
     public GlobalSymbolTable Symbols { get; private set; } = new();
 
-    public void Analyze()
+    private Dictionary<LuaFile, LuaFile[]> _previousImports;
+    private static bool HasDeclarations(LuaFile file) => file.Model.Classes.Count > 0 ||
+        file.Model.Aliases.Count > 0 || file.Model.Enums.Count > 0;
+
+    public void Analyze() => AnalyzeCore(null);
+
+    private void AnalyzeCore(string changedPath)
     {
         var globals = new GlobalSymbolTable();
         StdLib.Register(globals, Config.RuntimeVersion);
@@ -172,15 +178,36 @@ public sealed class Workspace
         Symbols = globals;
 
         var dependencies = _files.ToDictionary(f => f, f => f.Model.SyntaxTree.Root.DescendantsAndSelf()
-            .Where(n => n.SyntaxKind == LuaSyntaxKind.RequireCallExpr).Select(SemanticModel.ReadRequireModule)
+            .Where(n => n.SyntaxKind is LuaSyntaxKind.RequireCallExpr or LuaSyntaxKind.DocTagModule)
+            .Select(n => n.SyntaxKind == LuaSyntaxKind.DocTagModule ? AnnotationModule(n) : SemanticModel.ReadRequireModule(n))
             .Where(m => m != null).Select(FindModule).Where(d => d != null).Distinct().ToArray());
         var reverse = _files.ToDictionary(f => f, _ => new List<LuaFile>());
         foreach (var (file, imports) in dependencies)
         {
-            file.ExportType = LuaType.Unknown;
             foreach (var imported in imports) reverse[imported].Add(file);
         }
-        var pending = new Queue<LuaFile>(_files.OrderBy(f => dependencies[f].Length));
+
+        // Compare resolved file identities, not just names: removal, replacement and
+        // a newly preferred root can all redirect an otherwise unchanged import.
+        var dirty = new HashSet<LuaFile>();
+        if (changedPath == null || _previousImports == null ||
+            _previousImports.Keys.Except(dependencies.Keys).Any(HasDeclarations) ||
+            dependencies.Keys.Except(_previousImports.Keys).Any(HasDeclarations))
+            dirty.UnionWith(_files);
+        else
+        {
+            foreach (var (file, imports) in dependencies)
+                if (SamePath(file.Path, changedPath) || !_previousImports.TryGetValue(file, out var prior) ||
+                    !prior.SequenceEqual(imports)) dirty.Add(file);
+            var affected = new Queue<LuaFile>(dirty);
+            while (affected.TryDequeue(out var changed))
+                foreach (var consumer in reverse[changed])
+                    if (dirty.Add(consumer)) affected.Enqueue(consumer);
+            // Global declaration users need not have an explicit import edge.
+            if (dirty.Any(HasDeclarations)) dirty.UnionWith(_files);
+        }
+        foreach (var file in dirty) file.ExportType = LuaType.Unknown;
+        var pending = new Queue<LuaFile>(_files.Where(dirty.Contains).OrderBy(f => dependencies[f].Length));
         var queued = pending.ToHashSet();
         var passes = new Dictionary<LuaFile,int>();
         while (pending.TryDequeue(out var file))
@@ -204,13 +231,10 @@ public sealed class Workspace
 
         // Each model already applied its file overrides and scoped suppressions.
         Diagnostics = allDiagnostics.ToArray();
+        _previousImports = dependencies;
     }
 
-    public void AnalyzeFile(string path)
-    {
-        // Class and alias references need not use require, so rebuild the full declaration index.
-        Analyze();
-    }
+    public void AnalyzeFile(string path) => AnalyzeCore(NormalizePath(path));
 
     public LuaFile FindModule(string modulePath)
     {
@@ -295,19 +319,44 @@ public sealed class Workspace
         return PathToModule(Path.GetFileName(full));
     }
 
+    internal static string AnnotationModule(SyntaxNode node) =>
+        node.FirstToken(LuaTokenKind.TkString) is { } token ? SemanticModel.UnquoteLuaString(token.Text) : null;
+
+    private void RefreshModule(string key)
+    {
+        if (key.Length == 0) return;
+        var candidates = _files.Where(f => key.Equals(f.ModuleName, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (candidates.Length == 0) { _byModule.Remove(key); return; }
+        int Rank(string path, IEnumerable<string> suffixes, bool root)
+        {
+            int rank = 0;
+            foreach (var item in suffixes)
+            {
+                if (root ? path.StartsWith(item + "/", StringComparison.OrdinalIgnoreCase)
+                    : path.EndsWith("/" + item.Replace('\\', '/').Replace("?", key.Replace('.', '/')), StringComparison.OrdinalIgnoreCase)) return rank;
+                rank++;
+            }
+            return rank;
+        }
+        _byModule[key] = candidates.OrderBy(f => Rank(f.Path, Roots, true))
+            .ThenBy(f => Rank(f.Path, Patterns, false)).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase).First();
+    }
+
+    // Remove the in-memory entry only. AnalyzeFile refreshes dependent models after a batch of edits.
+    public bool RemoveFile(string path)
+    {
+        if (!_byPath.Remove(NormalizePath(path), out var file)) return false;
+        _files.Remove(file);
+        RefreshModule(file.ModuleName);
+        return true;
+    }
+
     private void Upsert(LuaFile file)
     {
-        if (_byPath.TryGetValue(file.Path, out var old))
-        {
-            _files.Remove(old);
-        }
-
+        RemoveFile(file.Path);
         _files.Add(file);
         _byPath[file.Path] = file;
-        if (file.ModuleName.Length > 0)
-        {
-            _byModule[file.ModuleName] = file;
-        }
+        if (file.ModuleName.Length > 0 && !_byModule.TryAdd(file.ModuleName, file)) RefreshModule(file.ModuleName);
     }
 
     private IEnumerable<string> ExpandModuleCandidates(string modulePath)

@@ -142,6 +142,8 @@ public sealed class GlobalSymbolTable
             return;
         }
 
+        foreach (var index in incoming.Indexers)
+            if (!existing.Indexers.Contains(index)) existing.Indexers.Add(index);
         foreach (var op in incoming.Operators)
             if (!existing.Operators.Contains(op)) existing.Operators.Add(op);
         foreach (var parent in incoming.BaseTypes)

@@ -4,6 +4,133 @@ namespace LuaAnalyzer.Tests;
 
 public class WorkspaceTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void IncrementalDeepDependency(bool annotation)
+    {
+        var ws = new Workspace(["/proj"]);
+        var stable = ws.AddFile("/proj/stable.lua", "return 5");
+        var use = ws.AddFile("/proj/use.lua", (annotation ? "---@module 'm0'\nlocal p={}" : "local p=require('m0')") + "\nlocal value=p.x");
+        for (int i = 0; i < 12; i++) ws.AddFile($"/proj/m{i}.lua", $"return require('m{i+1}')");
+        ws.AddFile("/proj/m12.lua", "return {x=1}");
+        ws.Analyze();
+        var snapshot = stable.Model;
+        Assert.Equal("integer", use.Model.FindSymbol("value").Type.DisplayName);
+        ws.AddFile("/proj/m12.lua", "return {x='new'}");
+        ws.AnalyzeFile("/proj/m12.lua");
+        Assert.Equal("string", use.Model.FindSymbol("value").Type.DisplayName);
+        Assert.Same(snapshot, stable.Model);
+        Assert.True(ws.RemoveFile("/proj/m12.lua"));
+        ws.AnalyzeFile("/proj/m12.lua");
+        Assert.NotEqual("string", use.Model.FindSymbol("value").Type.DisplayName);
+        ws.AddFile("/proj/m12.lua", "return {x=1}");
+        ws.AnalyzeFile("/proj/m12.lua");
+        Assert.Equal("integer", use.Model.FindSymbol("value").Type.DisplayName);
+        Assert.Same(snapshot, stable.Model);
+    }
+
+    [Fact]
+    public void IncrementalCycleBreakAndRestore()
+    {
+        var ws = new Workspace(["/proj"]);
+        var use = ws.AddFile("/proj/use.lua", "local p=require('a') local v=p.x");
+        ws.AddFile("/proj/a.lua", "return require('b')");
+        ws.AddFile("/proj/b.lua", "return require('a')");
+        ws.Analyze();
+        ws.AddFile("/proj/b.lua", "return {x=1}");
+        ws.AnalyzeFile("/proj/b.lua");
+        Assert.Equal("integer", use.Model.FindSymbol("v").Type.DisplayName);
+        ws.AddFile("/proj/b.lua", "return require('a')");
+        ws.AnalyzeFile("/proj/b.lua");
+        Assert.NotEqual("integer", use.Model.FindSymbol("v").Type.DisplayName);
+    }
+
+    [Fact]
+    public void IncrementalBatchUpdatesBothBranches()
+    {
+        var ws = new Workspace(["/proj"]);
+        var use = ws.AddFile("/proj/use.lua", "local a=require('a') local b=require('b') local x=a.x local y=b.y");
+        ws.Analyze();
+        ws.AddFile("/proj/a.lua", "return {x=1}");
+        ws.AddFile("/proj/b.lua", "return {y='ok'}");
+        ws.AnalyzeFile("/proj/a.lua");
+        Assert.Equal("integer", use.Model.FindSymbol("x").Type.DisplayName);
+        Assert.Equal("string", use.Model.FindSymbol("y").Type.DisplayName);
+    }
+
+    [Fact]
+    public void IncrementalClassWithoutImport()
+    {
+        var ws = new Workspace(["/proj"]);
+        var use = ws.AddFile("/proj/use.lua", "---@type Entry\nlocal p\nlocal x=p.x");
+        ws.AddFile("/proj/types.lua", "---@class Entry\n---@field x integer\nlocal E={}");
+        ws.Analyze();
+        Assert.Equal("integer", use.Model.FindSymbol("x").Type.DisplayName);
+        ws.AddFile("/proj/types.lua", "---@class Entry\n---@field x string\nlocal E={}");
+        ws.AnalyzeFile("/proj/types.lua");
+        Assert.Equal("string", use.Model.FindSymbol("x").Type.DisplayName);
+        ws.RemoveFile("/proj/types.lua");
+        ws.AnalyzeFile("/proj/types.lua");
+        Assert.Null(ws.Symbols.FindClass("Entry"));
+        Assert.NotEqual("string", use.Model.FindSymbol("x").Type.DisplayName);
+    }
+
+    [Fact]
+    public void IncrementalRootFallback()
+    {
+        var ws = new Workspace(["/first", "/second"]);
+        var main = ws.AddFile("/first/use.lua", "local a=require('lib') local v=a.x");
+        var first = ws.AddFile("/first/lib.lua", "return {x=1}");
+        var other = ws.AddFile("/second/lib.lua", "return {x='text'}");
+        ws.Analyze();
+        Assert.Same(first, ws.FindModule("lib"));
+        Assert.True(ws.RemoveFile(first.Path));
+        Assert.False(ws.RemoveFile(first.Path));
+        ws.AnalyzeFile(first.Path);
+        Assert.Same(other, ws.FindModule("lib"));
+        Assert.Equal("string", main.Model.FindSymbol("v").Type.DisplayName);
+    }
+
+    [Fact]
+    public void ReplaceModuleNameInvalidatesConsumer()
+    {
+        var ws = new Workspace(["/proj"]);
+        ws.AddFile("/proj/provider.lua", "return 1", "old");
+        ws.AddFile("/proj/main.lua", "return require('old')");
+        ws.Analyze();
+        var next = ws.AddFile("/proj/provider.lua", "return 'next'", "new");
+        Assert.Null(ws.FindModule("old"));
+        Assert.Same(next, ws.FindModule("new"));
+        ws.AnalyzeFile(next.Path);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ModulePatternOrder(bool initFirst, bool reverse)
+    {
+        var ws = new Workspace(["/proj"], initFirst ? ["?/init.lua", "?.lua"] : ["?.lua", "?/init.lua"]);
+        string[] paths = ["/proj/a.lua", "/proj/a/init.lua"];
+        foreach (var path in reverse ? paths.Reverse() : paths) ws.AddFile(path, "return {}");
+        Assert.Same(ws.FindFile(paths[initFirst ? 1 : 0]), ws.FindModule("a"));
+    }
+
+    [Theory]
+    [InlineData("local proxy")]
+    [InlineData("proxy")]
+    public void ModuleAnnotationTracksExport(string name)
+    {
+        var ws = new Workspace(["/proj"]);
+        var use = ws.AddFile("/proj/use.lua", "---@module 'src'\n" + name + "={}\nlocal value=proxy.x");
+        ws.AddFile("/proj/src.lua", "return {x=1}");
+        ws.Analyze();
+        Assert.IsType<ModuleType>(use.Model.FindSymbol("proxy").Type);
+        Assert.Equal("integer", use.Model.FindSymbol("value").Type.DisplayName);
+    }
+
     [Fact]
     public void RequireResolvesReturnedClass()
     {

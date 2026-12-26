@@ -6,10 +6,16 @@ public static partial class LuaFormatter
 {
     public readonly record struct Change(SourceRange Range, string Text);
     public enum Expansion { Auto, Always, Never }
+    public sealed record SpacingOptions(bool Call=false,bool Function=false,bool Lambda=false,
+        bool Parens=false,bool Brackets=false,bool Braces=false,bool Assign=true,bool Math=true,bool Concat=true);
     public sealed record Layout(int MaxBlankLines = 1, bool PreferBinaryChainOperandPerLine = false,
         Expansion TableExpand = Expansion.Auto, Expansion CallArgsExpand = Expansion.Auto, Expansion FuncParamsExpand = Expansion.Auto)
     {
         public string Newline { get; init; }
+        public bool? FinalNewline { get; init; }
+        public string QuoteStyle { get; init; } = "preserve";
+        public int CommentSpaces { get; init; } = 1;
+        public SpacingOptions Spacing { get; init; } = new();
     }
     public static IReadOnlyList<Change> Edits(string source, ParserConfig config = null, int width = 4, bool spaces = true, SourceRange? selection = null, int maxLineWidth = 120, Layout layout = null)
     {
@@ -53,6 +59,18 @@ public static partial class LuaFormatter
         layout ??= new Layout();
         var functionBodies = root.DescendantsAndSelf().Where(n => n.SyntaxKind == LuaSyntaxKind.ParamList)
             .Select(n => n.FirstToken(TkRightParen)).Where(t => t != null).Select(t => t.Start).ToHashSet();
+        var parameters=root.DescendantsAndSelf().Where(n=>n.SyntaxKind==LuaSyntaxKind.ParamList)
+            .Select(n=>n.FirstToken(TkLeftParen)).Where(t=>t!=null).Select(t=>t.Start).ToHashSet();
+        var spacing=layout.Spacing;
+        var rewrites=new Dictionary<int,string>();
+        int previousStart=-1, lastContent=0;
+        bool Compact(LuaTokenKind k,int offset) => k switch
+        {
+            TkAssign => !spacing.Assign,
+            TkConcat => !spacing.Concat,
+            TkPlus or TkMinus or TkMul or TkDiv or TkIDiv or TkPow or TkMod => !spacing.Math && operators.Contains(offset),
+            _=>false
+        };
         int depth=0, end=0, blankLines=0;
         bool prefix=false;
         LuaTokenKind prev=LuaTokenKind.None;

@@ -75,7 +75,7 @@ public sealed partial class SemanticBuilder
     }
 
     private static bool IsRest(FunctionParam p) => p.Vararg || p.Type is VariadicType;
-    private static bool RequiredParameter(FunctionParam p) => !IsRest(p) && !p.Optional && !MayBeNil(p.Type);
+    private bool RequiredParameter(FunctionParam p) => !IsRest(p) && !p.Optional && !MayBeNil(ResolveAlias(p.Type));
     private readonly record struct CallSlot(SyntaxNode Site, LuaType Type);
     private CallSlot[] ArgumentSlots(SyntaxNode call, Scope scope, out bool open)
     {

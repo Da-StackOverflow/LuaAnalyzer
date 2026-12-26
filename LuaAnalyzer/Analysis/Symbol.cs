@@ -62,15 +62,14 @@ public sealed class Scope
 
     public Scope InnermostAt(int offset)
     {
+        // An if scope spans its sibling elseif/else clauses. Prefer the containing clause.
+        Scope selected = null;
         foreach (var child in Children)
         {
-            if (child.Range.Start <= offset && offset < child.Range.End)
-            {
-                return child.InnermostAt(offset);
-            }
+            if (child.Range.Start <= offset && offset < child.Range.End &&
+                (selected == null || child.Range.Length < selected.Range.Length)) selected = child;
         }
-
-        return this;
+        return selected?.InnermostAt(offset) ?? this;
     }
 }
 
@@ -81,6 +80,7 @@ public sealed class ClassSymbol
     public bool IsInterface { get; init; }
     public List<string> Bases { get; } = [];
     public List<LuaType> BaseTypes { get; } = [];
+    public List<ObjectField> Indexers { get; } = [];
     public List<(string Name, LuaType Operand, LuaType Result)> Operators { get; } = [];
     public List<string> Generics { get; } = [];
     public Dictionary<string, LuaType> GenericDefaults { get; } = [];

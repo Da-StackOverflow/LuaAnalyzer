@@ -7,6 +7,7 @@ public sealed partial class SemanticBuilder
     private readonly Dictionary<int,int> _literalExports = [];
     private bool _collectExportMethods;
     private State _moduleExit;
+    private readonly Dictionary<int,State> _moduleExits = [];
     private readonly Dictionary<LuaSyntaxTree, SemanticBuilder> _imports = [];
 
     private static void ImportBinding(State source, State dest, Symbol symbol)
@@ -24,7 +25,7 @@ public sealed partial class SemanticBuilder
     }
     private readonly Dictionary<Symbol,int> _receivers = [];
     private Func<int,int,int> _foreignAllocation;
-    private readonly Dictionary<(int Context,int Site,int Inner,int Offset),int> _foreignIds = [];
+    private readonly Dictionary<(SemanticBuilder Owner,int Context,int Site,int Inner,int Offset),int> _foreignIds = [];
     private int _nextForeign = int.MinValue;
 
     private void ApplyImported(SyntaxNode call, State caller)
@@ -37,37 +38,70 @@ public sealed partial class SemanticBuilder
             _workspace.FindModule(module.ModuleName)?.Model is not { } model || model.SyntaxTree == _tree ||
             call.FirstChild(CallArgList) is not { } list) return;
         var visited = new HashSet<LuaSyntaxTree> { _tree };
-        SyntaxNode export;
-        while (true)
+        var pending = new Queue<SemanticModel>();
+        pending.Enqueue(model);
+        var returns = new List<(LuaSyntaxTree Tree,SyntaxNode Return)>();
+        while (pending.TryDequeue(out var current))
         {
-            if (!visited.Add(model.SyntaxTree)) return;
-            var returns = model.SyntaxTree.Root.FirstChild(Block)?.ChildrenOfKind(ReturnStat).ToArray();
-            if (returns?.Length != 1) return;
-            export = Operands(returns[0]).FirstOrDefault();
-            if (export == null) return;
-            if (export.SyntaxKind != RequireCallExpr) break;
-            if (SemanticModel.ReadRequireModule(export) is not { } next || _workspace.FindModule(next)?.Model is not { } forwarded) return;
-            model = forwarded;
+            if (!visited.Add(current.SyntaxTree) || current.SyntaxTree.Root.FirstChild(Block) is not { } chunk) continue;
+            foreach (var ret in OwnReturns(chunk))
+            {
+                if (current.Builder.ReachableModuleReturns?.Contains(ret.Start) == false) continue;
+                var expr = Operands(ret).FirstOrDefault();
+                if (expr?.SyntaxKind == RequireCallExpr && SemanticModel.ReadRequireModule(expr) is { } next &&
+                    _workspace.FindModule(next)?.Model is { } forwarded) pending.Enqueue(forwarded);
+                else returns.Add((current.SyntaxTree,ret));
+            }
         }
-        // Isolate flow caches, diagnostics and source offsets from both workspace models.
-        if (!_imports.TryGetValue(model.SyntaxTree, out var foreign))
+        if (returns.Count == 0) return;
+        SemanticBuilder Import(LuaSyntaxTree tree)
         {
+            if (_imports.TryGetValue(tree,out var foreign)) return foreign;
             var ids = new Dictionary<(int,int),int>();
-            foreign = new SemanticBuilder(model.SyntaxTree, _emmyrc) { _collectExportMethods = true };
+            foreign = new SemanticBuilder(tree, _emmyrc) { _collectExportMethods = true };
             foreign._foreignAllocation = (context, site) =>
             {
                 if (!ids.TryGetValue((context, site), out var id)) ids[(context, site)] = id = _nextForeign++;
                 return id;
             };
             foreign.Build();
-            _imports[model.SyntaxTree] = foreign;
+            return _imports[tree] = foreign;
         }
+        var exits = new Dictionary<Point,(LuaType Type,int? Child)[]>();
+        var decisions = new Dictionary<Point,Dictionary<int,ReturnedChoice>>();
+        var paths = new List<State>();
+        var complete = true;
+        _returnedChoices.Remove((_context,call.Range));
+        foreach (var (tree,ret) in returns)
+        {
+            var foreign = Import(tree);
+            var branch = returns.Count == 1 ? caller : new State(caller);
+            paths.Add(branch);
+            if (Operands(ret).FirstOrDefault() is not { } expression ||
+                !foreign._moduleExits.TryGetValue(ret.Start,out var initialState) ||
+                !InvokeExport(foreign,expression,initialState,branch)) complete = false;
+        }
+        if (paths.Count > 1)
+        {
+            var merged = JoinPaths(paths);
+            foreach (var s in merged.Keys) ImportBinding(merged,caller,s);
+            caller.Children.Clear();
+            foreach (var edge in merged.Children) caller.Children[edge.Key] = edge.Value;
+        }
+        if (!complete || !exits.Values.Any(v => v.Length > 0)) return;
+        var results = MergeReturns(exits.Values.ToArray());
+        MergeChoiceReturns(_context,call,results,exits,decisions);
+        _unpacked[call.Range] = results;
+        _sequenceResults[call.Range] = results[0];
+
+        bool InvokeExport(SemanticBuilder foreign, SyntaxNode export, State initial, State caller)
+        {
+        if (_remainingCalls <= 0) return false;
         int? exportedTable = null;
         if (member)
         {
-            if (IndexKey(callee) is not { } key) return;
-            var table = foreign._moduleExit;
-            if (table == null) return;
+            if (IndexKey(callee) is not { } key) return false;
+            var table = initial;
             var id = foreign.TableIdentity(export, table);
             if (export.SyntaxKind == TableObjectExpr)
             {
@@ -78,16 +112,14 @@ public sealed partial class SemanticBuilder
                 }
                 id = literal;
             }
-            if (id == null || !table.Methods.TryGetValue((id.Value, key), out var method)) return;
-            if (method.Signature?.ReceiverResult is (_, not null)) return;
+            if (id == null || !table.Methods.TryGetValue((id.Value, key), out var method)) return false;
+            if (method.Signature?.ReceiverResult is (_, not null)) return false;
             exportedTable = id;
             export = method.Node;
         }
-        var target = foreign.FunctionValue(export, new State());
-        if (target?.Node.FirstChild(Block) is not { } body) return;
+        var target = foreign.FunctionValue(export, initial);
+        if (target?.Node.FirstChild(Block) is not { } body) return false;
         _remainingCalls--;
-        var initial = foreign._moduleExit;
-        if (initial == null) return;
         var locals = foreign._root.Symbols.Where(s => s.Kind == SymbolKind.Local && s.Syntax?.Parent?.SyntaxKind != LocalFuncStat).ToArray();
         if (!locals.Any(caller.ContainsKey))
             foreach (var (edge, child) in initial.Children) caller.Children[edge] = child;
@@ -126,18 +158,15 @@ public sealed partial class SemanticBuilder
         }
         foreign._foreignAllocation = (inner, offset) =>
         {
-            var key = (_context, call.Start, inner, offset);
+            var key = (foreign, _context, call.Start, inner, offset);
             if (!_foreignIds.TryGetValue(key, out var id)) _foreignIds[key] = id = _nextForeign++;
             return id;
         };
         foreign._flowReads = [];
         foreign._keyReads = [];
-        var exits = new Dictionary<Point,(LuaType Type,int? Child)[]>();
-        var decisions = new Dictionary<Point,Dictionary<int,ReturnedChoice>>();
-        _returnedChoices.Remove((_context,call.Range));
         var output = foreign.AnalyzeBlock(body, frame, true, (point, edge) =>
             exits[point] = foreign.CaptureReturns(point.Statement, edge, target.Node, [],decisions[point] = []));
-        if (output == null) return;
+        if (output == null) return false;
         foreach (var s in caller.Tables.Keys.Union(caller.TableChoices.Keys).ToArray())
         {
             if (output.TryGetValue(s, out var shape)) caller[s] = shape;
@@ -146,12 +175,13 @@ public sealed partial class SemanticBuilder
         foreach (var local in locals) ImportBinding(output, caller, local);
         caller.Children.Clear();
         foreach (var (slot,child) in output.Children) caller.Children[slot] = child;
-        if (target.Signature is not { Returns.Count: 0, Overloads.Count: 0 } signature || !exits.Values.Any(v => v.Length > 0)) return;
-        var scope = _root.InnermostAt(call.Start);
-        CheckCallArgs(call, Instantiate(signature,call,scope),scope);
-        var results = MergeReturns(exits.Values.ToArray());
-        MergeChoiceReturns(_context,call,results,exits,decisions);
-        _unpacked[call.Range] = results;
-        _sequenceResults[call.Range] = results[0];
+        if (target.Signature is not { Returns.Count: 0, Overloads.Count: 0 } signature) return false;
+        if (returns.Count == 1 && exits.Values.Any(v => v.Length > 0))
+        {
+            var scope = _root.InnermostAt(call.Start);
+            CheckCallArgs(call, Instantiate(signature,call,scope),scope);
+        }
+        return true;
+        }
     }
 }

@@ -1,0 +1,2024 @@
+[
+  [
+    "access_invisible_test:test_3:65",
+    "access-invisible",
+    "\n                local M = {}\n                ---@private\n                function M.init()\n                    ---@private\n                    M.log = 1\n                end\n\n                local function step_collector()\n                    if M.log then\n                    end\n                end\n            ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_issue_247:73",
+    "assign-type-mismatch",
+    "\n        local a --- @type boolean\n        local b --- @type integer\n        b = 1 + (a and 1 or 0)\n        ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_issue_246:73",
+    "assign-type-mismatch",
+    "\n        --- @alias Type1 'add' | 'change' | 'delete'\n        --- @alias Type2 'add' | 'change' | 'delete' | 'untracked'\n\n        local ty1 --- @type Type1?\n\n        --- @type Type2\n        local _ = ty1 or 'untracked'\n        ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_issue_285:73",
+    "assign-type-mismatch",
+    "\n                --- @return string, integer\n                local function foo() end\n\n                local text, err\n                text, err = foo()\n\n                ---@type integer\n                local b = err\n        ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_issue_338:73",
+    "assign-type-mismatch",
+    "\n            local t ---@type 0|-1\n\n            t = -1\n        ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_return_self:75",
+    "assign-type-mismatch",
+    "\n            ---@class UI\n            ---@overload fun(): self\n            local M\n\n            ---@type UI\n            local a = M()\n        ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_assign_field_with_flow:86",
+    "assign-type-mismatch",
+    "\n                ---@class M\n                local M\n\n                ---@type 'new' | 'inited' | 'started'\n                M.state = 'new'\n\n                function M:test()\n                    if self.state ~= 'started' and self.state ~= 'inited' then\n                        return\n                    end\n                    self.state = 'new'\n                end\n        ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_flow_1:70",
+    "assign-type-mismatch",
+    "\n                ---@class Unit\n\n                ---@class Player\n\n                ---@class CreateData\n                ---@field owner? Unit|Player\n\n                ---@param data CreateData\n                local function send(data)\n                    if not data.owner then\n                        data.owner = \"\"\n                    end\n                end\n        ",
+    true
+  ],
+  [
+    "assign_type_mismatch_test:test_flow_2:70",
+    "assign-type-mismatch",
+    "\n                ---@class Unit\n\n                ---@class Player\n\n                ---@class CreateData\n                ---@field owner? Unit|Player\n\n                ---@param data Unit|Player?\n                local function send(data)\n                    if not data then\n                        data = \"\"\n                    end\n                end\n        ",
+    true
+  ],
+  [
+    "assign_type_mismatch_test:test_table_array:75",
+    "assign-type-mismatch",
+    "\n                ---@type  { [1]: string, [integer]: any }\n                local py_event\n\n                ---@type any[]\n                local py_args\n\n                py_event = py_args\n        ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_issue_330:73",
+    "assign-type-mismatch",
+    "\n            ---@enum MyEnum\n            local MyEnum = { A = 1, B = 2 }\n\n            local x --- @type MyEnum?\n\n            ---@type MyEnum\n            local a = x or MyEnum.A\n        ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_issue_393:73",
+    "assign-type-mismatch",
+    "\n                ---@alias SortByScoreCallback fun(o: any): integer\n\n                ---@param tbl any[]\n                ---@param callbacks SortByScoreCallback | SortByScoreCallback[]\n                function sortByScore(tbl, callbacks)\n                    if type(callbacks) ~= 'table' then\n                        callbacks = { callbacks }\n                    end\n                end\n        ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_issue_374:73",
+    "assign-type-mismatch",
+    "\n                --- @param x? integer\n                --- @return integer?\n                --- @overload fun(): integer\n                function bar(x) end\n\n                --- @type integer\n                local _ = bar() -- - error cannot assign `integer?` to `integer`\n        ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_optional_alias_field_rejects_table_literal_regardless_of_declaration_order:138",
+    "assign-type-mismatch",
+    "\n            ---@alias B true?\n\n            ---@class A\n            ---@field field B\n\n            ---@type A\n            local var = { field = {} }\n        ",
+    true
+  ],
+  [
+    "assign_type_mismatch_test:test_optional_alias_field_rejects_table_literal_regardless_of_declaration_order:412",
+    "assign-type-mismatch",
+    "\n            ---@alias B true?\n\n            ---@class A\n            ---@field field? B\n\n            ---@type A\n            local var = { field = {} }\n        ",
+    true
+  ],
+  [
+    "assign_type_mismatch_test:test_optional_alias_field_rejects_table_literal_regardless_of_declaration_order:688",
+    "assign-type-mismatch",
+    "\n            ---@class A\n            ---@field field? B\n\n            ---@alias B true?\n\n            ---@type A\n            local var = { field = {} }\n        ",
+    true
+  ],
+  [
+    "assign_type_mismatch_test:test_issue_525:73",
+    "assign-type-mismatch",
+    "\n                ---@type table<integer,true|string>\n                local lines\n                for lnum = 1, #lines do\n                    if lines[lnum] == true then\n                        lines[lnum] = ''\n                    end\n                end\n        ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_param_tbale:75",
+    "assign-type-mismatch",
+    "\n                ---@class ability\n                ---@field t abilityType\n\n                ---@enum (key) abilityType\n                local abilityType = {\n                    passive = 1,\n                }\n\n                ---@param a ability\n                function test(a)\n\n                end\n\n                test({\n                    t = \"\"\n                })\n        ",
+    true
+  ],
+  [
+    "assign_type_mismatch_test:test_table_field_type_mismatch:89",
+    "assign-type-mismatch",
+    "\n            local export = {\n                ---@type number?\n                vvv = \"a\"\n            }\n        ",
+    true
+  ],
+  [
+    "assign_type_mismatch_test:test_ref_index_key_match_tuple:89",
+    "assign-type-mismatch",
+    "\n                ---@class Item\n                ---@field id int\n\n                ---@class TbItem\n                ---@field [int] Item\n\n                ---@type TbItem\n                local items = {\n                    { id = 1 },\n                    { id = 2 },\n                    { id = 2 },\n                }\n            ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_ref_index_key_match_tuple_with_optional_super_member:116",
+    "assign-type-mismatch",
+    "\n                ---@class OptsBase\n                ---@field foo? boolean\n\n                ---@class Opts : OptsBase\n                ---@field [integer] string\n\n                ---@type Opts\n                local opts1 = { \"hello\" }\n            ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_ref_index_key_match_tuple_with_required_super_member:116",
+    "assign-type-mismatch",
+    "\n                ---@class OptsBase\n                ---@field foo boolean\n\n                ---@class Opts : OptsBase\n                ---@field [integer] string\n\n                ---@type Opts\n                local opts1 = { \"hello\" }\n            ",
+    true
+  ],
+  [
+    "assign_type_mismatch_test:test_or_table_literal_satisfies_class_with_index_signature:117",
+    "assign-type-mismatch",
+    "\n                ---@class Foo\n                ---@field [integer] string\n                ---@field other number\n\n                local foo ---@type Foo?\n                foo = foo or { other = 5 }\n            ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_table_literal_index_member_must_match_class_index_signature:123",
+    "assign-type-mismatch",
+    "\n                ---@class Foo\n                ---@field [integer] string\n\n                ---@type Foo\n                local foo = { [1] = 1 }\n            ",
+    true
+  ],
+  [
+    "assign_type_mismatch_test:test_ref_index_access_assign_class_to_object_mismatch:112",
+    "assign-type-mismatch",
+    "\n                ---@class A\n                ---@field [integer] string\n\n                local t ---@type { [integer]: number }\n                local a ---@type A\n\n                t = a\n            ",
+    true
+  ],
+  [
+    "assign_type_mismatch_test:test_ref_index_access_assign_object_to_class_mismatch:112",
+    "assign-type-mismatch",
+    "\n                ---@class A\n                ---@field [integer] string\n\n                local t ---@type { [integer]: number }\n                local a ---@type A\n\n                a = t\n            ",
+    true
+  ],
+  [
+    "assign_type_mismatch_test:test_exact_string_reassignment_in_narrowed_branch_keeps_assign_literal:129",
+    "assign-type-mismatch",
+    "\n                local x ---@type string|number\n\n                if x == 1 then\n                    x = \"a\"\n\n                    ---@type \"a\"\n                    local y = x\n                end\n            ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_return_overload_mixed_guards_keep_assign_narrowing:114",
+    "assign-type-mismatch",
+    "\n                ---@generic T, E\n                ---@param ok boolean\n                ---@param success T\n                ---@param failure E\n                ---@return boolean\n                ---@return T|E\n                ---@return_overload true, T\n                ---@return_overload false, E\n                local function pick(ok, success, failure)\n                    if ok then\n                        return true, success\n                    end\n                    return false, failure\n                end\n\n                ---@param cond boolean\n                local function test(cond)\n                    local ok, result = pick(cond, 1, \"err\")\n\n                    if ok == false then\n                        error(result)\n                    end\n\n                    if not ok then\n                        error(result)\n                    end\n\n                    ---@type integer\n                    local narrowed = result\n                end\n            ",
+    false
+  ],
+  [
+    "assign_type_mismatch_test:test_generic_constraint_assign_to_incompatible_type:110",
+    "assign-type-mismatch",
+    "\n            ---@class Animal\n            ---@field name string\n\n            ---@generic T: Animal\n            ---@param animal T\n            local function checkAnimal(animal)\n                ---@type string\n                local name = animal\n            end\n        ",
+    true
+  ],
+  [
+    "assign_type_mismatch_test:test_generic_constraint_assign_to_incompatible_type:496",
+    "assign-type-mismatch",
+    "\n            ---@class Animal\n            ---@field name string\n\n            ---@generic T: Animal\n            ---@param animal T\n            local function checkAnimal(animal)\n                ---@type Animal\n                local same = animal\n            end\n        ",
+    false
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:81",
+    "call-non-callable",
+    "\n                local i = 1\n                i()\n            ",
+    true
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:257",
+    "call-non-callable",
+    "\n                local s = \"hi\"\n                s()\n            ",
+    true
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:436",
+    "call-non-callable",
+    "\n                local b = true\n                b()\n            ",
+    true
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:615",
+    "call-non-callable",
+    "\n                ---@type thread\n                local t\n                t()\n            ",
+    true
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:819",
+    "call-non-callable",
+    "\n                local function f() end\n                f()\n            ",
+    false
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:1005",
+    "call-non-callable",
+    "\n                ---@type function\n                local f\n                f()\n            ",
+    false
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:1210",
+    "call-non-callable",
+    "\n                ---@type function|integer\n                local f\n                f()\n            ",
+    true
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:1424",
+    "call-non-callable",
+    "\n                local f ---@type { field: string } & fun()\n                f()\n            ",
+    false
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:1704",
+    "call-non-callable",
+    "\n                ---@type function|nil\n                local f\n                f()\n            ",
+    false
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:1912",
+    "call-non-callable",
+    "\n                (1)()\n            ",
+    true
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:2062",
+    "call-non-callable",
+    "\n                (\"hi\")()\n            ",
+    true
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:2215",
+    "call-non-callable",
+    "\n                (true)()\n            ",
+    true
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:2368",
+    "call-non-callable",
+    "\n                (function() end)()\n            ",
+    false
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:2530",
+    "call-non-callable",
+    "\n                local i --- @type integer|fun():string\n                _ = i()\n            ",
+    true
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:2737",
+    "call-non-callable",
+    "\n                ---@class Callable\n                ---@operator call: string\n                ---@type Callable\n                local c\n                c()\n            ",
+    false
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:3019",
+    "call-non-callable",
+    "\n                local c = {}\n                c()\n            ",
+    true
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:3196",
+    "call-non-callable",
+    "\n                ---@class NonCallable\n                ---@type NonCallable\n                local c = {}\n                c()\n            ",
+    true
+  ],
+  [
+    "call_non_callable_test:test_call_non_callable:3448",
+    "call-non-callable",
+    "\n                ---@type any\n                local c\n                c()\n            ",
+    false
+  ],
+  [
+    "call_non_callable_test:test_no_call_non_callable_on_undefined_type:102",
+    "call-non-callable",
+    "\n            local a --- @type NotDefined\n            a()\n            ",
+    false
+  ],
+  [
+    "call_non_callable_test:test_no_call_non_callable_on_alias:93",
+    "call-non-callable",
+    "\n            ---@alias FunAlias function\n            local a --- @type FunAlias\n            a()\n            ",
+    false
+  ],
+  [
+    "call_non_callable_test:test_no_call_non_callable_for_generic_function_param_in_a_lua:120",
+    "call-non-callable",
+    "\n            --- @generic F: function\n            --- @param fn F\n            --- @return F\n            function once(fn)\n              return function(...)\n                return fn(...)\n              end\n            end\n            ",
+    false
+  ],
+  [
+    "cast_type_mismatch_test:test_valid_cast_from_union_to_member:95",
+    "cast-type-mismatch",
+    "\n            ---@type string|number|boolean\n            local value\n\n            ---@cast value string\n            ",
+    false
+  ],
+  [
+    "cast_type_mismatch_test:test_invalid_cast_to_non_member:90",
+    "cast-type-mismatch",
+    "\n            ---@type string|boolean\n            local value\n\n            ---@cast value table\n            ",
+    true
+  ],
+  [
+    "cast_type_mismatch_test:test_cast_with_nil:77",
+    "cast-type-mismatch",
+    "\n            ---@type string?\n            local value\n\n            ---@cast value string\n            ",
+    false
+  ],
+  [
+    "cast_type_mismatch_test:test_cast_same_type:78",
+    "cast-type-mismatch",
+    "\n            ---@type string\n            local value\n\n            ---@cast value string\n            ",
+    false
+  ],
+  [
+    "cast_type_mismatch_test:test_cast_multiple_operations:88",
+    "cast-type-mismatch",
+    "\n            ---@type string|boolean\n            local value\n\n            ---@cast value +number, -boolean\n            ",
+    false
+  ],
+  [
+    "cast_type_mismatch_test:test_cast_alias_1:76",
+    "cast-type-mismatch",
+    "\n                ---@alias KV.SupportType\n                ---| boolean\n                ---| integer\n                ---| number\n                ---| string\n\n\n                ---@param value KV.SupportType\n                ---@return any\n                ---@return string\n                local function get_py_value_and_type(value)\n                    local tp = type(value)\n                    if tp == 'number' then\n                        ---@cast value number\n                        return value, math.type(value)\n                    end\n                    return value, tp\n                end\n            ",
+    false
+  ],
+  [
+    "cast_type_mismatch_test:test_cast_alias_2:76",
+    "cast-type-mismatch",
+    "\n                ---@alias KeyAlias\n                ---| \"a\" # 2010001\n                ---| \"b\" # 2010002\n\n                ---@type string\n                local key\n\n                ---@cast key KeyAlias\n            ",
+    false
+  ],
+  [
+    "cast_type_mismatch_test:test_cast_alias_2:406",
+    "cast-type-mismatch",
+    "\n                ---@alias IdAlias\n                ---| 2010001\n                ---| 2010002\n\n                ---@type string\n                local key\n\n                ---@cast key IdAlias\n            ",
+    true
+  ],
+  [
+    "cast_type_mismatch_test:test_cast_alias_2:724",
+    "cast-type-mismatch",
+    "\n                ---@alias IdAndKeyAlias IdAlias|KeyAlias\n\n                ---@type string\n                local key\n\n                ---@cast key IdAndKeyAlias\n            ",
+    true
+  ],
+  [
+    "cast_type_mismatch_test:test_issue_565:73",
+    "cast-type-mismatch",
+    "\n                local a --- @type table?\n                --- @cast a [integer,integer]?\n            ",
+    false
+  ],
+  [
+    "cast_type_mismatch_test:test_generic_constraint_cast_to_incompatible_type:108",
+    "cast-type-mismatch",
+    "\n            ---@class Animal\n            ---@field name string\n\n            ---@generic T: Animal\n            ---@param animal T\n            local function checkAnimal(animal)\n                ---@cast animal string\n            end\n        ",
+    true
+  ],
+  [
+    "cast_type_mismatch_test:test_generic_constraint_cast_to_incompatible_type:463",
+    "cast-type-mismatch",
+    "\n            ---@class Animal\n            ---@field name string\n\n            ---@generic T: Animal\n            ---@param animal T\n            local function checkAnimal(animal)\n                ---@cast animal Animal\n            end\n        ",
+    false
+  ],
+  [
+    "check_return_count_test:test_1:65",
+    "redundant-return-value",
+    "\n            ---@class Completion2.A\n            ---@field event fun(aaa)\n\n            ---@type Completion2.A\n            local a = {\n                event = function(aaa)\n                    return aaa\n                end,\n            }\n        ",
+    true
+  ],
+  [
+    "check_return_count_test:test_2:65",
+    "missing-return-value",
+    "\n            ---@return integer a\n            ---@return integer b\n            ---@return integer ...\n            local function foo()\n                return 1\n            end\n        ",
+    true
+  ],
+  [
+    "check_return_count_test:test_missing_return_value:84",
+    "missing-return-value",
+    "\n            ---@return number\n            local function test()\n                return\n            end\n        ",
+    true
+  ],
+  [
+    "check_return_count_test:test_missing_return_value:314",
+    "missing-return-value",
+    "\n            ---@return number\n            ---@return string\n            local function test()\n                return 1, \"2\"\n            end\n        ",
+    false
+  ],
+  [
+    "check_return_count_test:test_missing_return_value_variadic:93",
+    "missing-return-value",
+    "\n            --- @return integer?\n            --- @return integer?\n            function bar()\n                return\n            end\n        ",
+    false
+  ],
+  [
+    "check_return_count_test:test_return_expr_list_missing:88",
+    "missing-return-value",
+    "\n            ---@return integer, integer\n            local function foo()\n            end\n\n            ---@return integer, integer\n            local function bar()\n                return foo()\n            end\n        ",
+    false
+  ],
+  [
+    "check_return_count_test:test_return_expr_list_missing:422",
+    "missing-return-value",
+    "\n            ---@return integer\n            local function foo()\n            end\n\n            ---@return integer, integer\n            local function bar()\n                return foo()\n            end\n        ",
+    true
+  ],
+  [
+    "check_return_count_test:test_dots:68",
+    "redundant-return-value",
+    "\n            ---@return number, any...\n            local function test()\n                return 1, 2, 3\n            end\n        ",
+    false
+  ],
+  [
+    "check_return_count_test:test_redundant_return_value:86",
+    "redundant-return-value",
+    "\n            ---@return number\n            local function test()\n                return 1, 2\n            end\n        ",
+    true
+  ],
+  [
+    "check_return_count_test:test_not_return_anno:79",
+    "missing-return-value",
+    "\n            local function baz()\n                if true then\n                    return\n                end\n                return 1\n            end\n        ",
+    false
+  ],
+  [
+    "check_return_count_test:test_not_return_anno:355",
+    "redundant-return-value",
+    "\n            function bar(a)\n                return tonumber(a)\n            end\n        ",
+    false
+  ],
+  [
+    "check_return_count_test:test_return_expr_list_redundant:90",
+    "redundant-return-value",
+    "\n            ---@return integer, integer\n            local function foo()\n            end\n\n            ---@return integer, integer\n            local function bar()\n                return foo()\n            end\n        ",
+    false
+  ],
+  [
+    "check_return_count_test:test_return_expr_list_redundant:426",
+    "redundant-return-value",
+    "\n            ---@return integer, integer, integer\n            local function foo()\n            end\n\n            ---@return integer, integer\n            local function bar()\n                return foo()\n            end\n        ",
+    true
+  ],
+  [
+    "check_return_count_test:test_missing_return:78",
+    "missing-return",
+    "\n            local A\n            ---@return number\n            function F()\n                while A do\n                    if A then\n                        return 1\n                    end\n                end\n            end\n            ",
+    true
+  ],
+  [
+    "check_return_count_test:test_missing_return:429",
+    "missing-return",
+    "\n            ---@return number\n            local function foo()\n                while true do\n                    return 1\n                end\n            end\n            ",
+    false
+  ],
+  [
+    "check_return_count_test:test_missing_return:712",
+    "missing-return",
+    "\n            local A\n            ---@return number\n            local function foo()\n                if A then\n                    A = false\n                end\n\n                while true do\n                    return 1\n                end\n            end\n            ",
+    false
+  ],
+  [
+    "check_return_count_test:test_missing_return:1092",
+    "missing-return",
+    "\n            local A\n            ---@return number\n            local function foo()\n                while true do\n                    if A then\n                        break\n                    end\n\n                    return 1\n                end\n            end\n            ",
+    true
+  ],
+  [
+    "check_return_count_test:test_missing_return:1481",
+    "missing-return",
+    "\n            ---@return number\n            local function foo(A)\n                while A do\n                end\n\n                return 1\n            end\n            ",
+    false
+  ],
+  [
+    "check_return_count_test:test_missing_return:1759",
+    "missing-return",
+    "\n            local A\n            ---@return number\n            function F()\n                while true do\n                    if A then\n                        return 1\n                    end\n                end\n            end\n            ",
+    false
+  ],
+  [
+    "check_return_count_test:test_missing_return:2112",
+    "missing-return",
+    "\n            local A\n            ---@return number\n            local function foo()\n                while true do\n                    if A then\n                        do\n                            break\n                        end\n                    end\n\n                    while true do\n                        return 1\n                    end\n                end\n            end\n            ",
+    true
+  ],
+  [
+    "check_return_count_test:test_missing_return:2622",
+    "missing-return",
+    "\n            local A\n            ---@return number\n            local function foo()\n                while true do\n                    return 1\n\n                    if A then\n                        break\n                    end\n                end\n            end\n            ",
+    false
+  ],
+  [
+    "check_return_count_test:test_missing_return:3010",
+    "missing-return",
+    "\n            local A\n            ---@return number\n            local function foo()\n                while true do\n                    if A then\n                        break\n                    end\n\n                    while true do\n                        return 1\n                    end\n                end\n            end\n            ",
+    true
+  ],
+  [
+    "check_return_count_test:test_missing_return:3461",
+    "missing-return",
+    "\n            local A\n            ---@return number\n            function F()\n                while A do\n                    if A then\n                        return 1\n                    else\n                        return 2\n                    end\n                end\n            end\n            ",
+    true
+  ],
+  [
+    "check_return_count_test:test_missing_return:3870",
+    "missing-return",
+    "\n            ---@return number\n            local function f()\n            end\n            ",
+    true
+  ],
+  [
+    "check_return_count_test:test_missing_return:4073",
+    "missing-return",
+    "\n\n            ---@return number?\n            local function f()\n            end\n            ",
+    false
+  ],
+  [
+    "check_return_count_test:test_missing_return:4277",
+    "missing-return",
+    "\n            ---@return any ...\n            local function f()\n            end\n            ",
+    false
+  ],
+  [
+    "check_return_count_test:test_missing_return:4480",
+    "missing-return",
+    "\n            ---@return number\n            function F()\n                X = 1\n            end\n            ",
+    true
+  ],
+  [
+    "check_return_count_test:test_missing_return:4699",
+    "missing-return",
+    "\n            local A\n            ---@return number\n            function F()\n                if A then\n                    return 1\n                end\n            end\n            ",
+    true
+  ],
+  [
+    "check_return_count_test:test_missing_return:4991",
+    "missing-return",
+    "\n            local A, B\n            ---@return number\n            function F()\n                if A then\n                    return 1\n                elseif B then\n                    return 2\n                end\n            end\n            ",
+    true
+  ],
+  [
+    "check_return_count_test:test_missing_return:5345",
+    "missing-return",
+    "\n            local A, B\n            ---@return number\n            function F()\n                if A then\n                    return 1\n                elseif B then\n                    return 2\n                else\n                    return 3\n                end\n            end\n            ",
+    false
+  ],
+  [
+    "check_return_count_test:test_missing_return:5748",
+    "missing-return",
+    "\n            local A, B\n            ---@return number\n            function F()\n                if A then\n                elseif B then\n                    return 2\n                else\n                    return 3\n                end\n            end\n            ",
+    true
+  ],
+  [
+    "check_return_count_test:test_missing_return:6123",
+    "missing-return",
+    "\n            ---@return any\n            function F()\n                X = 1\n            end\n            ",
+    false
+  ],
+  [
+    "check_return_count_test:test_missing_return:6338",
+    "missing-return",
+    "\n            ---@return any, number\n            function F()\n                X = 1\n            end\n            ",
+    true
+  ],
+  [
+    "check_return_count_test:test_missing_return:6562",
+    "missing-return",
+    "\n            ---@return any, any\n            function F()\n                X = 1\n            end\n            ",
+    false
+  ],
+  [
+    "check_return_count_test:test_missing_return:6782",
+    "missing-return",
+    "\n            local A\n            ---@return number\n            function F()\n                for _ = 1, 10 do\n                    if A then\n                        return 1\n                    end\n                end\n                error('should not be here')\n            end\n            ",
+    false
+  ],
+  [
+    "deprecated_test:test_deprecated_alias_use:84",
+    "deprecated",
+    "\n            ---@deprecated test\n            ---@alias std.ConstTpl<T> unknown\n        ",
+    false
+  ],
+  [
+    "deprecated_test:test_deprecated_alias_no_usage_error:95",
+    "annotation-usage-error",
+    "\n            ---@deprecated test\n            ---@alias std.ConstTpl<T> unknown\n        ",
+    false
+  ],
+  [
+    "deprecated_test:test_deprecated_class_no_usage_error:95",
+    "annotation-usage-error",
+    "\n            ---@deprecated test\n            ---@class Foo\n        ",
+    false
+  ],
+  [
+    "deprecated_test:test_deprecated_class_usage_diagnostic:97",
+    "deprecated",
+    "\n            ---@deprecated test\n            ---@class Foo\n            local Foo = {}\n\n            local x = Foo\n        ",
+    true
+  ],
+  [
+    "deprecated_test:test_deprecated_class_type_annotation_diagnostic:107",
+    "deprecated",
+    "\n            ---@deprecated\n            ---@class A\n\n            ---@type A\n            local a\n        ",
+    true
+  ],
+  [
+    "deprecated_test:test_deprecated_class_param_annotation_diagnostic:108",
+    "deprecated",
+    "\n            ---@deprecated\n            ---@class A\n\n            ---@param a A\n            local function f(a)\n            end\n        ",
+    true
+  ],
+  [
+    "duplicate_field_test:test_duplicate_function_3:84",
+    "duplicate-set-field",
+    "\n                ---@class D31.A\n                local A = {}\n                A.a = function() end\n\n                function A:init()\n                    self.a = function()\n                    end\n                end\n        ",
+    false
+  ],
+  [
+    "duplicate_field_test:test_duplicate_function_4:118",
+    "duplicate-set-field",
+    "\n                ---@class D31.A\n                local A = {}\n                A.a = function() end\n\n                ---@param a fun()\n                function A:init(a)\n                    self.a = a\n                end\n        ",
+    false
+  ],
+  [
+    "duplicate_field_test:test_return_self:75",
+    "duplicate-set-field",
+    "\n                ---@class test\n                local A\n\n                ---@return self\n                function A.new()\n                end\n\n                function A:stop()\n                end\n\n                local a = A.new()\n\n                a.stop = function()\n\n                end\n        ",
+    false
+  ],
+  [
+    "duplicate_index_test:test_duplicate_index:79",
+    "duplicate-index",
+    "\n                local a = {\n                    b = 1,\n                    b = 1\n                }\n            ",
+    true
+  ],
+  [
+    "duplicate_index_test:test_duplicate_index:305",
+    "duplicate-index",
+    "\n                local a = {\n                    a = 1,\n                    b = 1\n                }\n            ",
+    false
+  ],
+  [
+    "duplicate_require_test:test:80",
+    "duplicate-require",
+    "\n            if true then\n                require(\"a\")\n            else\n                require(\"a\")\n            end\n            ",
+    false
+  ],
+  [
+    "duplicate_require_test:test:344",
+    "duplicate-require",
+    "\n            require(\"a\")\n            if true then\n                require(\"a\")\n            else\n                require(\"a\")\n            end\n            ",
+    true
+  ],
+  [
+    "duplicate_require_test:test_field:69",
+    "duplicate-require",
+    "\n            require(\"a\").a\n            require(\"a\")\n            ",
+    false
+  ],
+  [
+    "enum_value_mismatch_test:test_enum_value_mismatch_string:90",
+    "enum-value-mismatch",
+    "\n                ---@enum Status\n                local Status = {\n                    PENDING = \"pending\",\n                    COMPLETED = \"completed\",\n                    FAILED = \"failed\"\n                }\n\n                ---@type Status\n                local status\n\n                if status == \"invalid\" then\n                end\n                ",
+    true
+  ],
+  [
+    "enum_value_mismatch_test:test_enum_value_mismatch_number:90",
+    "enum-value-mismatch",
+    "\n                ---@enum ErrorCode\n                local ErrorCode = {\n                    SUCCESS = 0,\n                    NOT_FOUND = 404,\n                    SERVER_ERROR = 500\n                }\n\n                ---@type ErrorCode\n                local code\n\n                if code == 999 then\n                end\n                ",
+    true
+  ],
+  [
+    "enum_value_mismatch_test:test_enum_value_mismatch_elseif:90",
+    "enum-value-mismatch",
+    "\n            ---@enum State\n            local State = {\n                ACTIVE = \"active\",\n                INACTIVE = \"inactive\"\n            }\n\n            ---@type State\n            local state\n\n            if state == \"active\" then\n            elseif state == \"unknown\" then\n            end\n            ",
+    true
+  ],
+  [
+    "enum_value_mismatch_test:test_enum_value_mismatch_reverse_order:97",
+    "enum-value-mismatch",
+    "\n            ---@enum Color\n            local Color = {\n                RED = \"red\",\n                GREEN = \"green\",\n                BLUE = \"blue\"\n            }\n\n            ---@type Color\n            local color\n\n            if \"purple\" == color then\n            end\n            ",
+    true
+  ],
+  [
+    "enum_value_mismatch_test:test_enum_value_valid_cases:86",
+    "enum-value-mismatch",
+    "\n                ---@enum Status\n                local Status = {\n                    PENDING = \"pending\",\n                    COMPLETED = \"completed\"\n                }\n\n                ---@type Status\n                local status\n\n                if status == \"pending\" then\n                elseif status == \"completed\" then\n                end\n                ",
+    false
+  ],
+  [
+    "enum_value_mismatch_test:test_enum_value_valid_exact_matches:94",
+    "enum-value-mismatch",
+    "\n                ---@enum Numbers\n                local Numbers = {\n                    ONE = 1,\n                    TWO = 2,\n                    THREE = 3\n                }\n\n                ---@type Numbers\n                local num = Numbers.ONE\n\n                if num == 1 then\n                end\n\n                if num == 2 then\n                end\n            ",
+    false
+  ],
+  [
+    "generic_constraint_mismatch_test:test_1:65",
+    "generic-constraint-mismatch",
+    "\n                ---@class Component\n                ---@class G.A\n                ---@class G.B: Component\n\n                ---@generic T: Component\n                ---@param name `T`\n                ---@return T\n                local function new(name)\n                    return name\n                end\n\n                new(\"G.A\")\n        ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_2:65",
+    "generic-constraint-mismatch",
+    "\n                ---@class Component\n                ---@class G.A\n                ---@class G.B: Component\n\n                ---@generic T: Component\n                ---@param name T\n                ---@return T\n                local function new(name)\n                    return name\n                end\n\n                new(\"G.A\")\n        ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_4:65",
+    "generic-constraint-mismatch",
+    "\n                ---@class Component\n                ---@class G.A\n                ---@class G.B: Component\n                ---@class G.C: G.B\n\n                ---@generic T: Component\n                ---@param name `T`\n                ---@return T\n                local function new(name)\n                    return name\n                end\n\n                new(\"G.C\")\n        ",
+    false
+  ],
+  [
+    "generic_constraint_mismatch_test:test_class_1:71",
+    "generic-constraint-mismatch",
+    "\n                ---@class Component\n                ---@class G.A\n                ---@class G.B: Component\n\n                ---@class GenericTest<T: Component>\n                local M = {}\n\n                ---@param a T\n                function M.new(a)\n                end\n\n                ---@type G.A\n                local a\n\n                M.new(a)\n        ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_class_1:558",
+    "generic-constraint-mismatch",
+    "\n\n                ---@type G.B\n                local b\n\n                ---@type GenericTest\n                local gt\n\n                gt.new(b)\n        ",
+    false
+  ],
+  [
+    "generic_constraint_mismatch_test:test_class_2:71",
+    "generic-constraint-mismatch",
+    "\n            ---@class Component\n            ---@class G.A\n            ---@class G.B: Component\n\n            ---@class GenericTest<T: Component>\n            local M = {}\n\n            ---@param a T\n            function M.new(a)\n            end\n\n            ---@type GenericTest<G.A>\n            local a\n        ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_class_generic_default_constraint_mismatch:105",
+    "generic-constraint-mismatch",
+    "\n            ---@class Base<T extends number = string>\n            ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_alias_multi_generic_keyof_constraint_mismatch:109",
+    "generic-constraint-mismatch",
+    "\n            ---@class A\n            ---@field one 1\n\n            ---@alias B<T, K extends keyof A> A[K]\n\n            ---@type B<A, 'two'>\n            local tmp\n            ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_alias_multi_generic_keyof_constraint_match:106",
+    "generic-constraint-mismatch",
+    "\n            ---@class A\n            ---@field one 1\n\n            ---@alias B<T, K extends keyof A> A[K]\n\n            ---@type B<A, 'one'>\n            local tmp\n            ",
+    false
+  ],
+  [
+    "generic_constraint_mismatch_test:test_alias_keyof_constraint_accepts_union_of_valid_keys:114",
+    "generic-constraint-mismatch",
+    "\n            ---@class A\n            ---@field one 1\n            ---@field two 2\n            ---@field three 3\n\n            ---@alias Pick<T, K extends keyof T> nil\n\n            ---@type Pick<A, 'one' | 'two'>\n            local tmp\n            ",
+    false
+  ],
+  [
+    "generic_constraint_mismatch_test:test_alias_keyof_constraint_accepts_keyof_type:105",
+    "generic-constraint-mismatch",
+    "\n            ---@class A\n            ---@field one 1\n            ---@field two 2\n            ---@field three 3\n\n            ---@alias C<K extends keyof A> any\n\n            ---@type C<keyof A>\n            local tmp\n            ",
+    false
+  ],
+  [
+    "generic_constraint_mismatch_test:test_alias_keyof_constraint_rejects_keyof_type_with_invalid_key:122",
+    "generic-constraint-mismatch",
+    "\n            ---@class A\n            ---@field one 1\n            ---@field two 2\n\n            ---@class B\n            ---@field one 1\n            ---@field missing 3\n\n            ---@alias C<K extends keyof A> any\n\n            ---@type C<keyof B>\n            local tmp\n            ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_alias_keyof_constraint_rejects_invalid_union_for_keyof_type:123",
+    "generic-constraint-mismatch",
+    "\n            ---@class A\n            ---@field one 1\n            ---@field two 2\n\n            ---@alias C<K extends keyof A> any\n\n            ---@type C<'one' | 'missing'>\n            local tmp\n            ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_alias_dependent_keyof_constraint_uses_explicit_type_arg:119",
+    "generic-constraint-mismatch",
+    "\n            ---@class Base\n            ---@field common 1\n\n            ---@class Exact: Base\n            ---@field one 1\n            ---@field two 2\n\n            ---@alias PickFrom<T extends Base, K extends keyof T> any\n\n            ---@type PickFrom<Exact, keyof Exact>\n            local tmp\n            ",
+    false
+  ],
+  [
+    "generic_constraint_mismatch_test:test_alias_dependent_keyof_constraint_uses_explicit_type_arg:549",
+    "generic-constraint-mismatch",
+    "\n            ---@type PickFrom<Exact, 'error'>\n            local tmp\n            ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_alias_dependent_keyof_constraint_rejects_keyof_other_type:121",
+    "generic-constraint-mismatch",
+    "\n            ---@class Base\n            ---@field common 1\n\n            ---@class Exact: Base\n            ---@field one 1\n\n            ---@class Extra: Base\n            ---@field one 1\n            ---@field missing 2\n\n            ---@alias PickFrom<T extends Base, K extends keyof T> any\n\n            ---@type PickFrom<Exact, keyof Extra>\n            local tmp\n            ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_alias_keyof_constraint_rejects_union_with_invalid_key:117",
+    "generic-constraint-mismatch",
+    "\n            ---@class A\n            ---@field one 1\n            ---@field two 2\n\n            ---@alias Pick<T, K extends keyof T> nil\n\n            ---@type Pick<A, 'one' | 'missing'>\n            local tmp\n            ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_class_generic_default_constraint_match:102",
+    "generic-constraint-mismatch",
+    "\n            ---@class Base<T extends number = number>\n            ",
+    false
+  ],
+  [
+    "generic_constraint_mismatch_test:test_dependent_generic_default_must_satisfy_rigid_type_param_constraint:130",
+    "generic-constraint-mismatch",
+    "\n            ---@class Box<T extends string, U extends T = \"x\">\n            ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_dependent_generic_default_can_reference_same_type_param:119",
+    "generic-constraint-mismatch",
+    "\n            ---@class Box<T extends string, U extends T = T>\n            ",
+    false
+  ],
+  [
+    "generic_constraint_mismatch_test:test_dependent_generic_default_uses_type_param_constraint_as_upper_bound:131",
+    "generic-constraint-mismatch",
+    "\n            ---@class Box<T extends string, U extends string = T>\n            ",
+    false
+  ],
+  [
+    "generic_constraint_mismatch_test:test_dependent_keyof_default_must_satisfy_any_valid_type_arg:119",
+    "generic-constraint-mismatch",
+    "\n            ---@class Base\n            ---@field common 1\n\n            ---@class Exact: Base\n            ---@field one 1\n\n            ---@alias PickFrom<T extends Base = Exact, K extends keyof T = keyof Exact> any\n            ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_dependent_keyof_default_can_reference_same_type_param:117",
+    "generic-constraint-mismatch",
+    "\n            ---@class Base\n            ---@field common 1\n\n            ---@class Exact: Base\n            ---@field one 1\n\n            ---@alias PickFrom<T extends Base = Exact, K extends keyof T = keyof T> any\n            ",
+    false
+  ],
+  [
+    "generic_constraint_mismatch_test:test_alias_generic_default_constraint_mismatch:105",
+    "generic-constraint-mismatch",
+    "\n            ---@alias Base<T extends number = string> T\n            ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_function_generic_default_constraint_mismatch:108",
+    "generic-constraint-mismatch",
+    "\n            ---@generic T extends number = string\n            local function f()\n            end\n            ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_call_constraint_uses_uninferred_generic_default:111",
+    "generic-constraint-mismatch",
+    "\n            ---@generic T = number, U extends T\n            ---@param value U\n            local function f(value)\n            end\n\n            f(\"not a number\")\n            ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_colon_call_constraint_uses_receiver_when_member_is_callable:123",
+    "generic-constraint-mismatch",
+    "\n            ---@class Owner\n            ---@field run CallableMethod\n\n            ---@class CallableMethod\n            ---@overload fun<T: Owner>(owner: T)\n\n            ---@type Owner\n            local owner\n\n            owner:run()\n            ",
+    false
+  ],
+  [
+    "generic_constraint_mismatch_test:test_extend_string:77",
+    "generic-constraint-mismatch",
+    "\n                ---@class ABC1\n\n                ---@generic T: string\n                ---@param t `T`\n                ---@return T\n                local function test(t)\n                end\n\n                test(\"ABC1\")\n        ",
+    true
+  ],
+  [
+    "generic_constraint_mismatch_test:test_str_tpl_ref_param:81",
+    "generic-constraint-mismatch",
+    "\n                ---@generic T\n                ---@param a `T`\n                local function bar(a)\n                end\n\n                ---@generic T\n                ---@param a `T`\n                local function foo(a)\n                    bar(a)\n                end\n        ",
+    false
+  ],
+  [
+    "generic_constraint_mismatch_test:test_object_constraint_with_class_duck_typing:271",
+    "generic-constraint-mismatch",
+    "\n                ---@class MyPos\n                ---@field x number\n                ---@field y number\n                ---@field z number\n                ---@overload fun(x: number, y: number, z: number): MyPos\n                MyPos = {}\n                MyPos.__index = MyPos\n\n                setmetatable(MyPos, {\n                    __call = function(x, y, z)\n                        return setmetatable({ x = x, y = y, z = z }, MyPos)\n                    end\n                })\n\n                function MyPos:next()\n                    self.x = self.x + 1\n                    self.y = self.y + 1\n                    return self\n                end\n\n                ---@generic T: { x: number, y: number, z: number }\n                ---@param pos T\n                local function getTile(pos) end\n\n                local p = MyPos(0, 0, 0):next()\n                getTile(p)\n\n                local p2 = MyPos(1, 1, 1)\n                getTile(p2:next())\n            ",
+    false
+  ],
+  [
+    "global_in_non_module_test:test_global_in_non_module:84",
+    "global-in-non-module",
+    "\n            local function name()\n                bbbb = 123\n            end\n        ",
+    true
+  ],
+  [
+    "inject_field_test:test_issue_195:73",
+    "inject-field",
+    "\n            local ret = {} --- @type string[]\n            local b\n            ret[#ret + 1] = b\n            ret[#ret + 1] = 'a'\n        ",
+    false
+  ],
+  [
+    "inject_field_test:test_inject_field:76",
+    "inject-field",
+    "\n            ---@class test1\n\n            ---@type test1\n            local test\n            test.a = 1\n\n        ",
+    true
+  ],
+  [
+    "inject_field_test:test_inject_field:298",
+    "inject-field",
+    "\n            ---@class test2\n            ---@field a number\n\n            ---@type test2\n            local test\n            test.a = 1\n\n        ",
+    false
+  ],
+  [
+    "inject_field_test:test_class_def_dynamic_key_in_method_is_allowed:106",
+    "inject-field",
+    "\n            ---@class TestBind\n            Bind = {}\n\n            ---@class TestFunc\n            ---@field call_name string\n            local M = {}\n\n            function M:call()\n                Bind[self.call_name] = 1\n            end\n        ",
+    false
+  ],
+  [
+    "inject_field_test:test_super_table:75",
+    "inject-field",
+    "\n            ---@class test1<T>: {[string]: number }, table<string, string>\n\n            ---@type test1<string>\n            local test\n\n            test.a = \"1\"\n        ",
+    false
+  ],
+  [
+    "inject_field_test:test_object:70",
+    "inject-field",
+    "\n            ---@type { [number]: number }\n            local test2 = {\n            }\n            test2.a = 1\n        ",
+    true
+  ],
+  [
+    "inject_field_test:test_self:68",
+    "inject-field",
+    "\n            ---@class Diagnostic.8_1\n            ---@field a number\n            local Test = {}\n\n            function Test:name()\n                self.a = 1\n            end\n        ",
+    false
+  ],
+  [
+    "inject_field_test:test_any_key:71",
+    "inject-field",
+    "\n            ---@type { [number]: number }\n            local t\n\n            t[any] = 1\n        ",
+    false
+  ],
+  [
+    "inject_field_test:test_issue_264:73",
+    "inject-field",
+    "\n                local a = { 'a' }\n                a[#a + 1] = 'b'\n\n                ---@type string[]\n                local b = { 'a' }\n                b[#b + 1] = 'b'\n\n                ---@type table<integer, string>\n                local c = { 'a' }\n                c[#c + 1] = 'b'\n\n                ---@type { [integer]: string }\n                local d = { 'a' }\n                d[#d + 1] = 'b'\n        ",
+    false
+  ],
+  [
+    "inject_field_test:test_tuple:69",
+    "inject-field",
+    "\n                local a = { 'a' }\n                a[#a + 1] = 'b'\n        ",
+    false
+  ],
+  [
+    "missing_fields_test:test_missing_fields:78",
+    "missing-fields",
+    "\n            ---@class test\n            ---@field a number\n\n            ---@type test\n            local test = {}\n        ",
+    true
+  ],
+  [
+    "missing_fields_test:test_missing_fields:312",
+    "missing-fields",
+    "\n            ---@class test1\n            ---@field a number\n\n            ---@class test2: test1\n\n            ---@type test\n            local test = {}\n        ",
+    true
+  ],
+  [
+    "missing_fields_test:test_missing_fields:584",
+    "missing-fields",
+    "\n            ---@class test3\n            ---@field a number\n\n            ---@class test4: test3\n            ---@field b number\n\n            ---@type test\n            local test = {\n                a = 1,\n                b = 2,\n            }\n        ",
+    false
+  ],
+  [
+    "missing_fields_test:test_missing_fields:945",
+    "missing-fields",
+    "\n            ---@class test5\n            ---@field a? number\n\n            ---@class test6: test5\n            ---@field b number\n\n            ---@type test5\n            local test = {\n                b = 2,\n            }\n        ",
+    false
+  ],
+  [
+    "missing_fields_test:test_missing_fields:1285",
+    "missing-fields",
+    "\n            ---@class test7\n            ---@field a number\n\n            local test = {}\n        ",
+    false
+  ],
+  [
+    "missing_fields_test:test_missing_fields:1494",
+    "missing-fields",
+    "\n            ---@class test8\n            ---@field a number\n            ---@type test8\n            local test\n        ",
+    false
+  ],
+  [
+    "missing_fields_test:test_override_optional:81",
+    "missing-fields",
+    "\n            ---@class test1\n            ---@field a? number\n\n            ---@class test2: test1\n            ---@field a number\n\n            ---@type test2\n            local test = {\n            }\n        ",
+    true
+  ],
+  [
+    "missing_fields_test:test_generic:71",
+    "missing-fields",
+    "\n            ---@class test1<T>\n            ---@field a number\n\n            ---@type test1<string>\n            local test = {\n            }\n        ",
+    true
+  ],
+  [
+    "missing_fields_test:test_object_type:75",
+    "missing-fields",
+    "\n            ---@class test1: { a: number }\n\n            ---@type test1\n            local test = {\n            }\n        ",
+    true
+  ],
+  [
+    "missing_fields_test:test_issue_262:73",
+    "missing-fields",
+    "\n--- @class D11.Opts\n--- @field field? any\n\n--- @param opts D11.Opts\nlocal function foo(opts) end\n\nfoo({})\n        ",
+    false
+  ],
+  [
+    "missing_fields_test:test_1:65",
+    "missing-fields",
+    "\n                ---@type table\n                local a = {}\n\n                print(a[1])\n        ",
+    false
+  ],
+  [
+    "missing_fields_test:test_issue_296:73",
+    "undefined-field",
+    "\n                ---@generic T\n                ---@param table table\n                ---@param metatable {__index: T}\n                ---@return T\n                local function abc(table, metatable) end\n\n                ---@class B\n                local B\n\n                --- @return B\n                function newB()\n                    local self = abc({}, { __index = B })\n                    self:notmethod()\n                    return self\n                end\n        ",
+    true
+  ],
+  [
+    "missing_fields_test:test_issue_302:73",
+    "missing-fields",
+    "\n                ---@class data\n                data = {}\n                data.raw = {}\n                data.is_demo = false\n\n                --- @param _self data\n                function data.extend(_self, _otherdata)\n                -- Impl\n                end\n\n                data:extend({\n                {\n                    type = \"item\",\n                    name = \"my-item\",\n                },\n                })\n        ",
+    false
+  ],
+  [
+    "missing_fields_test:test_issue_449:73",
+    "missing-fields",
+    "\n            ---@class D31.A\n            ---@field public a string\n\n            ---@class D31.B\n            ---@field public b string\n\n\n            ---@param ab D31.A & D31.B\n            local function f(ab)\n            end\n\n            f({})\n        ",
+    true
+  ],
+  [
+    "missing_fields_test:test_union_enum_array_does_not_report_missing_fields:111",
+    "missing-fields",
+    "\n            ---@enum NiceEnum\n            local GOODGUYS = {\n                superman = 1\n            }\n\n            ---@alias Evil string | NiceEnum\n\n            ---@param evils Evil | (Evil[])\n            local function do_evil(evils) end\n\n            do_evil({ \"hi\", \"dead\" })\n        ",
+    false
+  ],
+  [
+    "missing_fields_test:test_union_array_named_table_still_reports_missing_fields:116",
+    "missing-fields",
+    "\n            ---@class Foo\n            ---@field name string\n\n            ---@param foo Foo | Foo[]\n            local function use_foo(foo) end\n\n            use_foo({ typo = 1 })\n        ",
+    true
+  ],
+  [
+    "missing_fields_test:test_union_array_empty_table_does_not_report_missing_fields:118",
+    "missing-fields",
+    "\n            ---@class Foo\n            ---@field name string\n\n            ---@param foo Foo | Foo[]\n            local function use_foo(foo) end\n\n            use_foo({})\n        ",
+    false
+  ],
+  [
+    "missing_fields_test:test_multiline_union_nil_field_is_optional:101",
+    "missing-fields",
+    "\n            ---@alias PersonAge\n            --- | integer\n            --- | nil\n\n            ---@class Person\n            ---@field name string\n            ---@field age PersonAge\n\n            ---@type Person\n            local person = { name = \"123\" }\n        ",
+    false
+  ],
+  [
+    "missing_parameter_test:test_issue_276:73",
+    "missing-parameter",
+    "\n                --- @param a string\n                --- @param b? string\n                --- @param c? string\n                --- @return string\n                --- @overload fun(a: string, b: string): number\n                local function myfun2(a, b, c) end\n\n                local a = myfun2('string')\n        ",
+    false
+  ],
+  [
+    "missing_parameter_test:test_issue_249:73",
+    "missing-parameter",
+    "\n            ---@param path string\n            ---@return string? realpath\n            ---@overload fun(path:string, callback:function):userdata\n            function realpath(path)\n            end\n\n            local path = realpath('/', function(err, path)\n            end)\n\n        ",
+    false
+  ],
+  [
+    "missing_parameter_test:test_overload_param_count_gap_reports_missing_parameter:114",
+    "missing-parameter",
+    "\n                ---@class Callable\n                ---@overload fun(a: string)\n                ---@overload fun(a: string, b: string, c: string)\n                ---@type Callable\n                local callable\n\n                callable(\"a\", \"b\")\n        ",
+    true
+  ],
+  [
+    "missing_parameter_test:test_generic_required_param_reports_missing_parameter:112",
+    "missing-parameter",
+    "\n                ---@generic T\n                ---@param v T\n                ---@return T\n                local function getBox(v)\n                    return v\n                end\n\n                getBox()\n        ",
+    true
+  ],
+  [
+    "missing_parameter_test:test_generic_return_does_not_make_unknown_param_required:115",
+    "missing-parameter",
+    "\n                ---@generic T\n                ---@param v unknown\n                ---@return T\n                local function getBox(v)\n                    return v\n                end\n\n                getBox()\n        ",
+    false
+  ],
+  [
+    "missing_parameter_test:test_1:65",
+    "missing-parameter",
+    "\n            ---@class A\n            ---@field event fun(aaa: integer)\n\n            ---@type A\n            local a = {\n                event = function()\n                end,\n            }\n        ",
+    false
+  ],
+  [
+    "missing_parameter_test:test_issue_98:72",
+    "missing-parameter",
+    "\n        ---@param callback fun(i?: integer)\n        function foo(callback)\n            callback()\n            callback(1123)\n        end\n        ",
+    false
+  ],
+  [
+    "missing_parameter_test:test_multi_return:76",
+    "missing-parameter",
+    "\n            ---@param a number\n            ---@param b number\n            ---@param c number\n            local function testA(a, b, c)\n            end\n\n            ---@return number\n            ---@return number\n            ---@return string\n            local function testB()\n                return 1, 2, 3, 4, 5\n            end\n\n            testA(1, testB())\n            ",
+    false
+  ],
+  [
+    "missing_parameter_test:test_multi_return:565",
+    "missing-parameter",
+    "\n            ---@param a number\n            ---@param b number\n            ---@param c number\n            local function testA(a, b, c)\n            end\n\n            ---@return number\n            ---@return number\n            local function testB()\n                return 1, 2, 3\n            end\n\n            testA(testB())\n            ",
+    true
+  ],
+  [
+    "missing_parameter_test:test_table_unpack:76",
+    "missing-parameter",
+    "\n            local table = {}\n            ---@generic T\n            ---@param list [T...] | T[] | table<any, T>\n            ---@param i? integer\n            ---@param j? integer\n            ---@return T...\n            function table.unpack(list, i, j) end\n\n            ---@param a number\n            ---@param b number\n            local function test(a,b)\n            end\n\n            ---@type number[]\n            local a = {1,2,3}\n\n            test(table.unpack(a))\n        ",
+    false
+  ],
+  [
+    "missing_parameter_test:test_alias:69",
+    "missing-parameter",
+    "\n            ---@alias Serialization.SupportTypes\n            ---| number\n            ---| nil\n\n            ---@param data Serialization.SupportTypes\n            local function send(data)\n            end\n            send()\n        ",
+    false
+  ],
+  [
+    "missing_parameter_test:test_call_operator_implicit_self:91",
+    "missing-parameter",
+    "\n                ---@class Task\n                local Task = {}\n\n                ---@param callback fun()\n                function Task:await(callback)\n                end\n\n                ---@class TaskFun\n                ---@operator call: Task\n\n                ---@type TaskFun[]\n                local tasks = {}\n\n                tasks[1]():await(function()\n                end)\n        ",
+    false
+  ],
+  [
+    "missing_parameter_test:test_call_overload_named_self_is_not_stripped:104",
+    "missing-parameter",
+    "\n                ---@class Callable\n                ---@overload fun(self: string)\n                ---@type Callable\n                local c\n\n                c()\n        ",
+    true
+  ],
+  [
+    "missing_parameter_test:test_call_overload_named_self_is_not_stripped:390",
+    "missing-parameter",
+    "\n                ---@class Callable\n                ---@overload fun(self: string)\n                ---@type Callable\n                local c\n\n                c(\"x\")\n        ",
+    false
+  ],
+  [
+    "missing_parameter_test:test_call_overload_self_type_is_not_stripped:103",
+    "missing-parameter",
+    "\n                ---@class Callable\n                ---@overload fun(self: self)\n                ---@type Callable\n                local c\n\n                c()\n        ",
+    true
+  ],
+  [
+    "missing_parameter_test:test_call_overload_self_type_is_not_stripped:387",
+    "missing-parameter",
+    "\n                ---@class Callable\n                ---@overload fun(self: self)\n                ---@type Callable\n                local c\n\n                c(c)\n        ",
+    false
+  ],
+  [
+    "need_check_nil_test:test_issue_245:73",
+    "need-check-nil",
+    "\n        local a --- @type table?\n        local _ = (a and a.type == 'change') and a.field\n        ",
+    false
+  ],
+  [
+    "need_check_nil_test:test_issue_402:73",
+    "need-check-nil",
+    "\n            ---@class A\n            local a = {}\n\n            ---@param self table?\n            function a.new(self)\n                if self then\n                    self.a = 1\n                end\n            end\n        ",
+    false
+  ],
+  [
+    "need_check_nil_test:test_issue_895_891:77",
+    "need-check-nil",
+    "\n        local t = {\n        123,\n        234,\n        345,\n        }\n\n        ---@param id number\n        function test(id) end\n\n        for i = 1, #t do\n            test(t[i]) -- expected 'number' but found (123|234|345)?\n        end\n        ",
+    false
+  ],
+  [
+    "need_check_nil_test:test_issue_886:73",
+    "assign-type-mismatch",
+    "\n        ---@type string[]\n        local a = {}\n\n        -- if #a == 0 then return end\n        if not a[1] then return end\n\n        -- ---@type string\n        -- local s = a[1]\n\n        ---@type string\n        local s = a[#a]\n        ",
+    false
+  ],
+  [
+    "need_check_nil_test:test_asserted_index_assignment_prefix_is_not_nil:107",
+    "need-check-nil",
+    "\n        ---@type integer[][]\n        local res\n        res[1][1] = assert(res[1])[2]\n        ",
+    false
+  ],
+  [
+    "need_check_nil_test:test_different_asserted_index_assignment_prefix_still_needs_nil_check:128",
+    "need-check-nil",
+    "\n        ---@type integer[][]\n        local res\n        res[1][1] = assert(res[2])[2]\n        ",
+    true
+  ],
+  [
+    "param_type_check_test:test_issue_216:73",
+    "param-type-mismatch",
+    "\n            ---@alias F1 fun(x: integer):integer\n            do\n                ---@type F1\n                local test = function(x) return x + 1 end\n\n                test(\"wrong type\")\n            end\n        ",
+    true
+  ],
+  [
+    "param_type_check_test:test_issue_82:72",
+    "param-type-mismatch",
+    "\n            ---@generic F: function\n            ---@param _a F|integer\n            ---@param _b? F\n            ---@return F\n            function foo(_a, _b)\n                return _a\n            end\n            foo(function() end)\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_issue_85:72",
+    "param-type-mismatch",
+    "\n        ---@param a table | nil\n        local function foo(a)\n            a = a or {}\n            _ = a.b\n        end\n\n        ---@param a table?\n        local function _bar(a)\n            a = a or {}\n            _ = a.b\n        end\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_issue_84:72",
+    "param-type-mismatch",
+    "\n        ---@param _a string[]\n        local function bar(_a) end\n\n        ---@param a? string[]?\n        local function _foo(a)\n            if not a then\n                a = {}\n            end\n\n            bar(a)\n\n            if not a then\n                a = {}\n            end\n\n            bar(a)\n        end\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_issue_83:72",
+    "param-type-mismatch",
+    "\n        ---@param _t table<any, string>\n        local function foo(_t) end\n\n        foo({})\n        foo({'a'})\n        foo({'a', 'b'})\n\n        local a ---@type string[]\n        foo(a)\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_issue_111:73",
+    "param-type-mismatch",
+    "\n        local Table = {}\n\n        ---@param target table\n        ---@param ... table\n        ---@return table\n        function Table.mergeInto(target, ...)\n            -- Stuff\n        end\n\n        ---@param ... table\n        ---@return table\n        function Table.merge(...)\n            return Table.mergeInto({}, ...)\n        end\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_issue_135:73",
+    "param-type-mismatch",
+    "\n        ---@alias A\n        ---| \"number\" # A number\n\n        ---@param a A\n        local function f(a)\n        end\n\n        f(\"number\")\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_colon_call_and_not_colon_define:95",
+    "param-type-mismatch",
+    "\n            ---@class Test\n            local Test = {}\n\n            ---@param a string\n            function Test.name(a)\n            end\n\n            Test:name()\n        ",
+    true
+  ],
+  [
+    "param_type_check_test:test_colon_call_and_not_colon_define:383",
+    "param-type-mismatch",
+    "\n            ---@class Test\n            local Test = {}\n\n            ---@param ... any\n            function Test.dots(...)\n            end\n\n            Test:dots(\"a\", \"b\", \"c\")\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_bool_as_type:76",
+    "param-type-mismatch",
+    "\n        --- @param _x string|true\n        function foo(_x) end\n\n        foo(true)\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_4:65",
+    "param-type-mismatch",
+    "\n            ---@class D13.Meta\n            ---@field __defineGet fun(self: self, key: string, f: fun(self: self): any)\n\n            ---@class D13.Impl: D13.Meta\n            local impl = {}\n\n            impl:__defineGet(\"value\", function(self)\n                return 1\n            end)\n\n            ",
+    false
+  ],
+  [
+    "param_type_check_test:test_issue_286:73",
+    "param-type-mismatch",
+    "\n                local a --- @type boolean\n                local b --- @type integer?\n                local c = a and b or nil\n                -- type of c is (nil|true), should be (integer|nil)\n                local d = a and b\n                -- type of d is (boolean|nil), should be (false|integer|nil)\n\n                ---@param p integer?\n                local function f1(p)\n                end\n                f1(c)\n\n                ---@param p false|integer|nil\n                local function f2(p)\n                end\n                f2(d)\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_issue_287:73",
+    "param-type-mismatch",
+    "\n                ---@param a table\n                local function f(a)\n                end\n\n                ---@type table?\n                local a\n                a = a or {}\n\n                f(a)\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_issue_336:73",
+    "param-type-mismatch",
+    "\n            --- @param b string\n            --- @param c? boolean\n            --- @param d? string\n            --- @overload fun(b: string, d: string)\n            function foo(b, c, d) end\n\n            foo('number', true)\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_union_type:74",
+    "param-type-mismatch",
+    "\n            ---@class py.Area\n            ---@class py.RecArea: py.Area\n            ---@class py.CirArea: py.Area\n\n            ---@param a py.Area\n            local function test(a)\n            end\n\n            ---@type py.RecArea | py.CirArea\n            local a\n\n            test(a)\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_super_1:71",
+    "param-type-mismatch",
+    "\n                ---@class py.SlotType: integer\n\n                ---@param a py.SlotType\n                local function test(a)\n                end\n\n                ---@type 0|1\n                local a\n\n                test(a)\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_alias_union_enum:80",
+    "param-type-mismatch",
+    "\n                ---@alias EventType\n                ---| GlobalEventType\n                ---| UIEventType\n\n                ---@enum UIEventType\n                local UIEventType = {\n                    ['UI_CREATE'] = \"ET_UI_PREFAB_CREATE_EVENT\",\n                    ['UI_DELETE'] = \"ET_UI_PREFAB_DEL_EVENT\",\n                }\n\n                ---@enum GlobalEventType\n                local GlobalEventType = {\n                    ['GAME_INIT'] = \"ET_GAME_INIT\",\n                    ['GAME_PAUSE'] = \"ET_GAME_PAUSE\",\n                }\n\n                ---@param event_name string\n                local function get_py_event_name(event_name)\n                end\n\n                ---@param a EventType\n                local function test(a)\n                    get_py_event_name(a)\n                end\n\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_alias_union_enum_2:82",
+    "param-type-mismatch",
+    "\n                ---@alias EventType\n                ---| GlobalEventType\n                ---| UIEventType\n\n                ---@enum UIEventType\n                local UIEventType = {\n                    ['UI_CREATE'] = \"ET_UI_PREFAB_CREATE_EVENT\",\n                    ['UI_DELETE'] = \"ET_UI_PREFAB_DEL_EVENT\",\n                }\n\n                ---@enum GlobalEventType\n                local GlobalEventType = {\n                    ['GAME_INIT'] = 1,\n                    ['GAME_PAUSE'] = \"ET_GAME_PAUSE\",\n                }\n\n                ---@param event_name string\n                local function get_py_event_name(event_name)\n                end\n\n                ---@param a EventType\n                local function test(a)\n                    get_py_event_name(a)\n                end\n\n        ",
+    true
+  ],
+  [
+    "param_type_check_test:test_empty_class:75",
+    "param-type-mismatch",
+    "\n                ---@class D4.A: table<integer, string>\n\n                ---@param lua_conf D4.A\n                local function enable_global_lua_trigger(lua_conf) end\n\n                ---@return { on_event: fun(trigger: table,  actor, data), [integer]: string }\n                function new_global_trigger() end\n\n                local a = new_global_trigger()\n\n                enable_global_lua_trigger(a)\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_super_and_enum_1:80",
+    "param-type-mismatch",
+    "\n                ---@enum AbilityType\n                local AbilityType = {\n                    HIDE   = 0,\n                    NORMAL = 1,\n                    COMMON = 2,\n                    HERO   = 3,\n                }\n                ---@class py.AbilityType: integer\n\n                ---@param ability_type py.AbilityType\n                local function a(ability_type) end\n\n                ---@param type AbilityType\n                local function get(type)\n                    local py_list = a(type)\n                end\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_super_and_enum_2:80",
+    "param-type-mismatch",
+    "\n                ---@enum AbilityType\n                local AbilityType = {\n                    HIDE   = \"a\",\n                    NORMAL = 1,\n                    COMMON = 2,\n                    HERO   = 3,\n                }\n                ---@class py.AbilityType: integer\n\n                ---@param ability_type py.AbilityType\n                local function a(ability_type) end\n\n                ---@param type AbilityType\n                local function get(type)\n                    local py_list = a(type)\n                end\n        ",
+    true
+  ],
+  [
+    "param_type_check_test:test_generic_array:77",
+    "param-type-mismatch",
+    "\n            ---@class LocalTimer\n\n            ---@generic V\n            ---@param list V[]\n            ---@return integer\n            local function sort(list) end\n\n            ---@type { need_sort: true?, [integer]: LocalTimer }\n            local queue = {}\n            sort(queue)\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_function_union:78",
+    "param-type-mismatch",
+    "\n                ---@class (partial) D21.A\n                local M\n\n                ---@alias EventType\n                ---| GlobalEventType\n                ---| UIEventType\n\n                ---@enum UIEventType\n                local UIEventType = {\n                    ['UI_CREATE'] = \"ET_UI_PREFAB_CREATE_EVENT\",\n                }\n                ---@enum GlobalEventType\n                local GlobalEventType = {\n                    ['GAME_INIT'] = \"ET_GAME_INIT\",\n                }\n\n                ---@param event_type EventType\n                function M:event(event_type)\n                end\n\n                ---@class (partial) D21.A\n                ---@field event fun(self: self, event: \"游戏-初始化\")\n                ---@field event fun(self: self, event: \"游戏-开始\")\n\n                ---@param p boolean\n                local function test(p)\n                    M:event(p)\n                end\n        ",
+    true
+  ],
+  [
+    "param_type_check_test:test_function_union_2:80",
+    "param-type-mismatch",
+    "\n                ---@class (partial) D21.A\n                local M\n\n                ---@alias EventType\n                ---| GlobalEventType\n                ---| UIEventType\n\n                ---@enum UIEventType\n                local UIEventType = {\n                    ['UI_CREATE'] = \"ET_UI_PREFAB_CREATE_EVENT\",\n                }\n                ---@enum GlobalEventType\n                local GlobalEventType = {\n                    ['GAME_INIT'] = \"ET_GAME_INIT\",\n                }\n\n                ---@param event_type EventType\n                function M:event(event_type)\n                end\n\n                ---@class (partial) D21.A\n                ---@field event fun(self: self, event: \"游戏-初始化\")\n\n                ---@param p EventType\n                local function test(p)\n                    M:event(p)\n                end\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_function_self:77",
+    "param-type-mismatch",
+    "\n                ---@class A\n\n                ---@param init fun(self: self)\n                local function test(init)\n                end\n\n                ---@param superInit fun(self: A)\n                local function declare(superInit)\n                    test(superInit)\n                end\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_int:67",
+    "param-type-mismatch",
+    "\n            ---@param count integer\n            local function loop_count(count)\n            end\n\n            loop_count(45 / 3)\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_self:68",
+    "param-type-mismatch",
+    "\n                ---@class test\n                local A\n\n                function A:stop()\n                end\n\n                local stop = A.stop\n                stop(A)\n            ",
+    false
+  ],
+  [
+    "param_type_check_test:test_issue_841:73",
+    "param-type-mismatch",
+    "\n        --- @class B\n        --- @field cmd string\n\n        --- @class A: B\n        --- @field cmd? string\n\n        --- @param x A\n        local function foo(x)\n        end\n\n        foo({})\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_index_access_with_keyof_alias:93",
+    "param-type-mismatch",
+    "\n            ---@class A\n            ---@field one 1\n\n            ---@alias KeyofA keyof A\n            ---@type A[KeyofA]\n            local tmp\n\n            ---@param v 1\n            local function test(v)\n            end\n\n            test(tmp)\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_call_operator_implicit_self_param_type:102",
+    "param-type-mismatch",
+    "\n                ---@class Iter\n\n                ---@class IterMod\n                ---@operator call: Iter\n\n                ---@type string[]\n                local paths = { \"a\" }\n\n                ---@type IterMod\n                local iter\n\n                local value = iter(paths)\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_colon_call_param_check_uses_receiver_when_member_is_callable:124",
+    "param-type-mismatch",
+    "\n                ---@class Owner\n                ---@field run CallableMethod\n\n                ---@class CallableMethod\n                ---@overload fun(owner: Owner)\n\n                ---@type Owner\n                local owner\n\n                owner:run()\n        ",
+    false
+  ],
+  [
+    "param_type_check_test:test_generic_constraint_arg_to_incompatible_param:108",
+    "param-type-mismatch",
+    "\n            ---@class Animal\n            ---@field name string\n\n            ---@param value string\n            local function takeString(value)\n            end\n\n            ---@generic T: Animal\n            ---@param animal T\n            local function checkAnimal(animal)\n                takeString(animal)\n            end\n        ",
+    true
+  ],
+  [
+    "param_type_check_test:test_generic_constraint_arg_to_incompatible_param:557",
+    "param-type-mismatch",
+    "\n            ---@class Animal\n            ---@field name string\n\n            ---@param value Animal\n            local function takeAnimal(value)\n            end\n\n            ---@generic T: Animal\n            ---@param animal T\n            local function checkAnimal(animal)\n                takeAnimal(animal)\n            end\n        ",
+    false
+  ],
+  [
+    "readonly_check:test_issue_760:73",
+    "read-only",
+    "\n            ---@readonly\n            local errorCode = {}\n\n            errorCode.NOT_FOUND = 10 --- show warnings attempt to modify readonly variables.\n        ",
+    true
+  ],
+  [
+    "redefined_local_test:test_issue_226:73",
+    "redefined-local",
+    "\n                function foo(...)\n                local a = { ... }\n                return function(...)\n                    return { a, { ... } }\n                end\n                end\n        ",
+    false
+  ],
+  [
+    "redefined_local_test:test:63",
+    "redefined-local",
+    "\n                local x = 1\n                local x = 2\n        ",
+    true
+  ],
+  [
+    "redefined_local_test:test:241",
+    "redefined-local",
+    "\n            local function aaa()\n            end\n\n            local function aaa()\n            end\n        ",
+    true
+  ],
+  [
+    "redefined_local_test:test:463",
+    "redefined-local",
+    "\n            local function aaa(a, b)\n            end\n            local a = 2\n            local b = 2\n        ",
+    false
+  ],
+  [
+    "redefined_local_test:test:686",
+    "redefined-local",
+    "\n            ---@class Test\n            local Test = {}\n\n            function Test:test(c)\n            end\n\n            local c = 1\n        ",
+    false
+  ],
+  [
+    "redefined_local_test:test_do_end:70",
+    "redefined-local",
+    "\n                do\n                    local c = 1\n                end\n\n                do\n                    local c = 1\n                end\n                local c = 1\n        ",
+    false
+  ],
+  [
+    "redefined_local_test:test_for:67",
+    "redefined-local",
+    "\n            local function aaa()\n                for a = 1, 1 do\n                    local fora = 1\n                end\n                local fora = 1\n            end\n        ",
+    false
+  ],
+  [
+    "redefined_local_test:test_for:355",
+    "redefined-local",
+    "\n                for k, v in pairs({}) do\n                end\n                for k, v in pairs({}) do\n                end\n        ",
+    false
+  ],
+  [
+    "redefined_local_test:test_issue_481:73",
+    "redefined-local",
+    "\n                local a = function(a) -- 不应该报错, 参数`a`先被定义, 然后再是局部变量`a`\n                end\n        ",
+    false
+  ],
+  [
+    "redefined_local_test:test_issue_481:285",
+    "redefined-local",
+    "\n                local a\n                a = function(a) -- 报错\n                end\n        ",
+    true
+  ],
+  [
+    "redundant_parameter_test:test:63",
+    "redundant-parameter",
+    "\n            ---@class Test\n            local Test = {}\n\n            ---@param a string\n            function Test.name(a)\n            end\n\n            Test:name(\"\")\n        ",
+    true
+  ],
+  [
+    "redundant_parameter_test:test:354",
+    "redundant-parameter",
+    "\n            ---@class Test2\n            local Test = {}\n\n            ---@param a string\n            function Test.name(a)\n            end\n\n            Test.name(\"\", \"\")\n        ",
+    true
+  ],
+  [
+    "redundant_parameter_test:test:650",
+    "redundant-parameter",
+    "\n            ---@class A\n            ---@field event fun()\n\n            ---@type A\n            local a = {\n                event = function(aaa)\n                end,\n            }\n        ",
+    true
+  ],
+  [
+    "redundant_parameter_test:test_1:65",
+    "redundant-parameter",
+    "\n                ---@type fun(...)[]\n                local a = {}\n\n                a[1] = function(ccc, ...)\n                end\n        ",
+    false
+  ],
+  [
+    "redundant_parameter_test:test_dots:68",
+    "redundant-parameter",
+    "\n            ---@class Test\n            local Test = {}\n\n            ---@param a string\n            ---@param ... any\n            function Test.dots(a, ...)\n                print(a, ...)\n            end\n\n            Test.dots(1, 2, 3)\n            Test:dots(1, 2, 3)\n        ",
+    false
+  ],
+  [
+    "redundant_parameter_test:test_function_param:78",
+    "redundant-parameter",
+    "\n                ---@param callback fun()\n                local function with_local(callback)\n                end\n\n                with_local(function(local_player) end)\n        ",
+    true
+  ],
+  [
+    "return_type_mismatch_test:test_issue_220:73",
+    "return-type-mismatch",
+    "\n            --- @class A\n\n            --- @return A?, integer?\n            function bar()\n            end\n\n            --- @return A?, integer?\n            function foo()\n            return bar()\n            end\n        ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_return_type_mismatch:84",
+    "return-type-mismatch",
+    "\n            ---@class diagnostic.Test1\n            local Test = {}\n\n            ---@return number\n            function Test.n()\n                return \"1\"\n            end\n        ",
+    true
+  ],
+  [
+    "return_type_mismatch_test:test_return_type_mismatch:382",
+    "return-type-mismatch",
+    "\n            ---@return string\n            local test = function()\n                return 1\n            end\n        ",
+    true
+  ],
+  [
+    "return_type_mismatch_test:test_return_type_mismatch:616",
+    "return-type-mismatch",
+    "\n            ---@class diagnostic.Test2\n            local Test = {}\n\n            ---@return number\n            Test.n = function ()\n                return \"1\"\n            end\n        ",
+    true
+  ],
+  [
+    "return_type_mismatch_test:test_return_type_mismatch:917",
+    "return-type-mismatch",
+    "\n            ---@return number\n            local function test3()\n                if true then\n                    return \"\"\n                else\n                    return 2, 3\n                end\n                return 2, 3\n            end\n        ",
+    true
+  ],
+  [
+    "return_type_mismatch_test:test_discriminated_union_assignment_keeps_branch_narrowing:117",
+    "return-type-mismatch",
+    "\n            ---@class Foo\n            ---@field kind \"foo\"\n            ---@field a integer\n\n            ---@class Bar\n            ---@field kind \"bar\"\n            ---@field b integer\n\n            ---@param x Foo|Bar\n            ---@return Foo\n            local function test(x)\n                if x.kind == \"foo\" then\n                    x = { kind = \"foo\", a = 1 }\n                    return x\n                end\n\n                return { kind = \"foo\", a = 2 }\n            end\n        ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_discriminated_union_partial_assignment_keeps_branch_narrowing:125",
+    "return-type-mismatch",
+    "\n            ---@class Foo\n            ---@field kind \"foo\"\n            ---@field a integer\n\n            ---@class Bar\n            ---@field kind \"bar\"\n            ---@field b integer\n\n            ---@param x Foo|Bar\n            ---@return Foo\n            local function test(x)\n                if x.kind == \"foo\" then\n                    x = {}\n                    x.kind = \"foo\"\n                    x.a = 1\n                    return x\n                end\n\n                return { kind = \"foo\", a = 2 }\n            end\n        ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_discriminated_union_partial_literal_assignment_keeps_branch_narrowing:133",
+    "return-type-mismatch",
+    "\n            ---@class Foo\n            ---@field kind \"foo\"\n            ---@field a integer\n\n            ---@class Bar\n            ---@field kind \"bar\"\n            ---@field b integer\n\n            ---@param x Foo|Bar\n            ---@return Foo\n            local function test(x)\n                if x.kind == \"foo\" then\n                    x = { kind = \"foo\" }\n                    x.a = 1\n                    return x\n                end\n\n                return { kind = \"foo\", a = 2 }\n            end\n        ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_exact_string_reassignment_in_narrowed_branch_keeps_return_literal:129",
+    "return-type-mismatch",
+    "\n            ---@param x string|number\n            ---@return \"a\"\n            local function test(x)\n                if x == 1 then\n                    x = \"a\"\n                    return x\n                end\n\n                return \"a\"\n            end\n        ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_return_overload_mixed_guards_keep_return_narrowing:114",
+    "return-type-mismatch",
+    "\n            ---@generic T, E\n            ---@param ok boolean\n            ---@param success T\n            ---@param failure E\n            ---@return boolean\n            ---@return T|E\n            ---@return_overload true, T\n            ---@return_overload false, E\n            local function pick(ok, success, failure)\n                if ok then\n                    return true, success\n                end\n                return false, failure\n            end\n\n            ---@param cond boolean\n            ---@return integer\n            local function test(cond)\n                local ok, result = pick(cond, 1, \"err\")\n\n                if ok == false then\n                    error(result)\n                end\n\n                if not ok then\n                    error(result)\n                end\n\n                return result\n            end\n        ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_variadic_return_type_mismatch:93",
+    "return-type-mismatch",
+    "\n            ---@return number, any...\n            local function test()\n                return 1, 2, 3\n            end\n        ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_issue_146:73",
+    "return-type-mismatch",
+    "\n            local function bar()\n                return {}\n            end\n\n            ---@param _f fun():table 测试\n            function foo(_f) end\n\n            foo(function()\n                return bar()\n            end)\n            ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_issue_150:73",
+    "redundant-return-value",
+    "\n            function bar(a)\n                return tonumber(a)\n            end\n            ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_return_dots_syntax_error:88",
+    "syntax-error",
+    "\n            function bar()\n                return ...\n            end\n            ",
+    true
+  ],
+  [
+    "return_type_mismatch_test:test_return_dots_syntax_error:282",
+    "syntax-error",
+    "\n            function bar()\n                local args = {...}\n            end\n            ",
+    true
+  ],
+  [
+    "return_type_mismatch_test:test_issue_167:73",
+    "return-type-mismatch",
+    "\n            --- @return integer?, integer?\n            local function foo()\n            end\n\n            --- @return integer?, integer?\n            local function bar()\n                return foo()\n            end\n            ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_as_return_type:78",
+    "return-type-mismatch",
+    "\n            local function dd()\n                return \"11231\"\n            end\n\n            ---@return integer\n            local function f()\n\n                return dd() ---@as integer\n            end\n        ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_1:65",
+    "return-type-mismatch",
+    "\n                ---@return string?\n                local function a()\n                    ---@type int?\n                    local ccc\n                    return ccc and a() or nil\n                end\n            ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_2:65",
+    "return-type-mismatch",
+    "\n                ---@return any[]\n                local function a()\n                    ---@type table|table<any, any>\n                    local ccc\n                    return ccc\n                end\n            ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_3:65",
+    "return-type-mismatch",
+    "\n                ---@return table<string, {old: any, new: any}>\n                local function test()\n                    ---@type table<string, {old: any, new: any}>|table\n                    local a\n                    return a\n                end\n            ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_issue_343:73",
+    "return-type-mismatch",
+    "\n                --- @return integer, integer\n                function range() return 0, 0 end\n\n                ---@class MyType\n                ---@field [1] integer\n                ---@field [2] integer\n\n                --- @return MyType\n                function foo()\n                return { range() }\n                end\n\n                --- @return MyType\n                function bar()\n                return { 0, 0 }\n                end\n            ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_generic_return_self:83",
+    "return-type-mismatch",
+    "\n                --- @class MockContext<T = string>\n                local M\n\n                --- @return MockContext\n                function M:get()\n                    return self\n                end\n            ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_generic_constraint_return_incompatible_type:107",
+    "return-type-mismatch",
+    "\n            ---@class Animal\n            ---@field name string\n\n            ---@generic T: Animal\n            ---@param animal T\n            ---@return string\n            local function checkAnimal(animal)\n                return animal\n            end\n        ",
+    true
+  ],
+  [
+    "return_type_mismatch_test:test_generic_constraint_return_incompatible_type:485",
+    "return-type-mismatch",
+    "\n            ---@class Animal\n            ---@field name string\n\n            ---@generic T: Animal\n            ---@param animal T\n            ---@return Animal\n            local function checkAnimal(animal)\n                return animal\n            end\n        ",
+    false
+  ],
+  [
+    "return_type_mismatch_test:test_recursive_alias_field_return_before_class:105",
+    "return-type-mismatch",
+    "\n            ---@alias Recursive string | (Recursive[])\n\n            ---@class Container\n            ---@field recurse? Recursive\n\n            local A = {}\n\n            ---@param container? Container\n            ---@return Recursive\n            function A.return_recurse(container)\n                if container and container.recurse then\n                    return container.recurse\n                end\n                return A.return_recurse(container)\n            end\n            ",
+    false
+  ],
+  [
+    "syntax_error_test:test_1:65",
+    "syntax-error",
+    "\n            local function aaa(..., n)\n            end\n        ",
+    true
+  ],
+  [
+    "type_access_modifier:explicit_public_and_internal_access_modifiers_report_inconsistency:125",
+    "inconsistent-type-access-modifier",
+    "\n                ---@class (public) Foo\n                local Foo = {}\n\n                ---@class (internal) Foo\n                local FooInternal = {}\n            ",
+    true
+  ],
+  [
+    "type_access_modifier:implicit_and_explicit_public_access_modifiers_stay_consistent:120",
+    "inconsistent-type-access-modifier",
+    "\n                ---@class Foo\n                local Foo = {}\n\n                ---@class (public) Foo\n                local FooPublic = {}\n            ",
+    false
+  ],
+  [
+    "type_access_modifier:implicit_public_and_internal_access_modifiers_report_inconsistency:125",
+    "inconsistent-type-access-modifier",
+    "\n                ---@class Foo\n                local Foo = {}\n\n                ---@class (internal) Foo\n                local FooInternal = {}\n            ",
+    true
+  ],
+  [
+    "type_access_modifier:file_and_implicit_public_access_modifiers_report_inconsistency:121",
+    "inconsistent-type-access-modifier",
+    "\n                ---@class (file) Foo\n                local Foo = {}\n\n                ---@class Foo\n                local FooPublic = {}\n            ",
+    true
+  ],
+  [
+    "type_access_modifier:partial_internal_access_modifiers_stay_consistent_within_same_workspace:130",
+    "inconsistent-type-access-modifier",
+    "\n                ---@class (partial,internal) Foo\n                local Foo = {}\n\n                ---@class (partial,internal) Foo\n                local FooInternal = {}\n            ",
+    false
+  ],
+  [
+    "type_access_modifier:partial_public_and_internal_access_modifiers_report_inconsistency:124",
+    "inconsistent-type-access-modifier",
+    "\n                ---@class (partial,public) Foo\n                local Foo = {}\n\n                ---@class (partial,internal) Foo\n                local FooInternal = {}\n            ",
+    true
+  ],
+  [
+    "unbalanced_assignments_test:test_2:65",
+    "unbalanced-assignments",
+    "\n            ---@return any\n            local function test()\n            end\n\n            local a, b, c = test()\n            ",
+    false
+  ],
+  [
+    "unbalanced_assignments_test:test_3:65",
+    "unbalanced-assignments",
+    "\n            ---@class D18\n            local M\n            function M:send()\n            end\n            local suc, err = M:send()\n            ",
+    false
+  ],
+  [
+    "undefined_doc_param_test:test_undefined_doc_param:83",
+    "undefined-doc-param",
+    "\n            ---@param a number\n            ---@param b number\n            function bar(a)\n            end\n        ",
+    true
+  ],
+  [
+    "undefined_doc_param_test:test_undefined_doc_param:314",
+    "undefined-doc-param",
+    "\n            ---@param a string\n            ---@param ccc string\n            local d = call(function(a, b, c)\n            end)\n        ",
+    true
+  ],
+  [
+    "undefined_field_test:test_1:65",
+    "undefined-field",
+    "\n                ---@alias std.NotNull<T> T - ?\n\n                ---@generic V\n                ---@param t {[any]: V}\n                ---@return fun(tbl: any):int, std.NotNull<V>\n                function ipairs(t) end\n\n                ---@type {[integer]: string|table}\n                local a = {}\n\n                for i, extendsName in ipairs(a) do\n                    print(extendsName.a)\n                end\n            ",
+    false
+  ],
+  [
+    "undefined_field_test:test:63",
+    "undefined-field",
+    "\n                ---@class diagnostic.test3\n                ---@field private a number\n\n                ---@type diagnostic.test3\n                local test = {}\n\n                local b = test.b\n            ",
+    true
+  ],
+  [
+    "undefined_field_test:test:384",
+    "undefined-field",
+    "\n                ---@class diagnostic.test3\n                ---@field private a number\n                local Test3 = {}\n\n                local b = Test3.b\n            ",
+    true
+  ],
+  [
+    "undefined_field_test:test_enum:68",
+    "undefined-field",
+    "\n                ---@enum diagnostic.enum\n                local Enum = {\n                    A = 1,\n                }\n\n                local enum_b = Enum[\"B\"]\n            ",
+    true
+  ],
+  [
+    "undefined_field_test:test_issue_917:73",
+    "undefined-field",
+    "\n                ---@alias Required917<T> { [K in keyof T]: T[K]; }\n\n                ---@alias SomeMap917 { some_int?: integer, some_str?: string }\n\n                ---@type Required917<SomeMap917>\n                local a\n\n                local _ = a.some_int\n            ",
+    false
+  ],
+  [
+    "undefined_field_test:test_adjacent_alias_generic_scope_for_mapped_type:108",
+    "inject-field",
+    "\n                ---@alias AA<T> true\n                ---@alias FakePartial<T> {[P in keyof T]?: T[P]; }\n\n                ---@type FakePartial<{[1]:boolean}>\n                local tmp\n                tmp[1] = nil\n            ",
+    false
+  ],
+  [
+    "undefined_field_test:test_class_key_to_class_key:86",
+    "undefined-field",
+    "\n                --- @type table<string, integer>\n                local FUNS = {}\n\n                ---@class D10.AAA\n\n                ---@type D10.AAA\n                local Test1\n\n                local a = FUNS[Test1]\n            ",
+    true
+  ],
+  [
+    "undefined_field_test:test_class_key_to_class_key:430",
+    "undefined-field",
+    "\n                ---@generic K, V\n                ---@param t table<K, V> | V[] | {[K]: V}\n                ---@return fun(tbl: any):K, std.NotNull<V>\n                local function pairs(t) end\n\n                ---@class D11.AAA\n                ---@field name string\n                ---@field key string\n                local AAA = {}\n\n                ---@type D11.AAA\n                local a\n\n                for k, v in pairs(AAA) do\n                    if not a[k] then\n                        -- a[k] = v\n                    end\n                end\n            ",
+    false
+  ],
+  [
+    "undefined_field_test:test_2:65",
+    "undefined-field",
+    "\n                local function sortCallbackOfIndex()\n                    ---@type table<string, integer>\n                    local indexMap = {}\n                    return function(v)\n                        return -indexMap[v]\n                    end\n                end\n            ",
+    false
+  ],
+  [
+    "undefined_field_test:test_index_key_define:80",
+    "undefined-field",
+    "\n                local Flags = {\n                    A = {},\n                }\n\n                ---@class (constructor) RefImpl\n                local a = {\n                    [Flags.A] = true,\n                }\n\n                print(a[Flags.A])\n            ",
+    false
+  ],
+  [
+    "undefined_field_test:test_issue_292:73",
+    "undefined-field",
+    "\n            --- @type {head:string}[]?\n            local b\n            ---@diagnostic disable-next-line: need-check-nil\n            _ = b[1].head == 'b'\n            ",
+    false
+  ],
+  [
+    "undefined_field_test:test_issue_317:73",
+    "undefined-field",
+    "\n                --- @class A\n                --- @field [string] string\n                --- @field [integer] integer\n                local foo = {}\n\n                local bar = foo[1]\n            ",
+    false
+  ],
+  [
+    "undefined_field_test:test_index_key_by_string:83",
+    "undefined-field",
+    "\n            ---@enum (key) K1\n            local apiAlias = {\n                Unit         = 'unit_entity',\n            }\n\n            ---@type string?\n            local cls\n            local a = apiAlias[cls]\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_index_key_by_string:413",
+    "undefined-field",
+    "\n            ---@enum (key) K2\n            local apiAlias = {\n                Unit         = 'unit_entity',\n            }\n\n            ---@type string?\n            local cls\n            local a = apiAlias[\"1\" .. cls]\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_index_key_by_string:751",
+    "undefined-field",
+    "\n            ---@enum K3\n            local apiAlias = {\n                Unit         = 'unit_entity',\n            }\n\n            ---@type string?\n            local cls\n            local a = apiAlias[\"Unit1\"]\n        ",
+    true
+  ],
+  [
+    "undefined_field_test:test_unknown_type:76",
+    "undefined-field",
+    "\n                local function test(...)\n                    local args = { ... }\n                    local a = args[1]\n                end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_unknown_type:337",
+    "inject-field",
+    "\n                local function test(...)\n                    local args = { ... }\n                    args[1] = 1\n                end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_g:65",
+    "undefined-field",
+    "\n                print(_G['game_lua_files'])\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_def:67",
+    "inject-field",
+    "\n                ---@class ECABind\n                Bind = {}\n\n                ---@class ECAFunction\n                ---@field call_name string\n                local M = {}\n\n                ---@param func function\n                function M:call(func)\n                    Bind[self.call_name] = function(...)\n                        return\n                    end\n                end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_enum_1:70",
+    "undefined-field",
+    "\n                ---@enum (key) UnitAttr\n                local UnitAttr = {\n                    ['hp_cur'] = 'hp_cur',\n                    ['mp_cur'] = 1,\n                }\n\n                ---@param name UnitAttr\n                local function get(name)\n                    local a = UnitAttr[name]\n                end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_enum_2:70",
+    "undefined-field",
+    "\n            ---@enum AbilityType\n            local AbilityType = {\n                HIDE    = 0,\n                NORMAL  = 1,\n                ['隐藏'] = 0,\n                ['普通'] = 1,\n            }\n\n            ---@alias AbilityTypeAlias\n            ---| '隐藏'\n            ---| '普通'\n\n\n            ---@param name AbilityType | AbilityTypeAlias\n            local function get(name)\n                local a = AbilityType[name]\n            end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_enum_3:70",
+    "undefined-field",
+    "\n            ---@enum (key) PlayerAttr\n            local PlayerAttr = {}\n\n            ---@param key PlayerAttr\n            local function add(key)\n                local a = PlayerAttr[key]\n            end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_enum_alias:74",
+    "undefined-field",
+    "\n                ---@enum EA\n                A = {\n                    ['GAME_INIT'] = \"ET_GAME_INIT\",\n                }\n\n                ---@enum EB\n                B = {\n                    ['GAME_PAUSE'] = \"ET_GAME_PAUSE\",\n                }\n\n                ---@alias EventName EA | EB\n\n                ---@class Event\n                local event = {}\n                event.ET_GAME_INIT = {}\n                event.ET_GAME_PAUSE = {}\n\n\n                ---@param name EventName\n                local function test(name)\n                    local a = event[name]\n                end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_userdata:72",
+    "undefined-field",
+    "\n            ---@type any\n            local value\n            local tp = type(value)\n\n            if tp == 'userdata' then\n                ---@cast value userdata\n                if value['type'] then\n                end\n            end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_has_nil:71",
+    "undefined-field",
+    "\n\n                ---@type table<string, boolean>\n                local includedNameMap = {}\n\n                ---@param name? string\n                local function a(name)\n                    if not includedNameMap[name] then\n                    end\n                end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_super_integer:77",
+    "undefined-field",
+    "\n            ---@type table<integer, string>\n            local t = {}\n\n            ---@class NewKey: integer\n\n            ---@type NewKey\n            local key = 1\n\n            local a = t[key]\n\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_generic_super:77",
+    "undefined-field",
+    "\n            ---@generic Super: string\n            ---@param super? `Super`\n            local function declare(super)\n                ---@type table<string, string>\n                local config\n\n                local superClass = config[super]\n            end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_generic_constraint_unknown_field:96",
+    "undefined-field",
+    "\n            ---@class Animal\n            ---@field name string\n            ---@field age integer\n\n            ---@generic T: Animal\n            ---@param animal T\n            ---@return T\n            function checkAnimal(animal)\n                local a = animal.name\n            end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_generic_constraint_unknown_field:500",
+    "undefined-field",
+    "\n            ---@class Animal\n            ---@field name string\n            ---@field age integer\n\n            ---@generic T: Animal\n            ---@param animal T\n            ---@return T\n            function checkAnimal(animal)\n                local a = animal.test\n            end\n        ",
+    true
+  ],
+  [
+    "undefined_field_test:test_generic_constraint_unknown_field:906",
+    "undefined-field",
+    "\n            ---@generic T\n            ---@param value T\n            local function checkValue(value)\n                local a = value.test\n            end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_generic_constraint_unknown_field:1182",
+    "undefined-field",
+    "\n            ---@generic K: string\n            ---@param key K\n            local function readStringKey(key)\n                ---@type table<string, string>\n                local values\n                local value = values[key]\n            end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_generic_constraint_unknown_field:1546",
+    "undefined-field",
+    "\n            ---@generic K: string\n            ---@param key K\n            local function readIntegerKey(key)\n                ---@type table<integer, string>\n                local values\n                local value = values[key]\n            end\n        ",
+    true
+  ],
+  [
+    "undefined_field_test:test_generic_constraint_unknown_field:1913",
+    "undefined-field",
+    "\n            ---@generic K\n            ---@param key K\n            local function readUnknownKey(key)\n                ---@type table<integer, string>\n                local values\n                local value = values[key]\n            end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_ref_field:73",
+    "undefined-field",
+    "\n                ---@enum ReactiveFlags\n                local ReactiveFlags = {\n                    IS_REF = { '<IS_REF>' },\n                }\n                local IS_REF = ReactiveFlags.IS_REF\n\n                ---@class ObjectRefImpl\n                local ObjectRefImpl = {}\n\n                function ObjectRefImpl.new()\n                    ---@class (constructor) ObjectRefImpl\n                    local self = {\n                        [IS_REF] = true, -- 标记为ref\n                    }\n                end\n\n                ---@param a ObjectRefImpl\n                local function name(a)\n                    local c = a[IS_REF]\n                end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_string_add_enum_key:83",
+    "undefined-field",
+    "\n                ---@class py.GameAPI\n                GameAPI = {}\n\n                function GameAPI.get_kv_pair_value_unit_entity(handle, key) end\n\n                function GameAPI.get_kv_pair_value_unit_name() end\n\n                ---@enum(key) KV.SupportTypeEnum\n                local apiAlias = {\n                    Unit         = 'unit_entity',\n                    UnitKey      = 'unit_name',\n                }\n\n                ---@param lua_type 'boolean' | 'number' | 'integer' | 'string' | 'table' | KV.SupportTypeEnum\n                ---@return any\n                local function kv_load_from_handle(lua_type)\n                    local alias = apiAlias[lua_type]\n                    local api = GameAPI['get_kv_pair_value_' .. alias]\n                end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_if_1:68",
+    "undefined-field",
+    "\n            ---@type table<int, string>\n            local arg = {}\n            if arg['test'] == 'true' then\n            end\n        ",
+    false
+  ],
+  [
+    "undefined_field_test:test_table_generic_value_with_thread_key:99",
+    "undefined-field",
+    "\n                ---@class Box<T>\n                ---@field value T\n\n                ---@class Container\n                ---@field items table<thread, Box<unknown>?>\n                local Container = {}\n\n                ---@param co thread\n                function Container:get(co)\n                    local item = self.items[co]\n                    return item\n                end\n            ",
+    false
+  ],
+  [
+    "undefined_field_test:test_table_generic_value_with_boolean_key:100",
+    "undefined-field",
+    "\n                ---@class Box<T>\n                ---@field value T\n\n                ---@class Container\n                ---@field items table<boolean, Box<unknown>?>\n                local Container = {}\n\n                ---@param key boolean\n                function Container:get(key)\n                    local item = self.items[key]\n                    return item\n                end\n            ",
+    false
+  ],
+  [
+    "unnecessary_assert_test:test_2:65",
+    "unnecessary-assert",
+    "\n            assert(true)\n        ",
+    true
+  ],
+  [
+    "unnecessary_assert_test:test_2:216",
+    "unnecessary-assert",
+    "\n            ---@return integer\n            local function hi()\n              return 1\n            end\n            assert(hi(1))\n            ",
+    true
+  ],
+  [
+    "unnecessary_assert_test:test_2:474",
+    "unnecessary-assert",
+    "\n            assert({}, 'hi')\n            ",
+    true
+  ],
+  [
+    "unnecessary_assert_test:test_2:633",
+    "unnecessary-assert",
+    "\n            ---@type [integer, integer]\n            local enum = {1, 2}\n            assert(enum[2])\n            ",
+    true
+  ],
+  [
+    "unnecessary_assert_test:test_impossible_assert:81",
+    "unnecessary-assert",
+    "\n            assert(false)\n            ",
+    true
+  ],
+  [
+    "unnecessary_assert_test:test_impossible_assert:237",
+    "unnecessary-assert",
+    "\n            assert(nil)\n            ",
+    true
+  ],
+  [
+    "unnecessary_assert_test:test_impossible_assert:391",
+    "unnecessary-assert",
+    "\n            assert(nil and 5)\n            ",
+    true
+  ],
+  [
+    "unnecessary_assert_test:test_impossible_assert:551",
+    "unnecessary-assert",
+    "\n            local a = false ---@type false\n            assert(a)\n            ",
+    true
+  ],
+  [
+    "unnecessary_assert_test:test_impossible_assert:746",
+    "unnecessary-assert",
+    "\n            ---@type integer[]\n            local a = {1,2,3}\n            local b = a[2] ---@type integer|nil\n            if not b then\n              assert(b, \"No second element!\")\n            end\n            ",
+    true
+  ],
+  [
+    "unnecessary_if_test:test_issue_392:73",
+    "unnecessary-if",
+    "\n        local a = false ---@type boolean|nil\n        if a == nil or a then -- Unnecessary `if` statement: this condition is always truthy [unnecessary-if]\n            print('a is not false')\n        end\n        ",
+    false
+  ],
+  [
+    "unnecessary_if_test:test_issue_396:73",
+    "unnecessary-if",
+    "\n        local a = false ---@type 'a'|'b'\n        if a ~= 'a' then -- Unnecessary `if` statement: this condition is always truthy [unnecessary-if]\n        end\n        ",
+    false
+  ],
+  [
+    "unresolved_require_test:test_unresolved_require:82",
+    "unresolved-require",
+    "\n            local a = require(\"missing.module\")\n            ",
+    true
+  ],
+  [
+    "unresolved_require_test:test_non_literal_require:83",
+    "unresolved-require",
+    "\n            local function module_name()\n                return \"missing.module\"\n            end\n            local a = require(module_name)\n            ",
+    false
+  ],
+  [
+    "unused_test:test_749:67",
+    "unused",
+    "\n            --- @alias Timer {start: fun(timer, delay: integer, cb: function), stop: fun()}\n\n            --- @return Timer\n            local new_timer = function() end\n\n\n            local timer --- @type Timer?\n\n            local function foo()\n                timer = timer or new_timer()\n\n                timer:start(100, function()\n                    timer:stop()\n                    timer = nil\n\n                    -- code\n                end)\n            end\n\n            foo()\n        ",
+    false
+  ]
+]

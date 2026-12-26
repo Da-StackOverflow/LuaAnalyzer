@@ -43,6 +43,15 @@ public sealed partial class SemanticBuilder
             var key = expr.FirstToken(TkName) ?? Operands(expr).Skip(1).FirstOrDefault()?.FirstToken(TkString);
             var scope = _root.InnermostAt(expr.Start);
             var receiverType = ResolveAlias(UnwrapModule(InferExpr(receiver, scope)));
+            if (receiverType is NamedType or GenericType && IndexKey(expr) is string fieldName &&
+                ClassMembers.Resolve(receiverType, n => _globals?.FindClass(n) ?? _classByName.GetValueOrDefault(n), FindTypeAlias)
+                    .FirstOrDefault(f => f.Name == fieldName) is { } declared &&
+                CollectAssignValues(expr.Parent).ElementAtOrDefault(Operands(expr.Parent).TakeWhile(n => n.Start < expr.Start).Count()) is { } assigned)
+            {
+                var actualField = InferExpr(assigned, scope);
+                if (!(declared.Optional && actualField == LuaType.Nil) && !FitsDiagnostic(declared.Type, actualField, assigned))
+                    ReportIssue("assign-type-mismatch", assigned.Range, $"Field '{fieldName}' expects '{declared.Type}', got '{actualField}'.");
+            }
             if (receiverType is CRecord or CSequence)
             {
                 LuaType destination = null;
@@ -83,7 +92,7 @@ public sealed partial class SemanticBuilder
             if (key == null || !_emmyrc.IsDiagnosticEnabled("inject-field")) continue;
             var field = SemanticModel.UnquoteLuaString(key.Text);
             var declaration = receiver.SyntaxKind == NameExpr ? VisibleDeclaration(receiver)?.Syntax?.Parent : null;
-            if (declaration != null && FindLeadingDocs(declaration).Any(c => c.FirstChild(DocTagClass) != null)) continue;
+            if (declaration != null && TypeFromDocs(declaration) == null && FindLeadingDocs(declaration).Any(c => c.FirstChild(DocTagClass) != null)) continue;
             var type = receiverType;
             if (type is NullableType nullable) type = nullable.Inner;
             if (type is ObjectType && (declaration == null || TypeFromDocs(declaration) == null)) continue;
@@ -121,7 +130,9 @@ public sealed partial class SemanticBuilder
         var site = Operands(expr).ElementAtOrDefault(1);
         var actual = site == null ? LuaType.String : InferExpr(site, scope);
         if (actual.Equals(LuaType.Unknown) || actual.Equals(LuaType.Any)) return LuaType.Unknown;
-        if (TypeCheck.IsAssignable(key, actual)) return value;
+        actual = DiagnosticBound(actual, expr);
+        if (TypeCheck.IsAssignable(key, actual) || actual is NamedType named && Hierarchy(named.Name)
+            .SelectMany(c => c.BaseTypes).Any(t => TypeCheck.IsAssignable(key, t))) return value;
         MissingRead(expr, receiver, IndexKey(expr)?.ToString() ?? actual.DisplayName);
         return LuaType.Unknown;
     }

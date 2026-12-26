@@ -336,6 +336,10 @@ public sealed class DiagnosticDto
 
 public sealed class PublishDiagnosticsParams
 {
+    [JsonPropertyName("version")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Version { get; set; }
+
     [JsonPropertyName("uri")]
     public string Uri { get; set; } = "";
 

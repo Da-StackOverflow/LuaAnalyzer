@@ -919,6 +919,11 @@ public static class LuaGrammar
         else
         {
             p.PushError("expected '=' for assignment or this is an incomplete statement");
+            if (cm.Kind is LuaSyntaxKind.IndexExpr or LuaSyntaxKind.SafeIndexExpr)
+            {
+                p.Complete(m);
+                return true;
+            }
             p.Undo(m);
             return false;
         }
@@ -1497,8 +1502,8 @@ public static class LuaGrammar
                     var m = p.Precede(cm, LuaSyntaxKind.IndexExpr);
                     if (!ParseIndexStruct(p))
                     {
-                        p.Complete(m);
-                        return false;
+                        cm = p.Complete(m);
+                        return p.CurrentToken == LuaTokenKind.TkEof;
                     }
                     cm = p.Complete(m);
                     break;
@@ -1513,8 +1518,8 @@ public static class LuaGrammar
                     var m = p.Precede(cm, LuaSyntaxKind.IndexExpr);
                     if (!ParseIndexStruct(p))
                     {
-                        p.Complete(m);
-                        return false;
+                        cm = p.Complete(m);
+                        return p.CurrentToken == LuaTokenKind.TkEof;
                     }
                     cm = p.Complete(m);
                     break;

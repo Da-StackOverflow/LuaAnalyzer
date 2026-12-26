@@ -85,15 +85,30 @@ public sealed class GreenNodeBuilder
     public void FinishNode()
     {
         var frame = _parents.Pop();
-        var count = _elements.Count - frame.Start;
-        var children = new GreenElement[count];
-        for (var i = 0; i < count; i++)
+        var start = frame.Start;
+        var end = _elements.Count;
+        bool Trivia(int index)
         {
-            children[i] = _elements[frame.Start + i];
+            var kind = _elements[index].Kind;
+            if (kind.ToToken() is LuaTokenKind.TkWhitespace or LuaTokenKind.TkEndOfLine) return true;
+            if (frame.Kind is LuaSyntaxKind.Comment or LuaSyntaxKind.TypeMultiLineUnion) return false;
+            return kind.ToToken() == LuaTokenKind.TkDocContinue ||
+                kind.ToSyntax() is LuaSyntaxKind.Comment or LuaSyntaxKind.DocDescription;
         }
-
-        _elements.RemoveRange(frame.Start, count);
-        _elements.Add(new GreenNode(frame.Kind, children));
+        if (frame.Kind is LuaSyntaxKind.Block or LuaSyntaxKind.Chunk)
+        {
+            var floor = _parents.TryPeek(out var parent) ? parent.Start : 0;
+            while (start > floor && Trivia(start-1)) start--;
+        }
+        else
+        {
+            while (start < end && Trivia(start)) start++;
+            while (end > start && Trivia(end-1)) end--;
+        }
+        var children = new GreenElement[end-start];
+        _elements.CopyTo(start,children,0,children.Length);
+        _elements.RemoveRange(start,children.Length);
+        _elements.Insert(start,new GreenNode(frame.Kind,children));
     }
 
     public GreenNode Finish()

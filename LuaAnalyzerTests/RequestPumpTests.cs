@@ -1061,6 +1061,89 @@ public class RequestPumpTests : IDisposable
         var args=r[^1]["result"].AsArray().Where(h=>(int)h["kind"]==2);
         Assert.Equal(expected,string.Join(" ",args.Select(h=>(string)h["label"])));
     }
+    RpcMessage ChangeMain(int version, params object[] contentChanges) => Message("textDocument/didChange",null,
+        new {textDocument=new {uri=MainUri,version},contentChanges});
+    RpcMessage MainSymbols() => Message("textDocument/documentSymbol",72,new {textDocument=new {uri=MainUri}});
+    [Theory]
+    [InlineData(1)] [InlineData(4)] [InlineData(5)]
+    public async Task StaleDocument(int version)
+    {
+        await Send(Init(), OpenMain("local initial=1"), ChangeMain(5,new {text="local newest=2"}));
+        var reply=Assert.Single(await Send(ChangeMain(version,new {text="local stale=0"}),MainSymbols()));
+        Assert.Equal("newest",(string)reply["result"][0]["name"]);
+    }
+    [Theory]
+    [InlineData(-1,2)] [InlineData(5,2)] [InlineData(3,3)]
+    public async Task AtomicDocumentBatch(int start,int end)
+    {
+        await Send(Init(),OpenMain("local original=1"));
+        var bad=ChangeMain(3,new {text="--𐐀\nlocal broken=2"},new {range=new {start=new {line=0,character=start},end=new {line=0,character=end}},text="x"});
+        var reply=Assert.Single(await Send(bad,MainSymbols()));
+        Assert.Equal("original",(string)reply["result"][0]["name"]);
+        var retry=await Send(ChangeMain(3,new {text="local corrected=3"}),MainSymbols());
+        Assert.Equal("corrected",(string)retry[^1]["result"][0]["name"]);
+    }
+    [Theory]
+    [InlineData("\r\n")] [InlineData("\n")] [InlineData("\r")]
+    public async Task SequentialDocumentBatch(string newline)
+    {
+        await Send(Init(),OpenMain("local old=0"));
+        var batch=ChangeMain(7,new {text="local x"+newline+"local y=2"},new {range=new {start=new {line=0,character=6},end=new {line=0,character=999}},text="first=1"},new {range=new {start=new {line=1,character=6},end=new {line=1,character=7}},text="second"});
+        var replies=await Send(batch,MainSymbols());
+        Assert.Equal(new[]{"first","second"},replies[^1]["result"].AsArray().Select(x=>(string)x["name"]));
+    }
+    [Theory] [InlineData(true)] [InlineData(false)]
+    public async Task VersionedDiagnostics(bool supported)
+    {
+        var init=Init();
+        init.Params["capabilities"]["textDocument"]=new JsonObject { ["publishDiagnostics"]=new JsonObject { ["versionSupport"]=supported } };
+        var replies=await Send(init,OpenMain("local a=1"),ChangeMain(8,new {text="local b=2"}));
+        var versions=replies.Where(x=>(string)x["method"]=="textDocument/publishDiagnostics").Select(x=>(int?)x["params"]["version"]).ToArray();
+        Assert.Equal(supported ? new int?[]{1,8} : new int?[]{null,null},versions);
+        await Send(Message("textDocument/didClose",null,new {textDocument=new {uri=MainUri}}));
+        Assert.Empty(await Send(ChangeMain(9,new {text="local ghost=1"})));
+        var reopened=await Send(OpenMain("local fresh=1"),ChangeMain(2,new {text="local edited=1"}),MainSymbols());
+        Assert.Equal("edited",(string)reopened[^1]["result"][0]["name"]);
+    }
+    [Theory] [InlineData("success")] [InlineData("error")] [InlineData("stale")] [InlineData("invalid")]
+    public async Task ClientConfiguration(string mode)
+    {
+        var init=Init();
+        init.Params["capabilities"]["workspace"]=new JsonObject { ["configuration"]=true };
+        var startup=await Send(init,Ready(),OpenMain("local x=1\nreturn x"));
+        var request=Assert.Single(startup,x=>(string)x["method"]=="workspace/configuration");
+        var item=Assert.Single(request["params"]["items"].AsArray());
+        Assert.Equal("emmylua",(string)item["section"]);
+        Assert.Equal(new Uri(root.FullName).AbsoluteUri.TrimEnd('/'),((string)item["scopeUri"]).TrimEnd('/'));
+        if(mode=="stale") await Send(Message("workspace/didChangeConfiguration",null,new {settings=new {hint=new {localHint=true}}}));
+        var response=Ack(request,mode=="error");
+        if(mode!="error") response.Result=JsonNode.Parse(mode=="invalid" ? "[42]" : "[{\"hint\":{\"localHint\":false}}]");
+        var result=await Send(response,Message("textDocument/inlayHint",3,new {textDocument=new {uri=MainUri}}));
+        Assert.Equal(mode=="success",result[^1]["result"].AsArray().Count==0);
+        Assert.Empty(await Send(response));
+    }
+    [Fact]
+    public async Task ScopedConfigurationRefresh()
+    {
+        var folders=new[]{"one","two"}.Select(n=>new {name=n,uri=new Uri(root.CreateSubdirectory(n).FullName).AbsoluteUri}).ToArray();
+        var init=Message("initialize",1,new {workspaceFolders=folders,capabilities=new {workspace=new {configuration=true}}});
+        var startup=await Send(init,Ready());
+        var first=Assert.Single(startup,r=>(string)r["method"]=="workspace/configuration");
+        var next=Assert.Single(await Send(Message("workspace/didChangeConfiguration",null,new {settings=new {}})));
+        Assert.NotEqual((string)first["id"],(string)next["id"]);
+        var reply=Ack(next);
+        reply.Result=System.Text.Json.JsonSerializer.SerializeToNode(next["params"]["items"].AsArray().Select(i=>new {hint=new {localHint=((string)i["scopeUri"]).TrimEnd('/').EndsWith("two")}}));
+        await Send(reply);
+        var old=Ack(first); old.Result=JsonNode.Parse("[{},{}]");
+        Assert.Empty(await Send(old));
+        foreach(var folder in folders)
+        {
+            var uri=folder.uri.TrimEnd('/')+"/main.lua";
+            var replies=await Send(Message("textDocument/didOpen",null,new {textDocument=new {uri,version=1,text="local x=1\nreturn x",languageId="lua"}}),
+                Message("textDocument/inlayHint",4,new {textDocument=new {uri}}));
+            Assert.Equal(folder.name=="two",replies[^1]["result"].AsArray().Count>0);
+        }
+    }
     [Fact] public async Task LastRootRemoved()
     {
         var old=(await Send(Init(),Ready()))[1];

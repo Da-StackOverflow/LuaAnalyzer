@@ -48,7 +48,7 @@ public sealed partial class SemanticBuilder
         {
             var tag = comment.FirstChild(DocTagDeprecated);
             if (tag == null) continue;
-            var message = tag.FirstChild(DocDescription)?.GetText().Trim();
+            var message = tag.TagDescription()?.GetText().Trim();
             if (string.IsNullOrWhiteSpace(message)) message = "deprecated";
             foreach (var type in comment.ChildNodes().Where(n => n.SyntaxKind is DocTagClass or DocTagInterface or DocTagAlias or DocTagEnum))
                 if (type.NameText() is { } name) types[name] = message;

@@ -22,6 +22,46 @@ public class FormatterSettingsTests
         Assert.Equal(expected,LuaFormatter.Format(input,width:s.Width,spaces:s.Spaces,maxLineWidth:s.MaxLineWidth,layout:s.Layout));
         Assert.Empty(LuaFormatter.Edits(expected,width:s.Width,spaces:s.Spaces,maxLineWidth:s.MaxLineWidth,layout:s.Layout));
     }
+    [Theory]
+    [InlineData("spacing.space_before_func_paren=true","function foo(a,b)\nreturn a\nend","function foo (a, b)\n    return a\nend")]
+    [InlineData("spacing.space_before_call_paren=true","print(1)","print (1)")]
+    [InlineData("spacing.space_before_lambda_func_paren=true","local f=function(a) return a end","local f = function (a) return a end")]
+    [InlineData("spacing.space_inside_parens=true","local a=(1+2)","local a = ( 1 + 2 )")]
+    [InlineData("spacing.space_inside_braces=true","local t={a=1}","local t = { a = 1 }")]
+    [InlineData("spacing.space_inside_brackets=true","x=t[1]","x = t[ 1 ]")]
+    [InlineData("spacing.space_around_math_operator=false","x=a - -b+c","x = a- -b+c")]
+    [InlineData("spacing.space_around_concat_operator=false","x=a .. b","x = a..b")]
+    [InlineData("spacing.space_around_assign_operator=false","x = a+b","x=a + b")]
+    [InlineData("output.quote_style='double'","local s='hello'","local s = \"hello\"")]
+    [InlineData("output.quote_style='single'","local s=\"it's fine\"","local s = \"it's fine\"")]
+    [InlineData("output.quote_style='single'","local s=\"it\\'s fine\"","local s = 'it\\'s fine'")]
+    [InlineData("output.quote_style='double'","x=[[a'b]]","x = [[a'b]]")]
+    [InlineData("output.insert_final_newline=true\noutput.end_of_line='crlf'","x=1  ","x = 1\r\n")]
+    [InlineData("output.insert_final_newline=false","x=1\n\n","x = 1")]
+    [InlineData("comments.line_comment_min_spaces_before=3","x=1-- hi","x = 1   -- hi")]
+    public void ConfigOutput(string config,string source,string expected)
+    {
+        var settings=FormatterSettings.Parse(config);
+        Assert.Equal(expected,LuaFormatter.Format(source,layout:settings.Layout));
+        Assert.Empty(LuaFormatter.Edits(expected,layout:settings.Layout));
+        Assert.Equal(settings,FormatterSettings.Parse(settings.ToToml()));
+    }
+    [Theory]
+    [InlineData("yaml","indent:\n  width: 2\nspacing: {space_inside_braces: true}")]
+    [InlineData("yml","indent: {width: 2}\nspacing:\n  space_inside_braces: true # test")]
+    [InlineData("toml","indent={width=2}\nspacing={space_inside_braces=true}")]
+    [InlineData("json","{\"indent\":{\"width\":2},\"spacing\":{\"space_inside_braces\":true}}")]
+    public void ConfigFormats(string ext,string data)
+    {
+        var dir=Directory.CreateTempSubdirectory();
+        var path=Path.Combine(dir.FullName,".luafmt."+ext);
+        try {
+            File.WriteAllText(path,data);
+            var s=FormatterSettings.ForFile(Path.Combine(dir.FullName,"x.lua"));
+            Assert.Equal(2,s.Width);
+            Assert.Equal("x = { 1 }",LuaFormatter.Format("x={1}",layout:s.Layout));
+        } finally {File.Delete(path);dir.Delete();}
+    }
     [Fact] public void NearestConfigAndReload()
     {
         var root=Directory.CreateTempSubdirectory("fmt-config-");

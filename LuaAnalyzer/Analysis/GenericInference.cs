@@ -21,7 +21,9 @@ public sealed partial class SemanticBuilder
     {
         var name = type is NamedType or GenericType ? ClassMembers.Name(type) : target == null ? null : ReceiverClassName(target);
         if (name == null || (_classByName.GetValueOrDefault(name) ?? _globals?.FindClass(name)) is not { } cls) return null;
-        var signatures = cls.Operators.Where(op => op.Name == "call").Select(op => op.Operand).OfType<FunctionType>().ToArray();
+        var signatures = cls.Operators.Where(op => op.Name == "call")
+            .Select(op => op.Operand as FunctionType ?? new FunctionType(
+                op.Operand == null ? [] : [new FunctionParam("value", op.Operand)], [op.Result])).ToArray();
         if (signatures.Length == 0) return null;
         var fixedArgs = type is GenericType g ? cls.Generics.Zip(g.Args).ToDictionary(p=>p.First,p=>p.Second) : new Dictionary<string,LuaType>();
         LuaType self = new NamedType(name);
@@ -218,9 +220,9 @@ public sealed partial class SemanticBuilder
         if (fn.TypeParameters.Count == 0) return fn;
         var args = call.FirstChild(LuaSyntaxKind.CallArgList);
         var callee = Operands(call).FirstOrDefault();
-        // Trailing documentation belongs to the callee, not to the argument list.
-        var explicitTypes = callee?.ChildrenOfKind(LuaSyntaxKind.Comment)
-            .Where(n=>n.Range.End <= args?.Start).Select(n=>n.FirstChild(LuaSyntaxKind.DocTagCallGeneric))
+        // Only the comment between this callee and its own argument list applies.
+        var explicitTypes = call.ChildrenOfKind(LuaSyntaxKind.Comment)
+            .Where(n=>n.Start >= callee?.End && n.Range.End <= args?.Start).Select(n=>n.FirstChild(LuaSyntaxKind.DocTagCallGeneric))
             .LastOrDefault(n=>n != null)?.FirstChild(LuaSyntaxKind.DocTypeList)?.ChildNodes().ToArray();
         return BindSlots(fn,ArgumentSlots(call,scope,out _),report,explicitTypes,onMismatch);
     }
@@ -386,7 +388,8 @@ public sealed partial class SemanticBuilder
             UnionType u => LuaType.UnionOf(u.Types.Select(Apply).ToArray()),
             TupleType tuple => new TupleType(tuple.Elements.Select(Apply).ToArray()),
             ObjectType o => new ObjectType(o.Fields.Select(f => new ObjectField(f.Name,Apply(f.ValueType),f.Optional,Apply(f.KeyType),f.ReadOnly) { Definition=f.Definition }).ToArray()),
-            FunctionType f => new FunctionType(f.Params.Select(p => new FunctionParam(p.Name,Apply(p.Type),p.Optional,p.Vararg)).ToArray(),f.Returns.SelectMany(ExpandReturn).ToArray(),f.Async),
+            FunctionType f => new FunctionType(f.Params.Select(p => new FunctionParam(p.Name,Apply(p.Type),p.Optional,p.Vararg)).ToArray(),f.DeclaredReturns.SelectMany(ExpandReturn).ToArray(),f.Async)
+                { ReturnRows = f.ReturnRows.Select(row=>row.SelectMany(ExpandReturn).ToArray()).ToArray() },
             _ => t
         };
         // Resolve callback inputs after all ordinary arguments, even when the callback comes first.

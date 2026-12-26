@@ -82,6 +82,7 @@ public sealed partial class SemanticBuilder
             }
             var target = expected[Math.Min(i, expected.Count - 1)];
             if (target is VariadicType variadic) target = variadic.Inner;
+            if (target.Equals(type)) continue;
             target = ResolveAlias(target);
             if (CheckContainerLiteral(expr, target, _root.InnermostAt(expr.Start), "return-type-mismatch")) continue;
             if (type.Equals(LuaType.Table) && target is NamedType or ObjectType or ArrayType)
@@ -89,7 +90,7 @@ public sealed partial class SemanticBuilder
                 CheckRequiredFields(expr, target);
                 continue;
             }
-            if (!TypeCheck.IsAssignable(target, type) || type is NullableType && !MayBeNil(target) && target != LuaType.Any && target != LuaType.Unknown)
+            if (!FitsDiagnostic(target, type, expr) || type is NullableType && !MayBeNil(target) && target != LuaType.Any && target != LuaType.Unknown)
                 ReportIssue("return-type-mismatch", expr.Range, $"Return value {i + 1}: expected '{target.DisplayName}', got '{type.DisplayName}'.");
         }
     }

@@ -114,11 +114,35 @@ public class GenericInferenceTests
     [InlineData("fun():string,number","fun():any,infer P","number")]
     [InlineData("fun():string","fun():any,infer P","boolean")]
     [InlineData("{a:string,b:number}","{a:infer P,b:infer P}","string | number")]
+    [InlineData("fun(a:string):integer","fun(a:infer P):infer P","integer")]
+    [InlineData("fun(a:string,b:number):integer","fun(a:infer P,b:infer P):infer P","integer")]
+    [InlineData("fun(a:string):number,integer","fun(a:infer P):infer P,infer P","number | integer")]
+    [InlineData("{a:string,b:fun(x:integer)}","{a:infer P,b:fun(x:infer P)}","string")]
+    [InlineData("{a:fun(x:integer),b:string}","{a:fun(x:infer P),b:infer P}","string")]
+    [InlineData("fun(cb:fun(x:string):number)","fun(cb:fun(x:infer P):infer P)","string")]
     public void SignatureCapture(string actual,string pattern,string expected)
     {
         var m=SemanticModel.Analyze($"---@alias Capture<T> T extends ({pattern}) and P or boolean\n---@type Capture<({actual})>\nlocal r");
         Assert.Equal(expected,m.FindSymbol("r").Type.DisplayName);
     }
+    [Theory]
+    [InlineData("any","string","integer,string")]
+    [InlineData("any","any","integer,string")]
+    [InlineData("any","unknown","integer,string")]
+    [InlineData("unknown","integer","string")]
+    [InlineData("unknown","unknown","integer")]
+    [InlineData("unknown","any","integer")]
+    [InlineData("never","string","never")]
+    [InlineData("string","never","string")]
+    [InlineData("any","{x:infer P}","string")]
+    [InlineData("unknown","infer P","integer")]
+    [InlineData("any","infer P","integer")]
+    public void ConditionalSpecialTypes(string input,string pattern,string expected)
+    {
+        var m=SemanticModel.Analyze($"---@alias Check<T> T extends {pattern} and integer or string\n---@type Check<{input}>\nlocal r");
+        Assert.Equal(expected.Split(','),m.FindSymbol("r").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
     [Theory]
     [InlineData("{foo:string}","string")]
     [InlineData("{bar:string}","integer")]
@@ -144,6 +168,19 @@ public class GenericInferenceTests
         Assert.Equal(expected,m.FindSymbol("r").Type.DisplayName);
     }
     [Theory]
+    [InlineData("'a'|'b'","{x:integer}","a:integer,b:integer")]
+    [InlineData("K|'copy'","{x:integer}","copy:integer,x:integer")]
+    [InlineData("K|'copy'","{x:integer,y:string}","copy:integer | string,x:integer,y:string")]
+    [InlineData("'a'|'b'","{x:integer,y:string}","a:integer | string,b:integer | string")]
+    [InlineData("'a'|never","{x:integer}","a:integer")]
+    public void MappedOutputKeys(string output,string input,string expected)
+    {
+        var m=SemanticModel.Analyze("---@alias Spread<T> { [K in keyof T as "+output+"]: T[K]; }\n---@type Spread<"+input+">\nlocal r");
+        var obj=Assert.IsType<ObjectType>(m.FindSymbol("r").Type);
+        Assert.Equal(expected.Split(','),obj.Fields.Select(f=>f.Name+":"+f.ValueType.DisplayName).Order().ToArray());
+    }
+
+    [Theory]
     [InlineData("",true)]
     [InlineData("?",true)]
     [InlineData("+?",true)]
@@ -155,6 +192,37 @@ public class GenericInferenceTests
         Assert.Equal(optional,field.Optional);
         Assert.Equal("string",field.ValueType.DisplayName);
     }
+    [Theory]
+    [InlineData("K")]
+    [InlineData("K|'copy'")]
+    [InlineData("K extends 'x' and K or never")]
+    public void MappedFieldOrigin(string output)
+    {
+        var ws=new Workspace(["/proj"]);
+        var def=ws.AddFile("/proj/base.lua","---@class Base<T>\n---@field x T\nlocal B={}\n---@class Child: Base<string>\nlocal C={}");
+        var use=ws.AddFile("/proj/use.lua","---@alias Copy<T> { [K in keyof T as "+output+"]: T[K]; }\n---@type Copy<Child>\nlocal obj\nlocal v=obj.x");
+        ws.Analyze();
+        var service=new LanguageService(ws);
+        var pos=use.Text.Length-1;
+        Assert.Equal("string",use.Model.FindSymbol("v").Type.DisplayName);
+        Assert.Equal(def.Path,service.GotoDefinition(use.Path,pos)?.FilePath);
+        Assert.Equal(2,service.FindReferences(def.Path,def.Text.IndexOf("x T",StringComparison.Ordinal)).Count);
+    }
+
+    [Theory]
+    [InlineData("{x:integer,y?:string}","",false)]
+    [InlineData("{y?:string,x:integer}","",false)]
+    [InlineData("{x?:integer,y?:string}","",true)]
+    [InlineData("{x:integer,y:string}","+?",true)]
+    [InlineData("{x?:integer,y?:string}","-?",false)]
+    public void MappedCollisionOptional(string input,string modifier,bool expected)
+    {
+        var m=SemanticModel.Analyze("---@alias Fold<T> { [K in keyof T as 'value']"+modifier+": T[K]; }\n---@type Fold<"+input+">\nlocal r");
+        var field=Assert.Single(Assert.IsType<ObjectType>(m.FindSymbol("r").Type).Fields);
+        Assert.Equal(expected,field.Optional);
+        Assert.Equal(new[]{"integer","string"},field.ValueType.DisplayName.Split(" | ").Order().ToArray());
+    }
+
     [Fact]
     public void DirectMap()
     {
@@ -217,7 +285,11 @@ public class GenericInferenceTests
         var root=LuaAnalyzer.Parser.LuaParser.Parse("local r=make--[[@<string>]]()").Root;
         var nodes=root.DescendantsAndSelf().ToArray();
         var tag=Assert.Single(nodes,n=>n.SyntaxKind==LuaAnalyzer.Parser.LuaSyntaxKind.DocTagCallGeneric);
-        Assert.Equal(LuaAnalyzer.Parser.LuaSyntaxKind.NameExpr,tag.Parent.Parent.SyntaxKind);
+        // The original call_generic snapshot places the annotation beside the callee.
+        var call=tag.Parent.Parent;
+        Assert.Equal(LuaAnalyzer.Parser.LuaSyntaxKind.CallExpr,call.SyntaxKind);
+        Assert.Equal(call.FirstChild(LuaAnalyzer.Parser.LuaSyntaxKind.NameExpr).End,tag.Parent.Start);
+        Assert.Equal(call.FirstChild(LuaAnalyzer.Parser.LuaSyntaxKind.CallArgList).Start,tag.Parent.End);
         Assert.Equal("string",tag.FirstChild(LuaAnalyzer.Parser.LuaSyntaxKind.DocTypeList).GetText());
     }
     [Theory]

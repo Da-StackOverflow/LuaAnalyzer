@@ -84,6 +84,8 @@ public static class DocTypeBinder
     private static LuaType BindUnary(SyntaxNode node)
     {
         var inner = Bind(FirstTypeChild(node));
+        if (node.FirstToken(LuaTokenKind.TkMinus) != null && inner is LiteralType { Value: long number })
+            return new LiteralType(-number);
         return node.FirstToken(LuaTokenKind.TkDocKeyOf) is not null
             ? new KeyOfType(inner)
             : inner;

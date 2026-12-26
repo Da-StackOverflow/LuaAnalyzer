@@ -214,11 +214,11 @@ internal static class ClassMembers
             VariadicType v => new VariadicType(Apply(v.Inner)),
             TupleType t => new TupleType(t.Elements.Select(Apply).ToArray()),
             UnionType u => LuaType.UnionOf(u.Types.Select(Apply).ToArray()),
-            ObjectType o => new ObjectType(o.Fields.Select(f => new ObjectField(f.Name, Apply(f.ValueType), f.Optional, Apply(f.KeyType), f.ReadOnly) { Definition=f.Definition }).ToArray())
+            ObjectType o => new ObjectType(o.Fields.Select(f => new ObjectField(f.Name, Apply(f.ValueType), f.Optional, Apply(f.KeyType), f.ReadOnly) { Definition=f.Definition, Constant=f.Constant }).ToArray())
                 { LibrarySites = o.LibrarySites, CallSignature = o.CallSignature == null ? null : (FunctionType)Apply(o.CallSignature),
                   NewIndex = o.NewIndex == null ? null : (FunctionType)Apply(o.NewIndex), OwnKeys = o.OwnKeys, Metatable = o.Metatable, IndexesSelf = o.IndexesSelf, PrototypeFields = o.PrototypeFields },
-            FunctionType f => new FunctionType(f.Params.Select(p => new FunctionParam(p.Name, Apply(p.Type), p.Optional, p.Vararg) { TypeNameSlot=p.TypeNameSlot }).ToArray(), f.Returns.Select(Apply).ToArray(), f.Async)
-                { ReceiverResult = f.ReceiverResult, TypeParameters = f.TypeParameters, GenericDefaults = f.GenericDefaults, NoDiscardMessage = f.NoDiscardMessage, Overloads = f.Overloads.Select(o => (FunctionType)Apply(o)).ToArray() },
+            FunctionType f => new FunctionType(f.Params.Select(p => new FunctionParam(p.Name, Apply(p.Type), p.Optional, p.Vararg) { TypeNameSlot=p.TypeNameSlot }).ToArray(), f.DeclaredReturns.Select(Apply).ToArray(), f.Async)
+                { ReturnRows = f.ReturnRows.Select(row=>row.Select(Apply).ToArray()).ToArray(), ReceiverResult = f.ReceiverResult, TypeParameters = f.TypeParameters, GenericDefaults = f.GenericDefaults, NoDiscardMessage = f.NoDiscardMessage, Overloads = f.Overloads.Select(o => (FunctionType)Apply(o)).ToArray() },
             _ => type
         };
     }

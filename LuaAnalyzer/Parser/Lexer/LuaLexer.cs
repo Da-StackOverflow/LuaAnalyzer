@@ -4,7 +4,7 @@ namespace LuaAnalyzer.Parser;
 
 public sealed class LuaLexer
 {
-    private readonly Reader              _reader;
+    private Reader _reader;
     private readonly LexerConfig         _config;
     private readonly List<LuaParseError> _errors;
     private          LexerState          _state;
@@ -15,11 +15,23 @@ public sealed class LuaLexer
     }
 
     public LuaLexer(Reader reader, LexerConfig config, List<LuaParseError> errors = null)
+        : this(reader, LexerState.Normal, config, errors)
     {
-        _reader = reader;
+    }
+
+    public LuaLexer(Reader reader, LexerState state, LexerConfig config, List<LuaParseError> errors = null)
+    {
+        _reader = reader ?? throw new ArgumentNullException(nameof(reader));
         _config = config;
         _errors = errors;
-        _state = LexerState.Normal;
+        _state = state;
+    }
+
+    public List<LuaTokenData> ContinueWithNewReader(Reader reader)
+    {
+        if (!_reader.IsEof) throw new InvalidOperationException("Previous reader was not exhausted.");
+        _reader = reader ?? throw new ArgumentNullException(nameof(reader));
+        return Tokenize();
     }
 
     public LexerState State => _state;

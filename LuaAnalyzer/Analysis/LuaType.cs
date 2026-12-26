@@ -276,11 +276,38 @@ internal sealed record MethodResult(string ReadField, IReadOnlyDictionary<string
 public sealed class FunctionType : LuaType
 {
     internal IReadOnlyList<FunctionType> UnionBranches { get; init; } = [];
+    internal LuaType[][] ReturnRows { get; init; } = [];
+    internal IReadOnlyList<LuaType> DeclaredReturns { get; }
+    private IReadOnlyList<LuaType> _projectedReturns;
+    internal static LuaType SlotAt(IReadOnlyList<LuaType> row, int index)
+    {
+        if (index < row.Count) return row[index] is VariadicType item ? item.Inner : row[index];
+        return row.LastOrDefault() is VariadicType tail ? tail.Inner : Nil;
+    }
+
+    private IReadOnlyList<LuaType> ProjectRows()
+    {
+        int width = Math.Max(DeclaredReturns.Count, ReturnRows.Max(row => row.Length));
+        LuaType Column(int i)
+        {
+            var values = ReturnRows.Select(row => SlotAt(row, i));
+            if (DeclaredReturns.Count == 0) return UnionOf(values.ToArray());
+            var fallback = SlotAt(DeclaredReturns, i);
+            return UnionOf(values.Where(t => !TypeCheck.IsAssignable(fallback, t)).Prepend(fallback).ToArray());
+        }
+        var columns = Enumerable.Range(0, width).Select(Column).ToList();
+        if (DeclaredReturns.LastOrDefault() is VariadicType || ReturnRows.Any(row => row.LastOrDefault() is VariadicType))
+            columns.Add(new VariadicType(Column(width)));
+        return columns;
+    }
     internal MethodResult ReceiverResult { get; init; }
     public IReadOnlyList<FunctionParam> Params { get; }
-    public IReadOnlyList<LuaType> Returns { get; }
+    public IReadOnlyList<LuaType> Returns => ReturnRows.Length == 0
+        ? DeclaredReturns : _projectedReturns ??= ProjectRows();
     public bool Async { get; }
-    public string NoDiscardMessage { get; init; }
+    private string _noDiscardMessage;
+    public string NoDiscardMessage { get => _noDiscardMessage; init => _noDiscardMessage = value; }
+    internal void MarkNoDiscard() => _noDiscardMessage ??= "no discard";
     public IReadOnlyList<FunctionType> Overloads { get; init; } = [];
     public IReadOnlyDictionary<string, LuaType> GenericDefaults { get; init; } = new Dictionary<string, LuaType>();
     public IReadOnlyDictionary<string, LuaType> TypeParameters { get; init; } = new Dictionary<string, LuaType>();
@@ -288,7 +315,7 @@ public sealed class FunctionType : LuaType
     public FunctionType(IReadOnlyList<FunctionParam> @params, IReadOnlyList<LuaType> returns, bool async = false)
     {
         Params = @params;
-        Returns = returns;
+        DeclaredReturns = returns;
         Async = async;
     }
 
@@ -357,6 +384,7 @@ public sealed class ObjectType : LuaType
 
 public sealed class ObjectField
 {
+    internal object Constant { get; init; }
     internal LuaAnalyzer.Parser.SyntaxToken Definition { get; init; }
     public string Name { get; }
     public LuaType KeyType { get; }
