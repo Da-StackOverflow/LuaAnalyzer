@@ -134,6 +134,9 @@ public sealed partial class SemanticBuilder
 
     private LuaType ExportAllocation(SyntaxNode expr,int before,int allocation)
     {
+        // Context-local and imported allocations are identities, not offsets in this tree.
+        if (allocation < 0 && _exportChoices.ContainsKey(expr.Start))
+            return _choiceSnapshots.GetValueOrDefault((expr.Start,allocation));
         var symbol = VisibleDeclaration(expr);
         var table = Initializer(symbol);
         if (allocation >= 0 && table?.Start != allocation)
@@ -167,6 +170,10 @@ public sealed partial class SemanticBuilder
             else if (!ExportPath(receiver,expr,path)) continue;
             if (ExportKey(index) is not { } key)
             {
+                // A bounded variable key is already reflected in the candidate's flow snapshot.
+                if (_choiceSnapshots.ContainsKey((expr.Start,allocation)) &&
+                    Operands(index).ElementAtOrDefault(1) is { SyntaxKind: NameExpr } variable &&
+                    KnownKey(variable) is string or KeyChoices) continue;
                 if (path.Count == 0) return LuaType.Table;
                 continue;
             }
@@ -182,9 +189,12 @@ public sealed partial class SemanticBuilder
         // Source order identifies declarations, but only the flow state at this return
         // knows which scalar writes survived branch joins and later overwrites.
         var surface = new ObjectType(fields.Values.ToArray()) { IndexesSelf = indexesSelf };
-        if (expr.Parent?.SyntaxKind != ReturnStat || _flowReads.GetValueOrDefault(expr.Start) is not ObjectType snapshot)
-            return surface;
-        surface = ApplyExportSnapshot(surface,snapshot);
+        if (expr.Parent?.SyntaxKind != ReturnStat) return surface;
+        var liveType = _flowReads.GetValueOrDefault(expr.Start);
+        if (_exportChoices.ContainsKey(expr.Start))
+            liveType = _choiceSnapshots.GetValueOrDefault((expr.Start,allocation));
+        if (liveType is not ObjectType snapshot) return surface;
+        surface = ApplyExportSnapshot(surface,snapshot,_exportChoices.ContainsKey(expr.Start));
         if (!_exportReads.TryGetValue(expr.Start,out var root) || !_exportChildren.TryGetValue(expr.Parent.Start,out var edges))
             return surface;
 
@@ -230,22 +240,29 @@ public sealed partial class SemanticBuilder
         return Visit(root,surface,snapshot);
     }
 
-    private static ObjectType ApplyExportSnapshot(ObjectType surface,ObjectType snapshot)
+    private static ObjectType ApplyExportSnapshot(ObjectType surface,ObjectType snapshot,bool candidate)
     {
-        var fields = surface.Fields.Select(declared =>
+        var liveKeys = snapshot.Fields.Select(FieldKey).ToHashSet();
+        var fields = surface.Fields.Where(f => !candidate || f.Name == null || liveKeys.Contains(f.Name) ||
+            f.ValueType is FunctionType).Select(declared =>
         {
             if (declared.Name == null || snapshot.Fields.FirstOrDefault(f => f.Name == declared.Name) is not { } live)
                 return declared;
             LuaType value;
             if (declared.ValueType is ObjectType child && live.ValueType is ObjectType state)
-                value = ApplyExportSnapshot(child,state);
+                value = ApplyExportSnapshot(child,state,candidate);
             else if (declared.ValueType is PrimitiveType or LiteralType or UnionType &&
-                     live.ValueType is PrimitiveType or LiteralType or UnionType && !live.ValueType.Equals(LuaType.Unknown))
+                     live.ValueType is PrimitiveType or LiteralType or UnionType or NullableType && !live.ValueType.Equals(LuaType.Unknown))
                 value = live.ValueType;
             else return declared;
             return new ObjectField(declared.Name,value,live.Optional,declared.KeyType,declared.ReadOnly)
                 { Definition = declared.Definition };
         }).ToArray();
+        if (candidate)
+        {
+            var known = fields.Select(FieldKey).ToHashSet();
+            fields = fields.Concat(snapshot.Fields.Where(f => !known.Contains(FieldKey(f)))).ToArray();
+        }
         return surface.WithExportFields(fields);
     }
 

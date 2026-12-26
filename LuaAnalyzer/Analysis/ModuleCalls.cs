@@ -19,6 +19,7 @@ public sealed partial class SemanticBuilder
         }
         Transfer(source.Functions, dest.Functions);
         Transfer(source.Tables, dest.Tables);
+        dest.CopyChoices(source,symbol);
         Transfer(source.KnownConstants, dest.KnownConstants);
     }
     private readonly Dictionary<Symbol,int> _receivers = [];
@@ -120,6 +121,7 @@ public sealed partial class SemanticBuilder
                 frame.Tables[p] = id;
                 frame[p] = Shape(caller, id);
             }
+            else BindChoice(frame,p,caller,arg);
             if (KnownKey(arg) is { } key) frame.KnownConstants[p] = key;
         }
         foreign._foreignAllocation = (inner, offset) =>
@@ -131,11 +133,16 @@ public sealed partial class SemanticBuilder
         foreign._flowReads = [];
         foreign._keyReads = [];
         var exits = new Dictionary<Point,(LuaType Type,int? Child)[]>();
+        var decisions = new Dictionary<Point,Dictionary<int,ReturnedChoice>>();
+        _returnedChoices.Remove((_context,call.Range));
         var output = foreign.AnalyzeBlock(body, frame, true, (point, edge) =>
-            exits[point] = foreign.CaptureReturns(point.Statement, edge, target.Node, []));
+            exits[point] = foreign.CaptureReturns(point.Statement, edge, target.Node, [],decisions[point] = []));
         if (output == null) return;
-        foreach (var s in caller.Tables.Keys)
+        foreach (var s in caller.Tables.Keys.Union(caller.TableChoices.Keys).ToArray())
+        {
             if (output.TryGetValue(s, out var shape)) caller[s] = shape;
+            caller.CopyChoices(output,s);
+        }
         foreach (var local in locals) ImportBinding(output, caller, local);
         caller.Children.Clear();
         foreach (var (slot,child) in output.Children) caller.Children[slot] = child;
@@ -143,6 +150,7 @@ public sealed partial class SemanticBuilder
         var scope = _root.InnermostAt(call.Start);
         CheckCallArgs(call, Instantiate(signature,call,scope),scope);
         var results = MergeReturns(exits.Values.ToArray());
+        MergeChoiceReturns(_context,call,results,exits,decisions);
         _unpacked[call.Range] = results;
         _sequenceResults[call.Range] = results[0];
     }

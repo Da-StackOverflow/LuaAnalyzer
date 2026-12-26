@@ -4,16 +4,68 @@ namespace LuaAnalyzer.Analysis;
 
 public sealed partial class SemanticBuilder
 {
-    private (LuaType Type, int? Child)[] CaptureReturns(SyntaxNode statement, State state, SyntaxNode owner, Dictionary<int, ClosureTarget> functions)
+    private sealed record ReturnedChoice(int[] Ids, Dictionary<int,LuaType> Shapes);
+    private readonly Dictionary<(int Context,SourceRange Range),Dictionary<int,ReturnedChoice>> _returnedChoices = [];
+
+    private void MergeChoiceReturns(int context,SyntaxNode call,(LuaType Type,int? Child)[] results,
+        Dictionary<Point,(LuaType Type,int? Child)[]> exits,Dictionary<Point,Dictionary<int,ReturnedChoice>> decisions)
+    {
+        var returned = new Dictionary<int,ReturnedChoice>();
+        for (int slot=0;slot<results.Length;slot++)
+        {
+            if (results[slot].Child != null) continue;
+            var variants = new List<ReturnedChoice>();
+            foreach (var (point,path) in exits)
+            {
+                if (slot >= path.Length) break;
+                if (decisions[point].TryGetValue(slot,out var choice)) variants.Add(choice);
+                else if (path[slot].Child is int identity)
+                    variants.Add(new([identity],new() { [identity] = path[slot].Type }));
+                else break;
+            }
+            if (variants.Count != exits.Count || variants.Count == 0) continue;
+            var ids = variants.All(v=>ReferenceEquals(v.Ids,variants[0].Ids)) ? variants[0].Ids :
+                variants.SelectMany(v=>v.Ids).Distinct().Order().ToArray();
+            returned[slot] = new(ids,ids.ToDictionary(id=>id,id=>JoinTableFields(variants
+                .Where(v=>v.Shapes.ContainsKey(id)).Select(v=>v.Shapes[id]).ToArray())));
+        }
+        if (returned.Count != 0) _returnedChoices[(context,call.Range)] = returned;
+    }
+
+    private void BindChoice(State target,Symbol symbol,State input,SyntaxNode expr,int slot=0)
+    {
+        while (expr?.SyntaxKind == ParenExpr) expr = Operands(expr).FirstOrDefault();
+        if (expr?.SyntaxKind == NameExpr && VisibleDeclaration(expr) is { } source)
+        {
+            target.CopyChoices(input,symbol,source);
+            return;
+        }
+        target.ClearChoices(symbol);
+        if (expr?.SyntaxKind != CallExpr || !_returnedChoices.TryGetValue((_context,expr.Range),out var slots) ||
+            !slots.TryGetValue(slot,out var result)) return;
+        target.TableChoices[symbol] = result.Ids;
+        foreach (var (id,shape) in result.Shapes) target.ChoiceShapes[(symbol,id)] = shape;
+    }
+
+    private (LuaType Type, int? Child)[] CaptureReturns(SyntaxNode statement, State state, SyntaxNode owner, Dictionary<int, ClosureTarget> functions, Dictionary<int,ReturnedChoice> choices = null)
     {
         if (statement?.SyntaxKind != ReturnStat) return [];
         var expressions = Operands(statement).ToArray();
         var result = new List<(LuaType, int?)>();
         foreach (var expr in expressions)
         {
+            var origin = expr;
+            while (origin?.SyntaxKind == ParenExpr) origin = Operands(origin).FirstOrDefault();
+            if (choices != null && origin?.SyntaxKind == NameExpr && VisibleDeclaration(origin) is { } source &&
+                state.TableChoices.TryGetValue(source,out var ids))
+                choices[result.Count] = new(ids,ids.ToDictionary(id=>id,id=>state.ChoiceShapes.GetValueOrDefault((source,id),Shape(state,id))));
             if (expr.SyntaxKind is BinaryExpr or UnaryExpr or ParenExpr)
             {
                 EvaluateOperators(expr,state);
+                // Parentheses truncate a forwarded call to its first result only.
+                if (choices != null && origin?.SyntaxKind == CallExpr &&
+                    _returnedChoices.TryGetValue((_context,origin.Range),out var grouped) &&
+                    grouped.TryGetValue(0,out var firstChoice)) choices[result.Count] = firstChoice;
                 if (_sequenceResults.TryGetValue(expr.Range,out var operation))
                 {
                     if (FunctionValue(expr,state) is { } returned) functions[result.Count]=returned;
@@ -30,6 +82,9 @@ public sealed partial class SemanticBuilder
             if (expr.SyntaxKind == CallExpr)
             {
                 ApplyCallEffects(expr, state);
+                if (choices != null && _returnedChoices.TryGetValue((_context,expr.Range),out var nested))
+                    foreach (var (slot,choice) in nested)
+                        if (slot == 0 || expr == expressions[^1]) choices[result.Count+slot] = choice;
                 if (_returnedFunctions.TryGetValue(expr.Range, out var forwarded))
                     foreach (var (slot, function) in forwarded)
                         if (slot == 0 || expr == expressions[^1]) functions[result.Count + slot] = function;

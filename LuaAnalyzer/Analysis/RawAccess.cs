@@ -13,6 +13,15 @@ public sealed partial class SemanticBuilder
         var args = Operands(list).ToArray();
         var write = callee.NameText() == "rawset";
         if (args.Length != (write ? 3 : 2)) return false;
+        if (!write && callee.NameText() == "rawget" && KnownKey(args[1]) is { } readKey &&
+            UnwrapModule(InferExpr(args[0],scope)) is UnionType union && union.Types.All(t => t is ObjectType))
+        {
+            object[] keys = readKey is KeyChoices choices ? choices.Keys.ToArray() : [readKey];
+            result = LuaType.UnionOf(union.Types.Cast<ObjectType>().SelectMany(table => keys.Select(k =>
+                k is string text && table.OwnKeys != null && !table.OwnKeys.Contains(text) ? LuaType.Nil :
+                table.Fields.FirstOrDefault(f => Equals(FieldKey(f),k))?.ValueType ?? LuaType.Nil)).ToArray());
+            return true;
+        }
         if (!write && args[1].SyntaxKind == NameExpr && _keyReads.GetValueOrDefault(args[1].Start) is KeyChoices &&
             UnwrapModule(InferExpr(args[0],scope)) is ObjectType objWithChoices && ChoiceRead(args[1],objWithChoices,true) is { } choice)
         {
@@ -191,7 +200,7 @@ public sealed partial class SemanticBuilder
     private static ObjectField ExactField(object key, LuaType value, bool optional = false) =>
         new(key as string, value, optional, key is long or bool ? new LiteralType(key) : null);
 
-    private static ObjectType WriteField(ObjectType obj, object key, LuaType value)
+    private static ObjectType WriteField(ObjectType obj, object key, LuaType value, SyntaxToken declaration = null)
     {
         var own = obj.OwnKeys?.ToHashSet() ?? obj.Fields.Where(f => f.Name != null).Select(f => f.Name).ToHashSet();
         var fields = obj.Fields.Where(f => !Equals(FieldKey(f), key)).ToList();
@@ -203,7 +212,8 @@ public sealed partial class SemanticBuilder
         else
         {
             if (key is string name) own.Add(name);
-            fields.Add(ExactField(key, value));
+            var definition = obj.Fields.FirstOrDefault(f => Equals(FieldKey(f),key))?.Definition ?? declaration;
+            fields.Add(key is string field && definition != null ? new ObjectField(field,value) { Definition = definition } : ExactField(key,value));
         }
         return new ObjectType(fields) { OwnKeys = own, Metatable = obj.Metatable, PrototypeFields = obj.PrototypeFields,
             NewIndex = obj.NewIndex, CallSignature = obj.CallSignature, IndexesSelf = obj.IndexesSelf };

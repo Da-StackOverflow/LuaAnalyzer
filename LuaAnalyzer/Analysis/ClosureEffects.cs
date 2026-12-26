@@ -35,6 +35,7 @@ public sealed partial class SemanticBuilder
             else map.Remove(to);
         }
         Copy(state.Tables);
+        state.CopyChoices(state,to,from);
         Copy(state.Functions);
         Copy(state.KnownConstants);
     }
@@ -113,6 +114,7 @@ public sealed partial class SemanticBuilder
                     frame[parameter] = arg.SyntaxKind == TableEmptyExpr ? new ObjectType([]) : InitializeTable(arg, frame, caller);
                 }
                 else if (TableIdentity(arg, caller) is int id) frame.Tables[parameter] = id;
+                else BindChoice(frame,parameter,caller,arg);
                 if (closure.Parent?.SyntaxKind == CallArgList && parameter.Type.Equals(LuaType.Unknown) && arg != null &&
                     !frame[parameter].Equals(LuaType.Unknown))
                 {
@@ -137,8 +139,10 @@ public sealed partial class SemanticBuilder
             var paths = new Dictionary<Point, Dictionary<int, ClosureTarget>>();
             if (fn.Cells != null)
                 foreach (var (s, cell) in fn.Cells) CopyBinding(frame, cell, s);
+            var decisions = new Dictionary<Point,Dictionary<int,ReturnedChoice>>();
+            _returnedChoices.Remove((previous,call.Range));
             var output = AnalyzeBlock(body, frame, true, infer ? (p, edge) =>
-                exits[p] = CaptureReturns(p.Statement, edge, closure, paths[p] = []) : null);
+                exits[p] = CaptureReturns(p.Statement, edge, closure, paths[p] = [],decisions[p] = []) : null);
             if (output == null) return;
             if (fn.Cells != null)
                 foreach (var (s, cell) in fn.Cells) CopyBinding(output, s, cell);
@@ -150,8 +154,7 @@ public sealed partial class SemanticBuilder
                 caller[cell] = output[cell];
                 if (output.Tables.TryGetValue(cell, out var table)) caller.Tables[cell] = table;
                 else caller.Tables.Remove(cell);
-                if (output.TableChoices.TryGetValue(cell,out var alternatives)) caller.TableChoices[cell] = alternatives;
-                else caller.TableChoices.Remove(cell);
+                caller.CopyChoices(output,cell);
                 if (output.KnownConstants.TryGetValue(cell, out var constant)) caller.KnownConstants[cell] = constant;
                 else caller.KnownConstants.Remove(cell);
                 if (output.Functions.TryGetValue(cell, out var function)) caller.Functions[cell] = function;
@@ -163,13 +166,13 @@ public sealed partial class SemanticBuilder
                 if (output.TryGetValue(symbol, out var value)) caller[symbol] = value;
                 if (output.Tables.TryGetValue(symbol, out var current)) caller.Tables[symbol] = current;
                 else caller.Tables.Remove(symbol);
-                if (output.TableChoices.TryGetValue(symbol,out var candidateIds)) caller.TableChoices[symbol] = candidateIds;
-                else caller.TableChoices.Remove(symbol);
+                caller.CopyChoices(output,symbol);
             }
             var pending = new Stack<int>(caller.Tables.Values);
             if (infer && exits.Values.Any(path => path.Length > 0))
             {
                 var results = MergeReturns(exits.Values.ToArray());
+                MergeChoiceReturns(previous,call,results,exits,decisions);
                 _unpacked[call.Range] = results;
                 _sequenceResults[call.Range] = results[0];
                 foreach (var item in results)

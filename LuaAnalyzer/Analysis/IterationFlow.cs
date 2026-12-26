@@ -43,7 +43,7 @@ public sealed partial class SemanticBuilder
                 var index = variables[0];
                 var element = variables[1];
                 state.Tables.Remove(element);
-                state.TableChoices.Remove(element);
+                state.ClearChoices(element);
                 state.KnownConstants.Remove(element);
                 state.KnownConstants[index] = key;
                 state[index] = ExactKeyType(key);

@@ -1549,7 +1549,7 @@ public sealed partial class SemanticBuilder
             {
                 var subject = Expand(condition.Subject);
                 if (subject is NamedType pending && !Hierarchy(pending.Name).Any()) return condition;
-                var captures = new Dictionary<string,LuaType>();
+                var captures = new Dictionary<string,(LuaType Covariant,LuaType Contravariant)>();
                 bool AcceptWrapped(LuaType pattern,LuaType actual,bool inverse)
                 {
                     // A nil-compatible wrapped member keeps the original, unsplit binding.
@@ -1618,6 +1618,20 @@ public sealed partial class SemanticBuilder
                     }
                     if (pattern is GenericType p && actual is GenericType a && p.Base.Equals(a.Base))
                         return p.Args.Count == a.Args.Count && p.Args.Zip(a.Args).All(pair=>Accept(pair.First,pair.Second,inverse));
+                    if (!inverse && pattern is GenericType ancestor && actual is NamedType or GenericType or IntersectionType)
+                    {
+                        var matched = false;
+                        foreach (var instance in AncestorInstances(actual,ancestor))
+                        {
+                            // A later argument can invalidate captures from earlier arguments.
+                            var previous = captures;
+                            captures = new(previous);
+                            if (ancestor.Args.Count == instance.Args.Count &&
+                                ancestor.Args.Zip(instance.Args).All(pair => Accept(pair.First,pair.Second))) matched = true;
+                            else captures = previous;
+                        }
+                        if (matched) return true;
+                    }
                     return inverse ? SatisfiesBound(actual,pattern) : SatisfiesBound(pattern,actual);
                 }
                 return Expand(Accept(Expand(condition.Pattern),subject)
@@ -1781,7 +1795,7 @@ public sealed partial class SemanticBuilder
             var expected = p.Type is VariadicType v ? v.Inner : p.Type;
             if (CheckContainerLiteral(site, expected, scope, "param-type-mismatch")) continue;
             if (expected is LiteralType literal && LiteralKey(site) is { } key && Equals(key,literal.Value)) continue;
-            if (expected is NamedType && actual is NamedType or GenericType && SatisfiesBound(expected, actual)) continue;
+            if (expected is NamedType or GenericType && actual is NamedType or GenericType or UnionType or IntersectionType && SatisfiesBound(expected, actual)) continue;
             if (!TypeCheck.IsAssignable(expected, actual))
                 ReportIssue("param-type-mismatch", site.Range, $"Argument {i + 1} type '{TypeCheck.Display(actual)}' is not assignable to '{TypeCheck.Display(expected)}'.");
         }

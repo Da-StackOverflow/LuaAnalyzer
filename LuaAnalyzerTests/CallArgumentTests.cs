@@ -670,6 +670,483 @@ public class CallArgumentTests
         Assert.Null(service.Rename(use.Path,pos,"caption"));
     }
 
+    [Theory]
+    [InlineData("if other then R.title=false end","false,integer,string")]
+    [InlineData("if other then R.title=false else R.title=2 end","false,integer")]
+    [InlineData("local S=R if other then S.title=false end","false,integer,string")]
+    [InlineData("if other then R.title=false end R.title=2","integer")]
+    [InlineData("if other then R.title=false else R.title='x' end","false,string")]
+    public void BranchAliasMutation(string write,string expected)
+    {
+        var ws=new Workspace(["/proj"]);
+        var api=ws.AddFile("/proj/api.lua","local A={title=1} local B={title='s'} local R=A if flag then R=B end "+write+" return R");
+        var use=ws.AddFile("/proj/use.lua","local m=require('api')\nlocal result=m.title");
+        ws.Analyze();
+        var service=new LanguageService(ws);
+        var pos=use.Text.IndexOf("title",StringComparison.Ordinal);
+        Assert.Equal(expected.Split(','),use.Model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
+        Assert.Equal(expected.Split(','),service.Hover(use.Path,pos).Type.DisplayName.Split(" | ").Order().ToArray());
+        Assert.Equal(api.Text.Split("title").Length-1,service.FindReferences(use.Path,pos).Count(r=>r.FilePath==api.Path));
+        Assert.Null(service.Rename(use.Path,pos,"caption"));
+    }
+
+    [Theory]
+    [InlineData("R.data.title=false","false")]
+    [InlineData("if more then R.data.title=false end","false,integer,string")]
+    [InlineData("if more then R.data.title=false else R.data.title=3 end","false,integer")]
+    [InlineData("local S=R if more then S['data'].title=false end","false,integer,string")]
+    public void NestedConditionalMutation(string write,string expected)
+    {
+        var ws=new Workspace(["/proj"]);
+        var api=ws.AddFile("/proj/api.lua","local A={data={title=1}} local B={data={title='s'}} local R=A if flag then R=B end "+write+" return R");
+        var use=ws.AddFile("/proj/use.lua","local m=require('api')\nlocal result=m.data.title");
+        ws.Analyze();
+        var service=new LanguageService(ws);
+        var pos=use.Text.IndexOf("title",StringComparison.Ordinal);
+        Assert.Equal(expected.Split(','),use.Model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
+        Assert.Equal(expected.Split(','),service.Hover(use.Path,pos).Type.DisplayName.Split(" | ").Order().ToArray());
+        Assert.Equal(api.Text.Split("title").Length-1,service.FindReferences(use.Path,pos).Count(r=>r.FilePath==api.Path));
+        Assert.Null(service.Rename(use.Path,pos,"caption"));
+    }
+
+    [Theory]
+    [InlineData("R.title=false","false","false")]
+    [InlineData("if other then R.title=false end","false,integer","false,string")]
+    [InlineData("local S=R if other then S.title=false end","false,integer","false,string")]
+    [InlineData("local function change() if other then R.title=false end end change()","false,integer","false,string")]
+    [InlineData("local function change() R.title=false end change()","false","false")]
+    public void CorrelatedAliasFields(string write,string left,string right)
+    {
+        var ws=new Workspace(["/proj"]);
+        var api=ws.AddFile("/proj/api.lua","local A={kind=1,title=1} local B={kind='b',title='s'} local R=A if flag then R=B end "+write+" return R");
+        ws.Analyze();
+        var branches=Assert.IsType<UnionType>(api.ExportType).Types.Cast<ObjectType>().ToArray();
+        Assert.Equal(2,branches.Length);
+        foreach(var (kind,expected) in new[]{("integer",left),("string",right)})
+        {
+            var branch=Assert.Single(branches,t=>t.Fields.Single(f=>f.Name=="kind").ValueType.DisplayName==kind);
+            Assert.Equal(expected.Split(','),branch.Fields.Single(f=>f.Name=="title").ValueType.DisplayName.Split(" | ").Order().ToArray());
+        }
+    }
+
+    [Theory]
+    [InlineData("R.title=false", "A", "false,integer")]
+    [InlineData("R.title=false", "B", "false,string")]
+    [InlineData("local S=A if other then S=B end S.title=false", "R", "false,integer,string")]
+    [InlineData("local S=A if other then S=C end S.title=false", "R", "false,integer,string")]
+    [InlineData("local S=R R=A S.title=false", "R", "false,integer")]
+    [InlineData("R.title=false R=R", "R", "false")]
+    [InlineData("R.title=false", "C", "true")]
+    [InlineData("R.title=false A.title=3", "A", "integer")]
+    public void ConditionalSourceWrite(string write,string result,string expected)
+    {
+        var ws=new Workspace(["/proj"]);
+        ws.AddFile("/proj/api.lua", "local A={title=1} local B={title='s'} local C={title=true} local R=A if flag then R=B end "+write+" return "+result);
+        var use=ws.AddFile("/proj/use.lua","local m=require('api') local value=m.title");
+        ws.Analyze();
+        Assert.Equal(expected.Split(','),use.Model.FindSymbol("value").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    [Theory]
+    [InlineData("local k='title' R[k]=false","false","string")]
+    [InlineData("local k='title' if other then k='extra' end R[k]=false","false,integer","false,string")]
+    [InlineData("local k='title' if other then k='extra' end local S=R S[k]=false","false,integer","false,string")]
+    [InlineData("local k='extra' R[k]=false","integer","false")]
+    public void ConditionalDynamicWrite(string write,string title,string extra)
+    {
+        var ws=new Workspace(["/proj"]);
+        var api=ws.AddFile("/proj/api.lua","local A={kind=1,title=1,extra='a'} local B={kind='b',title='s',extra=2} local R=A if flag then R=B end "+write+" return R");
+        ws.Analyze();
+        var branches=Assert.IsType<UnionType>(api.ExportType).Types.Cast<ObjectType>().ToArray();
+        Assert.Equal(2,branches.Length);
+        foreach(var obj in branches)
+        {
+            string Field(string key)=>obj.Fields.Single(f=>f.Name==key).ValueType.DisplayName;
+            var kind=Field("kind");
+            Assert.Contains(kind,new[]{"integer","string"});
+            Assert.Equal(title.Replace("integer",kind).Split(','),Field("title").Split(" | ").Order().ToArray());
+            Assert.Equal(extra.Replace("string",kind=="integer"?"string":"integer").Split(','),Field("extra").Split(" | ").Order().ToArray());
+        }
+    }
+
+    [Theory]
+    [InlineData("if other then R.title=1 end",true,"integer?")]
+    [InlineData("if other then R.title=1 else R.title=2 end",false,"integer")]
+    [InlineData("local S=R if other then S.title=1 end",true,"integer?")]
+    [InlineData("R.title=1 if other then R.title=nil end",true,"integer?")]
+    [InlineData("R.title=1 R.title=nil",false,null)]
+    [InlineData("R.title=1 R.title=nil R.title='new'",false,"string")]
+    [InlineData("if false then R.title=1 end",false,null)]
+    public void ConditionalFieldLifetime(string write,bool optional,string expected)
+    {
+        var ws=new Workspace(["/proj"]);
+        var api=ws.AddFile("/proj/api.lua","local A={kind=1} local B={kind='b'} local R=A if flag then R=B end "+write+" return R");
+        ws.Analyze();
+        var branches=Assert.IsType<UnionType>(api.ExportType).Types.Cast<ObjectType>().ToArray();
+        Assert.Equal(2,branches.Length);
+        foreach(var obj in branches)
+        {
+            var field=obj.Fields.SingleOrDefault(f=>f.Name=="title");
+            if(expected==null) { Assert.Null(field); continue; }
+            Assert.NotNull(field);
+            Assert.Equal(optional,field.Optional);
+            if (expected == "integer?")
+                Assert.Equal(new[]{"integer","nil"},Assert.IsType<UnionType>(field.ValueType).Types.Select(t=>t.DisplayName).Order().ToArray());
+            else Assert.Equal(expected,field.ValueType.DisplayName);
+        }
+    }
+
+    [Theory]
+    [InlineData("", "integer,string")]
+    [InlineData("rawset(R,'title',false)", "false")]
+    [InlineData("local S=R rawset(S,'title',false)", "false")]
+    [InlineData("if other then rawset(R,'title',false) end", "false,integer,string")]
+    [InlineData("local k='title' rawset(R,k,false)", "false")]
+    [InlineData("local k='title' if other then k='extra' end rawset(R,k,false)", "false,integer,string")]
+    [InlineData("local function rawset() end rawset(R,'title',false)", "integer,string")]
+    public void ConditionalRawAccess(string write,string expected)
+    {
+        var ws=new Workspace(["/proj"]);
+        ws.AddFile("/proj/api.lua","local A={kind=1,title=1} local B={kind='b',title='s'} local R=A if flag then R=B end "+write+" return R");
+        var use=ws.AddFile("/proj/use.lua","local m=require('api') local direct=m.title local result=rawget(m,'title')");
+        ws.Analyze();
+        foreach(var name in new[]{"direct","result"})
+            Assert.Equal(expected.Split(','),use.Model.FindSymbol(name).Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    [Theory]
+    [InlineData("R.data={title=false}","false")]
+    [InlineData("local S=R S.data={title=false}","false")]
+    [InlineData("if other then R.data={title=false} end","false,integer,string")]
+    [InlineData("rawset(R.data,'title',false)","false")]
+    [InlineData("local old=R.data R.data={title=false} old.title=3","false")]
+    public void ConditionalChildReplacement(string write,string expected)
+    {
+        var ws=new Workspace(["/proj"]);
+        ws.AddFile("/proj/api.lua","local A={data={title=1}} local B={data={title='s'}} local R=A if flag then R=B end "+write+" return R");
+        var use=ws.AddFile("/proj/use.lua","local m=require('api') local result=m.data.title");
+        ws.Analyze();
+        Assert.Equal(expected.Split(','),use.Model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    [Theory]
+    [InlineData("local function f(x) x.title=false end f(R)","false")]
+    [InlineData("local function f(x) x.title=false end f((R))","false")]
+    [InlineData("local function f(x) rawset(x,'title',false) end f(R)","false")]
+    [InlineData("local function f(x) if other then x.title=false end end f(R)","false,integer,string")]
+    [InlineData("local function f(x) x={} x.title=false end f(R)","integer,string")]
+    [InlineData("local function f(x) return x end local S=f(R) S.title=false","false")]
+    [InlineData("local function f() return R end local S=f() S.title=false","false")]
+    [InlineData("local function f(x) return function() x.title=false end end local g=f(R) g()","false")]
+    [InlineData("local function f(x) return x end local function g(x) return f(x) end local S=g(R) S.title=false","false")]
+    [InlineData("local function f(x) return 1,x end local _,S=f(R) S.title=false","false")]
+    [InlineData("local function f(x) return x,x end local S,T=f(R) T.title=false","false")]
+    [InlineData("local function f(x) return x end local S=(f(R)) S.title=false","false")]
+    [InlineData("local function f(x) if other then return x end return x end local S=f(R) S.title=false","false")]
+    [InlineData("local function f(x) return x end local S=f(R) local T=f(A) S.title=false","false")]
+    [InlineData("local function f(x) return x end local function g(x) return (f(x)) end local S=g(R) S.title=false","false")]
+    [InlineData("local function f(x) return 1,x end local function g(x) return 2,f(x) end local a,b,S=g(R) S.title=false","false")]
+    [InlineData("local function f(x) return x end local function g(x) return (f(x)),1 end local S=g(R) S.title=false","false")]
+    [InlineData("local function f(x) return x end local function g(x) return 1,(f(x)) end local a,S=g(R) S.title=false","false")]
+    public void ConditionalCallFlow(string body,string expected)
+    {
+        var ws=new Workspace(["/proj"]);
+        ws.AddFile("/proj/api.lua","local A={title=1} local B={title='s'} local R=A if flag then R=B end "+body+" return R");
+        var use=ws.AddFile("/proj/use.lua","local m=require('api') local result=m.title");
+        ws.Analyze();
+        Assert.Equal(expected.Split(','),use.Model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    [Theory]
+    [InlineData("if flag then return A end return B")]
+    [InlineData("if flag then return B else return A end")]
+    [InlineData("local R=A if flag then R=B end return R")]
+    [InlineData("if flag then return A end if other then return B end return A")]
+    public void ConditionalFunctionPaths(string body)
+    {
+        var ws=new Workspace(["/proj"]);
+        ws.AddFile("/proj/api.lua","local A={kind=1,title=1} local B={kind='b',title='s'} local function choose() "+body+" end local R=choose() R.title=false return R");
+        var use=ws.AddFile("/proj/use.lua","local m=require('api') local result=m.title local kind=m.kind");
+        ws.Analyze();
+        Assert.Equal("false",use.Model.FindSymbol("result").Type.DisplayName);
+        Assert.Equal(new[]{"integer","string"},use.Model.FindSymbol("kind").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    [Theory]
+    [InlineData("return function(x) x.title=false end","f(R)","false")]
+    [InlineData("return function(x) if other then x.title=false end end","f(R)","false,integer,string")]
+    [InlineData("return function(x) rawset(x,'title',false) end","f(R)","false")]
+    [InlineData("return function(x) x={} x.title=false end","f(R)","integer,string")]
+    [InlineData("return function(x) return x end","local S=f(R) S.title=false","false")]
+    [InlineData("return function(x) return 1,x end","local _,S=f(R) S.title=false","false")]
+    [InlineData("return {set=function(x) x.title=false end}","f.set(R)","false")]
+    [InlineData("return function(x) return x end","local S=f((R)) S.title=false","false")]
+    public void ImportedCandidateFlow(string module,string call,string expected)
+    {
+        var ws=new Workspace(["/proj"]);
+        ws.AddFile("/proj/lib.lua",module);
+        ws.AddFile("/proj/api.lua","local f=require('lib') local A={title=1} local B={title='s'} local R=A if flag then R=B end "+call+" return R");
+        var use=ws.AddFile("/proj/use.lua","local m=require('api') local result=m.title");
+        ws.Analyze();
+        Assert.Equal(expected.Split(','),use.Model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    [Theory]
+    [InlineData(false,false,false)]
+    [InlineData(false,true,false)]
+    [InlineData(true,false,false)]
+    [InlineData(true,true,false)]
+    [InlineData(false,false,true)]
+    [InlineData(true,false,true)]
+    [InlineData(false,true,true)]
+    [InlineData(true,true,true)]
+    public void CandidateFactoryIsolation(bool imported,bool split,bool second)
+    {
+        var ws=new Workspace(["/proj"]);
+        var factory="function() local A={kind=1,title=1} local B={kind='b',title='s'} "+(split?"if flag then return A end return B":"local R=A if flag then R=B end return R")+" end";
+        if(imported) ws.AddFile("/proj/lib.lua","return "+factory);
+        ws.AddFile("/proj/api.lua","local f="+(imported?"require('lib')":factory)+" local X=f() local Y=f() X.title=false return "+(second?"Y":"X"));
+        var use=ws.AddFile("/proj/use.lua","local m=require('api') local result=m.title local kind=m.kind");
+        ws.Analyze();
+        Assert.Equal(second?new[]{"integer","string"}:new[]{"false"},use.Model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
+        Assert.Equal(new[]{"integer","string"},use.Model.FindSymbol("kind").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    [Theory]
+    [InlineData("m.set()", "false")]
+    [InlineData("local x=m.get() x.title=false", "false")]
+    [InlineData("local x=m.get() local y=m.get() y.title=false", "false")]
+    [InlineData("local x=m.get() x.title=false m.reset()", "integer")]
+    [InlineData("m.set() m.reset()", "integer")]
+    public void ImportedPrivateChoice(string action,string expected)
+    {
+        var ws=new Workspace(["/proj"]);
+        ws.AddFile("/proj/lib.lua","local A={title=1} local B={title='s'} local R=A if flag then R=B end return {get=function() return R end,set=function() R.title=false end,reset=function() R={title=1} end}");
+        ws.AddFile("/proj/api.lua","local m=require('lib') "+action+" local result=m.get() return result");
+        var use=ws.AddFile("/proj/use.lua","local a=require('api') local value=a.title");
+        ws.Analyze();
+        Assert.Equal(expected,use.Model.FindSymbol("value").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("Callable|string","value()")]
+    [InlineData("Box<Callable>","value()")]
+    [InlineData("Box<Callable|string>","value()")]
+    [InlineData("{run:Callable|string}","value.run()")]
+    [InlineData("{run:Box<Callable>}","value.run()")]
+    public void CallableSelfProjection(string type,string call)
+    {
+        var model=SemanticModel.Analyze("---@class Callable\n---@overload fun():self\nlocal C={}\n---@alias Box<T> T\n---@type "+type+"\nlocal value\nlocal result="+call);
+        Assert.Equal("Callable",model.FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("U: string","integer","1","string")]
+    [InlineData("U = string","integer","1","string")]
+    [InlineData("U = boolean","U","1","integer")]
+    [InlineData("U: number","integer","1","number")]
+    public void HigherOrderCallableFallback(string generic,string param,string arg,string expected)
+    {
+        var model=SemanticModel.Analyze("---@generic T, R\n---@param f fun(...: T...): R\n---@param ... T...\n---@return R\nlocal function apply(f,...) return f(...) end\n---@generic "+generic+"\n---@param n "+param+"\n---@return U\nlocal function cb(n) end\nlocal result=apply(cb,"+arg+")");
+        Assert.Equal(expected,model.FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("produce", "boolean,integer,string")]
+    [InlineData("wrap,produce", "boolean,boolean,integer,string")]
+    [InlineData("wrap,wrap,produce", "boolean,boolean,boolean,integer,string")]
+    [InlineData("take,1", "boolean,integer")]
+    [InlineData("take,box.missing", "boolean,integer")]
+    [InlineData("function() return 1,'s' end", "boolean,integer,string")]
+    [InlineData("function(x) return x,'s' end,1", "boolean,integer,string")]
+    [InlineData("function() return false,1 end", "boolean,false,integer")]
+    [InlineData("function() return 1 end", "boolean,integer,nil")]
+    [InlineData("function() if flag then return 1,'s' end return 2 end", "boolean,integer,string | nil")]
+    [InlineData("function() if flag then return 1,'s' else return 2,'t' end end", "boolean,integer,string")]
+    [InlineData("function() return produce() end", "boolean,integer,string")]
+    [InlineData("function() return false,produce() end", "boolean,false,integer,string")]
+    [InlineData("function() return (produce()) end", "boolean,integer,nil")]
+    [InlineData("function() if false then return 'bad' end return 1 end", "boolean,integer")]
+    [InlineData("function() if 0 then return 1 end return 'bad' end", "boolean,integer")]
+    [InlineData("function() if flag then return 1 end end", "boolean,integer | nil")]
+    [InlineData("function() goto done do return 'bad' end ::done:: return 1 end", "boolean,integer")]
+    [InlineData("function() if flag then return 1 end error('bad') end", "boolean,integer")]
+    public void HigherOrderReturnPack(string args,string expected)
+    {
+        var model=SemanticModel.Analyze("---@generic T, R\n---@param f fun(...: T...): R...\n---@param ... T...\n---@return boolean, R...\nlocal function wrap(f,...) return true,f(...) end\n---@return integer,string\nlocal function produce() return 1,'s' end\n---@param x integer\n---@return integer\nlocal function take(x) return x end\nlocal box={}\nlocal a,b,c,d,e=wrap("+args+")");
+        var types=expected.Split(',');
+        Assert.Equal(types,"abcde".Take(types.Length).Select(c=>model.FindSymbol(c.ToString()).Type.DisplayName).ToArray());
+    }
+
+    [Theory]
+    [InlineData("1","integer",false)]
+    [InlineData("'s'","string",false)]
+    [InlineData("false","boolean",false)]
+    [InlineData("1","integer",true)]
+    [InlineData("'s'","string",true)]
+    [InlineData("false","boolean",true)]
+    public void ForwardedOverload(string arg,string expected,bool rest)
+    {
+        var wrapper=rest?"---@param f fun(...: A...): R\n---@param ... A...\n---@return R\nlocal function apply(f,...) return f(...) end":"---@param f fun(x:A):R\n---@param x A\n---@return R\nlocal function apply(f,x) return f(x) end";
+        var model=SemanticModel.Analyze("---@generic A,R\n"+wrapper+"\n---@overload fun(x:integer):integer\n---@overload fun(x:string):string\n---@param x any\n---@return boolean\nlocal function run(x) end\nlocal result=apply(run,"+arg+")");
+        Assert.Equal(expected,model.FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("fun(x:integer,y:number):number","source.missing","number,string")]
+    [InlineData("fun(x:integer):integer","source.missing","string")]
+    [InlineData("fun(x:string,y:number):number","source.missing","string")]
+    [InlineData("fun(x:integer,y:number):number","'s'","string")]
+    [InlineData("fun(x:integer,y:number):number","2.5","number")]
+    [InlineData("fun(x:integer,y:number):number","false","unknown")]
+    public void ForwardedTail(string overload,string arg,string expected)
+    {
+        var model=SemanticModel.Analyze("---@generic A,B,R\n---@param f fun(x:A,y:B):R\n---@param x A\n---@param y B\n---@return R\nlocal function apply(f,x,y) return f(x,y) end\n---@overload "+overload+"\n---@param x integer\n---@param y string\n---@return string\nlocal function run(x,y) end\n---@type table\nlocal source\nlocal result=apply(run,1,"+arg+")");
+        Assert.Equal(expected.Split(','),model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    [Theory]
+    [InlineData("fun():integer","integer")]
+    [InlineData("fun():unknown","unknown")]
+    [InlineData("fun(x:integer):unknown","integer")]
+    [InlineData("fun(x:string):unknown","string")]
+    [InlineData("fun(x:boolean):unknown","boolean")]
+    public void ForwardedCallbackShape(string type,string expected)
+    {
+        var model=SemanticModel.Analyze("---@generic A,R\n---@param f fun(x:A):R\n---@param x A\n---@return R\nlocal function apply(f,x) return f(x) end\n---@overload fun<T>(cb:fun():T):T\n---@overload fun<T>(cb:fun(x:integer):T):integer\n---@overload fun<T>(cb:fun(x:string):T):string\n---@param cb function\n---@return boolean\nlocal function run(cb) end\n---@type "+type+"\nlocal cb\nlocal result=apply(run,cb)");
+        Assert.Equal(expected,model.FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("source.missing","string,unknown")]
+    [InlineData("'text'","string")]
+    [InlineData("1","unknown")]
+    public void ForwardedUnknownReturn(string arg,string expected)
+    {
+        var model=SemanticModel.Analyze("---@generic A,R\n---@param f fun(x:A):R\n---@param x A\n---@return R\nlocal function apply(f,x) return f(x) end\n---@overload fun(x:integer):unknown\n---@param x string\n---@return string\nlocal function run(x) end\n---@type table\nlocal source\nlocal result=apply(run,"+arg+")");
+        Assert.Equal(expected.Split(','),model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    [Theory]
+    [InlineData("false","unknown")]
+    [InlineData("1","integer")]
+    [InlineData("'text'","string")]
+    [InlineData("source.missing","integer,string")]
+    public void ForwardedUnionDomain(string arg,string expected)
+    {
+        var model=SemanticModel.Analyze("---@generic A,R\n---@param f fun(x:A):R\n---@param x A\n---@return R\nlocal function apply(f,x) return f(x) end\n---@alias NumFn fun(x:integer):integer\n---@alias StrFn fun(x:string):string\n---@type NumFn|StrFn\nlocal run\n---@type table\nlocal source\nlocal result=apply(run,"+arg+")");
+        Assert.Equal(expected.Split(','),model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    private const string GenericBases = "---@class Parent<T>\n---@field value T\nlocal P={}\n---@class Mid<U>: Parent<U>\nlocal M={}\n---@class Left: Mid<string>\nlocal L={}\n---@class Right: Mid<integer>\nlocal R={}\n---@class Both: Left, Right\nlocal B={}\n---@class ArrayChild<V>: Parent<V[]>\nlocal A={}\n---@class Loop<T>: Loop<T[]>\nlocal C={}\n";
+
+    [Theory]
+    [InlineData("Left","string",true)]
+    [InlineData("Left","integer",false)]
+    [InlineData("Mid<integer>","integer",true)]
+    [InlineData("Both","integer",true)]
+    [InlineData("Both","string",true)]
+    [InlineData("Both","boolean",false)]
+    [InlineData("ArrayChild<string>","string[]",true)]
+    [InlineData("Loop<integer>","integer",false)]
+    public void GenericAncestorConstraint(string type,string argument,bool valid)
+    {
+        var model=SemanticModel.Analyze(GenericBases+"---@generic X: Parent<"+argument+">\n---@param x X\n---@return X\nlocal function keep(x) return x end\n---@type "+type+"\nlocal obj\nlocal result=keep(obj)");
+        Assert.Equal(!valid,model.Diagnostics.Any(d=>d.Code=="generic-constraint-mismatch"));
+    }
+
+    [Theory]
+    [InlineData("Left","string")]
+    [InlineData("Mid<integer>","integer")]
+    [InlineData("Both","integer,string")]
+    [InlineData("ArrayChild<string>","string[]")]
+    public void GenericAncestorInference(string type,string expected)
+    {
+        var model=SemanticModel.Analyze(GenericBases+"---@generic X\n---@param x Parent<X>\n---@return X\nlocal function get(x) return x.value end\n---@type "+type+"\nlocal obj\nlocal result=get(obj)");
+        Assert.Equal(expected.Split(','),model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
+        Assert.DoesNotContain(model.Diagnostics,d=>d.Code=="param-type-mismatch");
+    }
+
+    [Theory]
+    [InlineData("Left","string")]
+    [InlineData("Right","integer")]
+    [InlineData("ViaAlias","integer")]
+    [InlineData("ViaDefault","string")]
+    [InlineData("ViaCycle","integer")]
+    [InlineData("Loop<string>","boolean")]
+    [InlineData("Parent<integer>","integer")]
+    public void AncestorOverloadAcrossFiles(string type,string expected)
+    {
+        var ws=new Workspace(["/proj"]);
+        ws.AddFile("/proj/base.lua",GenericBases+"---@alias Forward<U> Mid<U>\n---@class ViaAlias: Forward<integer>\nlocal V={}\n---@class DefaultMid<T=string>: Parent<T>\nlocal D={}\n---@class ViaDefault: DefaultMid\nlocal E={}\n---@class ViaCycle: Loop<string>, Right\nlocal F={}");
+        var use=ws.AddFile("/proj/use.lua","---@overload fun(x:Parent<string>):string\n---@overload fun(x:Parent<integer>):integer\n---@param x any\n---@return boolean\nlocal function classify(x) end\n---@type "+type+"\nlocal obj\nlocal result=classify(obj)");
+        ws.Analyze();
+        Assert.Equal(expected,use.Model.FindSymbol("result").Type.DisplayName);
+        Assert.DoesNotContain(use.Model.Diagnostics,d=>d.Code=="param-type-mismatch");
+    }
+
+    [Theory]
+    [InlineData("Left","string")]
+    [InlineData("Right","integer")]
+    [InlineData("Both","integer,string")]
+    [InlineData("ArrayChild<integer>","integer[]")]
+    [InlineData("Loop<string>","never")]
+    [InlineData("Parent<integer>","integer")]
+    [InlineData("Left|Right","integer,string")]
+    public void AncestorConditionalCapture(string type,string expected)
+    {
+        var model=SemanticModel.Analyze(GenericBases+"---@alias Extract<T> T extends Parent<infer V> and V or never\n---@type Extract<"+type+">\nlocal result");
+        Assert.Equal(expected.Split(','),model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    private const string PairBases = "---@class Pair<K,V>\nlocal P={}\n"
+        + "---@class First: Pair<string,integer>\nlocal F={}\n---@class Second: Pair<boolean,string>\nlocal S={}\n"
+        + "---@class Mixed: First, Second\nlocal M={}\n---@class Reverse<A,B>: Pair<B,A>\nlocal R={}\n"
+        + "---@alias Forward<X> Reverse<X,string>\n---@class Via: Forward<boolean>\nlocal V={}\n"
+        + "---@class DefaultPair<A,B=A>: Pair<A,B>\nlocal D={}\n";
+
+    [Theory]
+    [InlineData("Mixed","infer X,string","X","boolean")]
+    [InlineData("Mixed","infer X,integer","X","string")]
+    [InlineData("Mixed","infer X,boolean","X","never")]
+    [InlineData("Mixed","infer X,infer Y","Y","integer,string")]
+    [InlineData("First","infer X,infer X","X","integer,string")]
+    [InlineData("Reverse<integer,boolean>","infer X,infer Y","X","boolean")]
+    [InlineData("Via","string,infer X","X","boolean")]
+    [InlineData("DefaultPair<integer>","integer,infer X","X","integer")]
+    [InlineData("First&Second","infer X,string","X","boolean")]
+    public void AncestorPairCapture(string type,string pattern,string result,string expected)
+    {
+        var ws=new Workspace(["/proj"]);
+        ws.AddFile("/proj/base.lua",PairBases);
+        ws.AddFile("/proj/types.lua",$"---@alias Extract<T> T extends Pair<{pattern}> and {result} or never\n");
+        var use=ws.AddFile("/proj/use.lua",$"---@type Extract<{type}>\nlocal value");
+        ws.Analyze();
+        Assert.Equal(expected.Split(','),use.Model.FindSymbol("value").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    [Theory]
+    [InlineData("string","boolean")]
+    [InlineData("integer","string")]
+    public void AncestorPairInference(string filter,string expected)
+    {
+        var model=SemanticModel.Analyze(PairBases+$"---@generic X\n---@param x Pair<X,{filter}>\n---@return X\nlocal function key(x) end\n---@type Mixed\nlocal m\nlocal value=key(m)");
+        Assert.Equal(expected,model.FindSymbol("value").Type.DisplayName);
+        Assert.DoesNotContain(model.Diagnostics,d=>d.Code=="param-type-mismatch");
+    }
+
+    [Theory]
+    [InlineData("Left|Right","integer,string")]
+    [InlineData("Left|Parent<boolean>","boolean,string")]
+    [InlineData("Mid<integer>|Mid<boolean>","boolean,integer")]
+    [InlineData("Both|ArrayChild<boolean>","boolean[],integer,string")]
+    public void AncestorUnionInference(string type,string expected)
+    {
+        var model=SemanticModel.Analyze(GenericBases+$"---@generic X\n---@param x Parent<X>\n---@return X\nlocal function get(x) end\n---@type {type}\nlocal obj\nlocal result=get(obj)");
+        Assert.Equal(expected.Split(','),model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
+        Assert.DoesNotContain(model.Diagnostics,d=>d.Code=="param-type-mismatch");
+    }
+
     private static void CheckMemberIdentity(string type,string expected,bool shared)
     {
         var ws=new Workspace(["/proj"]);

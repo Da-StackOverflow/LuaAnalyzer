@@ -138,7 +138,12 @@ public sealed partial class SemanticBuilder
                           ReferenceEquals(choices,_exportChoices.GetValueOrDefault(result.Start)))) continue;
                     LuaType nested = export ?? LocalExport(result,result.Start);
                     foreach (var part in route)
-                        nested = (nested as ObjectType)?.Fields.FirstOrDefault(f => f.Name == part)?.ValueType;
+                    {
+                        var branches = (nested as UnionType)?.Types ?? [nested];
+                        var children = branches.OfType<ObjectType>().Select(obj => obj.Fields.FirstOrDefault(f => f.Name == part)?.ValueType)
+                            .OfType<LuaType>().ToArray();
+                        nested = children.Length == 0 ? null : LuaType.UnionOf(children);
+                    }
                     type = nested ?? type;
                     break;
                 }

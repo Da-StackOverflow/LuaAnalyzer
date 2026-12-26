@@ -36,6 +36,58 @@ internal static class ClassMembers
 
     public static string Name(LuaType type) => type is GenericType g ? g.Base.DisplayName : type.DisplayName;
 
+    // Guard cycles by declaration on the current path, not globally by the bare name:
+    // two sides of a diamond can instantiate the same declaration differently.
+    internal static IEnumerable<GenericType> Instances(LuaType receiver,string target,
+        Func<string,ClassSymbol> lookup,Func<string,AliasSymbol> findAlias)
+    {
+        var pending = new Queue<(LuaType Type,HashSet<string> Path)>();
+        pending.Enqueue((receiver,[]));
+        var emitted = new HashSet<LuaType>();
+        while (pending.TryDequeue(out var item))
+        {
+            var (type,path) = item;
+            if (type is IntersectionType intersection)
+            {
+                foreach (var part in intersection.Types) pending.Enqueue((part,path));
+                continue;
+            }
+            if (type is not (NamedType or GenericType)) continue;
+            var name = Name(type);
+            if (path.Contains(name)) continue;
+            var cls = lookup(name);
+            var alias = cls == null ? findAlias(name) : null;
+            if (cls == null && alias == null) continue;
+            var parameters = cls?.Generics ?? alias.Generics;
+            var defaults = cls?.GenericDefaults ?? alias.GenericDefaults;
+            var map = new Dictionary<string,LuaType>();
+            if (type is GenericType g)
+                foreach (var (key,arg) in parameters.Zip(g.Args)) map[key] = arg;
+            foreach (var key in parameters.Skip(map.Count))
+            {
+                if (!defaults.TryGetValue(key,out var fallback)) break;
+                map[key] = Replace(fallback,map);
+            }
+            if (name == target && cls != null)
+            {
+                if (map.Count == parameters.Count && map.Count > 0)
+                {
+                    var instance = new GenericType(LuaType.Named(name),parameters.Select(k=>map[k]).ToArray());
+                    if (emitted.Add(instance)) yield return instance;
+                }
+                continue;
+            }
+            var next = new HashSet<string>(path) { name };
+            if (alias != null) pending.Enqueue((Replace(alias.Type,map),next));
+            else
+            {
+                foreach (var parent in cls.BaseTypes) pending.Enqueue((Replace(parent,map),next));
+                foreach (var parent in cls.Bases)
+                    if (!cls.BaseTypes.Any(t=>Name(t)==parent)) pending.Enqueue((LuaType.Named(parent),next));
+            }
+        }
+    }
+
     public static IEnumerable<FieldSymbol> Resolve(LuaType receiver, Func<string, ClassSymbol> lookup, Func<string,AliasSymbol> findAlias = null)
     {
         var seen = new HashSet<string>();

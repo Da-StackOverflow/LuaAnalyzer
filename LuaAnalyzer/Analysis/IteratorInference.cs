@@ -98,7 +98,7 @@ public sealed partial class SemanticBuilder
             symbol.Type = IteratedValue(type);
             state[symbol] = symbol.Type;
             state.Tables.Remove(symbol);
-            state.TableChoices.Remove(symbol);
+            state.ClearChoices(symbol);
             state.KnownConstants.Remove(symbol);
         }
     }

@@ -106,7 +106,7 @@ public sealed partial class SemanticBuilder
             if (local && _context == 0) symbol.Type = type;
             state[symbol] = type;
             state.Tables.Remove(symbol);
-            state.TableChoices.Remove(symbol);
+            BindChoice(state,symbol,state,rhs[^1],i-1);
             if (child is int id) state.Tables[symbol] = id;
         }
     }
