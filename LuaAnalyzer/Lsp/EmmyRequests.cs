@@ -48,7 +48,7 @@ public sealed partial class LspServer
                 entry.Ranges.Add(token.Range);
                 // The client treats loop bindings and named local functions as fixed annotation groups.
                 if(symbol.Syntax.SyntaxKind is not (ForStat or ForRangeStat) && symbol.Syntax.Parent?.SyntaxKind!=LocalFuncStat &&
-                   node.Parent?.SyntaxKind==AssignStat && token.Start<node.Parent.FirstToken(TkAssign)?.Start)
+                   node.Parent?.SyntaxKind==AssignStat && token.Start < node.Parent.ChildTokens().FirstOrDefault(t => t.TokenKind.IsAssignOp())?.Start)
                     result[index]=(entry.Start,symbol.Kind==SymbolKind.Param?4:3,entry.Ranges);
             }
             else if(token.Text is not ("_" or "self")) result.Add((token.Start,1,[token.Range]));

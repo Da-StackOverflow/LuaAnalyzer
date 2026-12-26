@@ -17,14 +17,33 @@ public static class ProjectConfig
         var data = file == null ? new JsonObject() : JsonNode.Parse(File.ReadAllText(file),
             documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }) as JsonObject
             ?? throw new JsonException("Expected a configuration object.");
-        foreach (var (key, value) in settings)
+        static JsonObject Expand(JsonObject source)
         {
-            if (value is JsonObject section && data[key] is JsonObject existing)
+            var result = new JsonObject();
+            foreach (var (key, value) in source.Where(p => !p.Key.Contains('.')))
+                result[key] = value?.DeepClone();
+            foreach (var (key, value) in source)
             {
-                foreach (var (field, item) in section) existing[field] = item?.DeepClone();
+                var dot = key.IndexOf('.');
+                if (dot <= 0) continue;
+                var section = key[..dot];
+                var field = key[(dot+1)..];
+                result[section] ??= new JsonObject();
+                result[section][field] ??= value?.DeepClone();
             }
-            else data[key] = value?.DeepClone();
+            return result;
         }
+        static void Merge(JsonObject target, JsonObject updates)
+        {
+            foreach (var (key, value) in updates)
+            {
+                if (value is JsonObject section && target[key] is JsonObject existing)
+                    Merge(existing, section);
+                else target[key] = value?.DeepClone();
+            }
+        }
+        data = Expand(data);
+        Merge(data, Expand(settings));
         return Parse(data.ToJsonString());
     }
 
@@ -51,6 +70,21 @@ public static class ProjectConfig
                 throw new JsonException("Invalid severity for " + key);
             severity[key] = value;
         }
+        Emmyrc.PathEntry[] Paths(string key)
+        {
+            var entries = new List<Emmyrc.PathEntry>();
+            foreach (var node in Get("workspace", key)?.AsArray() ?? new JsonArray())
+            {
+                var obj = node as JsonObject;
+                var path = (obj == null ? node : obj["path"])?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(path)) throw new JsonException("workspace." + key + ".path");
+                string[] Rules(string field) => obj?[field]?.AsArray().Select(s => s?.GetValue<string>()
+                    ?? throw new JsonException(field)).ToArray() ?? [];
+                entries.Add(new(path, Rules("ignoreDir"), Rules("ignoreGlobs")));
+            }
+            return entries.ToArray();
+        }
+        var libraries = Paths("library");
         var symbols = List("runtime", "nonstandardSymbol");
         var features = LuaFeaturesSet.Empty;
         foreach (var symbol in symbols)
@@ -90,7 +124,19 @@ public static class ProjectConfig
             EnumParamHint = Get("hint","enumParamHint")?.GetValue<bool>() ?? false,
             OverrideHint = Get("hint","overrideHint")?.GetValue<bool>() ?? true,
             RenderDocumentationMarkup = Get("semanticTokens","renderDocumentationMarkup")?.GetValue<bool>() ?? true,
-            AllowContinue = List("runtime", "nonstandardSymbol").Contains("continue"),
+            AllowContinue = symbols.Contains("continue"),
+            ExtraFeatures = features,
+            Special = special,
+            RequireLikeFunction = List("runtime", "requireLikeFunction"),
+            WorkspaceEncoding = Get("workspace", "encoding")?.GetValue<string>() ?? "utf-8",
+            Postfix = Get("completion", "postfix")?.GetValue<string>() ?? "@",
+            CallSnippet = Get("completion", "callSnippet") is JsonValue snippet && snippet.TryGetValue<bool>(out var enabledSnippet) && enabledSnippet,
+            BaseFunctionIncludesName = Get("completion", "baseFunctionIncludesName")?.GetValue<bool>() ?? true,
+            CompletionEnabled = Get("completion", "enable")?.GetValue<bool>() ?? true,
+            AutoRequire = Get("completion", "autoRequire")?.GetValue<bool>() ?? true,
+            AutoRequireNamingConvention = Get("completion", "autoRequireNamingConvention")?.GetValue<string>() ?? "keep",
+            AutoRequireFunction = Get("completion", "autoRequireFunction")?.GetValue<string>() ?? "require",
+            AutoRequireSeparator = Get("completion", "autoRequireSeparator")?.GetValue<string>() ?? ".",
             RequirePattern = List("runtime", "requirePattern", defaults.RequirePattern.ToArray()),
             Extensions = List("runtime", "extensions").Select(s => "." + s.TrimStart('*', '.')).Append(".lua").Distinct().ToArray(),
             DiagnosticsEnabled = Get("diagnostics", "enable")?.GetValue<bool>() ?? true,
@@ -99,7 +145,9 @@ public static class ProjectConfig
             GlobalsRegex = List("diagnostics", "globalsRegex").ToArray(),
             KnownTags = List("doc", "knownTags").ToHashSet(StringComparer.Ordinal),
             WorkspaceRoots = List("workspace", "workspaceRoots"),
-            Library = Get("workspace", "library")?.AsArray().Select(x => (x is JsonObject ? x["path"] : x)?.GetValue<string>() ?? throw new JsonException("library.path")).ToArray() ?? [],
+            Library = libraries.Select(e => e.Path).ToArray(),
+            LibraryEntries = libraries,
+            Packages = Paths("packages"),
             IgnoreDir = List("workspace", "ignoreDir", defaults.IgnoreDir.ToArray()),
             IgnoreGlobs = List("workspace", "ignoreGlobs", defaults.IgnoreGlobs.ToArray()),
             ModuleMap = Get("workspace", "moduleMap")?.AsArray().Select(x => new ModuleMapRule(

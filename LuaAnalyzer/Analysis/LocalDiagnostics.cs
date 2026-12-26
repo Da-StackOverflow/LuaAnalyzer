@@ -15,7 +15,7 @@ public sealed partial class SemanticBuilder
             if (decl == null || decl.Kind == SymbolKind.Global) continue;
             used.Add(decl);
             var parent = use.Parent;
-            if (parent?.SyntaxKind != FuncStat && !(parent?.SyntaxKind == AssignStat && use.Start < parent.FirstToken(TkAssign)?.Start)) continue;
+            if (parent?.SyntaxKind != FuncStat && !(parent?.SyntaxKind == AssignStat && use.Start < parent.ChildTokens().FirstOrDefault(t => t.TokenKind.IsAssignOp())?.Start)) continue;
             var range = use.FirstToken(TkName)?.Range ?? use.Range;
             if (decl.Syntax?.SyntaxKind is ForStat or ForRangeStat)
                 ReportIssue("iter-variable-reassign", range, "Should not reassign to iter variable.");

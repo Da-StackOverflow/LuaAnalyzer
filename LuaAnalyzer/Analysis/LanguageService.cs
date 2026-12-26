@@ -349,6 +349,7 @@ public sealed class LanguageService
 
     private IReadOnlyList<CompletionItem> CompleteInModel(SemanticModel model, string text, int offset, string filePath)
     {
+        if (!Workspace.Config.CompletionEnabled) return [];
         offset = Math.Clamp(offset, 0, text.Length);
         var ctx = CompletionContext.Detect(text, offset);
         var items = new List<CompletionItem>();
@@ -1141,7 +1142,7 @@ public sealed class LanguageService
             var path = group.Key;
             var docText = path.Length == 0 || string.Equals(path, filePath, StringComparison.OrdinalIgnoreCase)
                 ? text
-                : File.Exists(path) ? File.ReadAllText(path) : text;
+                : Workspace.FindFile(path)?.Text ?? (File.Exists(path) ? Workspace.ReadSource(path) : text);
             var changes = group
                 .OrderByDescending(r => r.Range.Start)
                 .Select(r => new TextEdit { Range = r.Range, NewText = newName, FilePath = path })

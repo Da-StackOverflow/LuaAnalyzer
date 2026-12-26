@@ -55,6 +55,7 @@ public sealed partial class LspServer
         if(command!="emmy.auto.require" || args.Count!=5) throw new JsonException();
         var module=service.Workspace.FindFile(UriToPath(Arg(1)) ?? throw new JsonException());
         if(module==null || module==file || string.IsNullOrEmpty(module.ModuleName) || service.Workspace.FindModule(module.ModuleName)!=module) throw new JsonException();
+        if (!module.Model.Builder.CanImport(service.Workspace, file.Path, module.Path)) return new JsonObject();
         var member=Arg(4); var name=member.Length==0?Arg(3):member;
         var check=LuaParser.Parse("local "+name+" = 1");
         if(name.Length==0 || name.Any(c=>!char.IsAsciiLetterOrDigit(c) && c!='_') ||
@@ -71,9 +72,17 @@ public sealed partial class LspServer
             var end=text.IndexOf('\n',Math.Max(statement.Start,statement.End-1));
             if(end>=0 && end<offset) first=end+1;
         }
-        var path=module.ModuleName.Replace("\\","\\\\").Replace("\"","\\\"");
+        var settings = service.Workspace.Config;
+        var loader = settings.AutoRequireFunction;
+        foreach (var part in loader.Split('.'))
+            if (part.Length == 0 || part.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_') ||
+                LuaParser.Parse($"local {part} = 1", service.Workspace.ParserConfig).HasSyntaxErrors)
+                throw new JsonException();
+        var path = module.ModuleName.Replace(".", settings.AutoRequireSeparator);
+        if (path.Any(char.IsControl)) throw new JsonException();
+        path = path.Replace("\\","\\\\").Replace("\"","\\\"");
         var suffix=member.Length==0?"":"."+member;
-        return InsertAt(uri,text,first,$"local {name} = require(\"{path}\"){suffix}{newline}");
+        return InsertAt(uri,text,first,$"local {name} = {loader}(\"{path}\"){suffix}{newline}");
     }
 
     private JsonObject ConfigEdit(string origin,string section,string key,string value)

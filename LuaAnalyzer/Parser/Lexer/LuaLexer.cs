@@ -408,19 +408,13 @@ public sealed class LuaLexer
                 return LuaTokenKind.TkLen;
             case '!':
             {
-                if (!Support(LuaFeatures.Exclamation))
-                {
-                    _reader.Bump();
-                    return LuaTokenKind.TkUnknown;
-                }
-
                 _reader.Bump();
                 if (_reader.CurrentChar == '=' && Support(LuaFeatures.NotEqual))
                 {
                     _reader.Bump();
                     return LuaTokenKind.TkNe;
                 }
-                return LuaTokenKind.TkToggle;
+                return Support(LuaFeatures.Exclamation) ? LuaTokenKind.TkToggle : LuaTokenKind.TkUnknown;
             }
             case '&':
             {

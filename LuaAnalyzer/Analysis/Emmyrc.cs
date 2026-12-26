@@ -60,6 +60,16 @@ public sealed class Emmyrc
     public IReadOnlyList<string> RequireLikeFunction { get; init; } = [];
     public IReadOnlyDictionary<string, SpecialFunction> Special { get; init; } = new Dictionary<string, SpecialFunction>();
     public LuaFeaturesSet ExtraFeatures { get; init; }
+    public string WorkspaceEncoding { get => Encoding; init => Encoding = value; }
+    public sealed record PathEntry(string Path, string[] IgnoreDir, string[] IgnoreGlobs);
+    public IReadOnlyList<PathEntry> LibraryEntries { get; init; } = [];
+    public IReadOnlyList<PathEntry> Packages { get; init; } = [];
+    public string Postfix { get; init; } = "@";
+    public bool CallSnippet { get; init; }
+    public bool BaseFunctionIncludesName { get; init; } = true;
+    public bool CompletionEnabled { get; init; } = true;
+    public bool AutoRequire { get; init; } = true;
+    public string AutoRequireNamingConvention { get; init; } = "keep";
     public string AutoRequireFunction { get; init; } = "require";
     public string AutoRequireSeparator { get; init; } = ".";
 
@@ -185,7 +195,7 @@ public sealed class Emmyrc
         Encoding = "utf-8",
     };
 
-    private static bool GlobMatch(string path, string glob)
+    internal static bool GlobMatch(string path, string glob)
     {
         var pattern = "^" + Regex.Escape(glob)
             .Replace(@"\*\*", "§DOUBLE§")

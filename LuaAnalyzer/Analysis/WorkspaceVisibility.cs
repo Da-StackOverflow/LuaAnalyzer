@@ -8,6 +8,9 @@ public sealed partial class SemanticBuilder
     private enum Access { Public, Internal, File }
     private readonly List<(string Name, Access Access, SourceRange Range)> _typeAccess = [];
     private bool _hiddenModule, _internalModule;
+    internal bool HasModuleReturn { get; private set; }
+    internal bool CanImport(Workspace workspace, string source, string target) =>
+        !_hiddenModule && (!_internalModule || workspace.LibraryOf(source) == workspace.LibraryOf(target));
 
     private void CheckWorkspaceVisibility(string path)
     {
@@ -23,6 +26,7 @@ public sealed partial class SemanticBuilder
         foreach (var ret in OwnReturns(_tree.Root))
         {
             if (Operands(ret).FirstOrDefault() is not { } value) continue;
+            HasModuleReturn = true;
             var owner = value.SyntaxKind == NameExpr ? VisibleDeclaration(value)?.Syntax?.Parent : ret;
             _internalModule = owner != null && FindLeadingDocs(owner).SelectMany(c => c.ChildrenOfKind(DocTagVisibility))
                 .Any(t => t.FirstToken(TkTagVisibility)?.Text == "internal");
@@ -58,7 +62,7 @@ public sealed partial class SemanticBuilder
                 continue;
             }
             var info = target.Model.Builder;
-            if (info._hiddenModule || info._internalModule && library != _workspace.LibraryOf(target.Path))
+            if (!info.CanImport(_workspace, path, target.Path))
                 ReportIssue("require-module-not-visible", arg.Range, $"Module '{target.ModuleName}' visibility is not public.");
         }
     }

@@ -1,5 +1,7 @@
 using LuaAnalyzer.Lsp;
 using System.Text.Json.Nodes;
+using System.Text;
+
 namespace LuaAnalyzer.Tests;
 
 public class RequestPumpTests : IDisposable
@@ -7,6 +9,268 @@ public class RequestPumpTests : IDisposable
     readonly LspServer server=new();
     readonly DirectoryInfo root=Directory.CreateTempSubdirectory();
     public void Dispose()=>root.Delete(true);
+
+    [Theory]
+    [InlineData("keep", "Pl", "PlayerData")]
+    [InlineData("snake-case", "pl", "player_data")]
+    [InlineData("camel-case", "pl", "playerData")]
+    [InlineData("pascal-case", "pl", "PlayerData")]
+    [InlineData("keep", "ru", "runTask")]
+    public async Task ImportFromCompletion(string style, string prefix, string label)
+    {
+        File.WriteAllText(Path.Combine(root.FullName,"PlayerData.lua"), "return {runTask=function() end}");
+        var settings = new {completion=new {autoRequireNamingConvention=style}};
+        var text = "return " + prefix;
+        var replies = await Send(Init(), Message("workspace/didChangeConfiguration",null,new {settings}), OpenMain(text),
+            Message("textDocument/completion",2,new {textDocument=new {uri=MainUri},position=new {line=0,character=text.Length}}));
+        var candidate = Assert.Single(replies[^1]["result"]["items"].AsArray(), i => (string)i["command"]?["command"] == "emmy.auto.require");
+        Assert.Equal(label, (string)candidate["label"]);
+        var applied = await Send(Message("workspace/executeCommand",3,candidate["command"].DeepClone()));
+        var edit = Assert.Single(applied[^1]["result"]["changes"][MainUri].AsArray());
+        Assert.Equal($"local {label} = require(\"PlayerData\")" + (prefix == "ru" ? ".runTask" : "") + "\n", (string)edit["newText"]);
+    }
+
+    [Theory]
+    [InlineData("return Pl",false,true)]
+    [InlineData("return Pl",true,false)]
+    [InlineData("return x.Pl",true,true)]
+    [InlineData("-- Pl",true,true)]
+    [InlineData("local p=require('PlayerData')\nreturn Pl",true,true)]
+    [InlineData("local PlayerData={}\nreturn Pl",true,true)]
+    public async Task SuppressImport(string text, bool enable, bool autoRequire)
+    {
+        File.WriteAllText(Path.Combine(root.FullName,"PlayerData.lua"), "return {}");
+        var settings = new {completion=new {enable,autoRequire}};
+        var replies = await Send(Init(), Message("workspace/didChangeConfiguration",null,new {settings}), OpenMain(text),
+            Message("textDocument/completion",2,new {textDocument=new {uri=MainUri},position=new {line=text.Count(c=>c=='\n'),character=text.Split('\n').Last().Length}}));
+        var items = replies[^1]["result"]["items"].AsArray();
+        if (!enable) Assert.Empty(items);
+        Assert.DoesNotContain(items,i => (string)i["command"]?["command"] == "emmy.auto.require");
+    }
+
+    [Theory]
+    [InlineData("---@meta no-require\nreturn {}")]
+    [InlineData("local x=1")]
+    public async Task ExcludeUnavailableImports(string module)
+    {
+        File.WriteAllText(Path.Combine(root.FullName,"PrivateData.lua"),module);
+        var replies = await Send(Init(), OpenMain("return Pri"), Message("textDocument/completion",2,
+            new {textDocument=new {uri=MainUri},position=new {line=0,character=10}}));
+        Assert.DoesNotContain(replies[^1]["result"]["items"].AsArray(), i => (string)i["label"] == "PrivateData");
+    }
+
+    [Theory]
+    [InlineData("local function fetch(a,b) end\nfe|", "fetch", true,true,"fetch(${1:a}, ${2:b})")]
+    [InlineData("local function fetch() end\nfe|", "fetch", true,true,"fetch()")]
+    [InlineData("local function fetch(a,...) end\nfe|", "fetch", true,true,"fetch(${1:a}, ${2:...})")]
+    [InlineData("local function fetch(a) end\nfe|()", "fetch", true,true,null)]
+    [InlineData("local function fetch(a) end\nfe|", "fetch", false,true,null)]
+    [InlineData("local function fetch(a) end\nfe|", "fetch", true,false,null)]
+    [InlineData("local t={fetch=function(self,key) end}\nt:fe|", "fetch", true,true,"fetch(${1:key})")]
+    [InlineData("local t={fetch=function(self,key) end}\nt.fe|", "fetch", true,true,"fetch(${1:self}, ${2:key})")]
+    [InlineData("fun|", "function", true,true,"function ${1:name}(${2:})\n\t${0}\nend")]
+    [InlineData("fun|", "function", true,false,"function (${1:})\n\t${0}\nend")]
+    [InlineData("local f = fun|", "function", true,true,"function (${1:})\n\t${0}\nend")]
+    public async Task CompletionSnippet(string input,string label,bool support,bool enabled,string expected)
+    {
+        var init=Init();
+        init.Params["capabilities"]["textDocument"]=System.Text.Json.JsonSerializer.SerializeToNode(new {completion=new {completionItem=new {snippetSupport=support}}});
+        var lines=input[..input.IndexOf('|')].Split('\n');
+        var settings=new {completion=new {callSnippet=enabled,baseFunctionIncludesName=enabled}};
+        var replies=await Send(init,Message("workspace/didChangeConfiguration",null,new {settings}),OpenMain(input.Replace("|","")),
+            Message("textDocument/completion",2,new {textDocument=new {uri=MainUri},position=new {line=lines.Length-1,character=lines[^1].Length}}));
+        var item=Assert.Single(replies[^1]["result"]["items"].AsArray(), i=>(string)i["label"]==label);
+        Assert.Equal(expected ?? label,(string)item["insertText"]);
+        Assert.Equal(expected!=null,(int?)item["insertTextFormat"]==2);
+    }
+
+    [Theory]
+    [InlineData("x@", "@", "++", "x = x + 1")]
+    [InlineData("x@", "@", "--", "x = x - 1")]
+    [InlineData("x@", "@", "+n", "x = x + $1")]
+    [InlineData("x@", "@", "-n", "x = x - $1")]
+    [InlineData("x@", "@", "remove", "table.remove(x, ${1:index})")]
+    [InlineData("x@", "@", "ifn", "if not x then\n\t$0\nend")]
+    [InlineData("x@", "@", "while", "while x do\n\t$0\nend")]
+    [InlineData("x@", "@", "fori", "for ${1:i} = 1, x do\n\t$0\nend")]
+    [InlineData("x@", "@", "forp", "for ${1:k}, ${2:v} in pairs(x) do\n\t$0\nend")]
+    [InlineData("x@", "@", "local", "local ${1:x} = x")]
+    [InlineData("a[1]@", "@", "++", "a[1] = a[1] + 1")]
+    [InlineData("get('$x')@", "@", "if", "if get('\\$x') then\n\t$0\nend")]
+    [InlineData("obj.field@", "@", "function", "function obj.field(${1:...})\n\t$0\nend")]
+    [InlineData("x.", ".", "if", "if x then\n\t$0\nend")]
+    [InlineData("x:", ":", "forip", "for ${1:i}, ${2:v} in ipairs(x) do\n\t$0\nend")]
+    [InlineData("get()@", "@", "local", "local ${1:} = get()")]
+    [InlineData("get()@", "@", "++", null)]
+    [InlineData("a[1]@", "@", "function", null)]
+    [InlineData("x@", "", "if", null)]
+    [InlineData("x@", ".", "if", null)]
+    [InlineData("-- x@", "@", "if", null)]
+    [InlineData("x@", "@", "insert", "table.insert(x, ${1:value})")]
+    public async Task Postfix(string expression,string postfix,string label,string expected)
+    {
+        var init=Init();
+        init.Params["capabilities"]["textDocument"]=JsonNode.Parse("""{"completion":{"completionItem":{"snippetSupport":true}}}""");
+        var settings=new {completion=new {postfix}};
+        var replies=await Send(init,Message("workspace/didChangeConfiguration",null,new {settings}),OpenMain("  "+expression),
+            Message("textDocument/completion",2,new {textDocument=new {uri=MainUri},position=new {line=0,character=expression.Length+2}}));
+        var item=replies[^1]["result"]["items"].AsArray().SingleOrDefault(i=>(string)i["label"]==label && i["textEdit"]!=null);
+        if(expected==null) { Assert.Null(item); return; }
+        Assert.NotNull(item);
+        Assert.Equal(expected,(string)item["textEdit"]["newText"]);
+        Assert.Equal(2,(int)item["textEdit"]["range"]["start"]["character"]);
+        Assert.Equal(expression.Length+2,(int)item["textEdit"]["range"]["end"]["character"]);
+    }
+
+    [Theory]
+    [InlineData("gbk",936)]
+    [InlineData("gb18030",54936)]
+    [InlineData("utf-16",1200)]
+    [InlineData("unknown-charset",65001)]
+    [InlineData("gbk",65001)]
+    public void SourceEncoding(string name,int page)
+    {
+        var config=LuaAnalyzer.Analysis.ProjectConfig.Parse("{\"workspace.encoding\":\""+name+"\"}");
+        var ws=new LuaAnalyzer.Analysis.Workspace(emmyrc:config);
+        const string text="-- 中文注释\nreturn '你好'";
+        var encoding=page==65001 ? new UTF8Encoding(name=="gbk") : page==1200 ? new UnicodeEncoding(false,false) : CodePagesEncodingProvider.Instance.GetEncoding(page);
+        var path=Path.Combine(root.FullName,"encoded.lua");
+        File.WriteAllText(path,text,encoding);
+        ws.AddDirectory(root.FullName);
+        Assert.Equal(text, Assert.Single(ws.Files).Text);
+        const string refreshed="return '更新'";
+        File.WriteAllText(path,refreshed,encoding);
+        Assert.Equal(refreshed,ws.AddFileFromDisk(path).Text);
+    }
+
+    private async Task<JsonNode> BeginEdit()
+    {
+        var init=Init(); init.Params["capabilities"]["workspace"]["applyEdit"]=true;
+        var replies=await Send(init,OpenMain("x=1"),Execute("emmy.fix.format",MainUri));
+        return Assert.Single(replies,r=>(string)r["method"]=="workspace/applyEdit");
+    }
+
+    [Theory]
+    [InlineData(false)][InlineData(true)]
+    public async Task CancelOutstandingEdit(bool shutdown)
+    {
+        var edit=await BeginEdit();
+        Assert.Empty(await Send(Cancel("2")));
+        var r=await Send(shutdown ? new RpcMessage {Method="shutdown",Id=3} : Cancel(2));
+        Assert.Equal("$/cancelRequest",(string)r[0]["method"]);
+        Assert.Equal((string)edit["id"],(string)r[0]["params"]["id"]);
+        Assert.Equal(-32800,(int)r[1]["error"]["code"]);
+        Assert.Equal(2,(int)r[1]["id"]);
+        if (shutdown) Assert.Equal(3,(int)r[2]["id"]);
+        Assert.Empty(await Send(Ack(edit),Cancel(2)));
+    }
+
+    [Fact]
+    public async Task DuplicateDuringEdit()
+    {
+        var edit=await BeginEdit();
+        Assert.Equal(-32600,(int)Assert.Single(await Send(Query(2)))["error"]["code"]);
+        var ack=Ack(edit); ack.Result=new JsonObject { ["applied"]=true };
+        Assert.Null(Assert.Single(await Send(ack))["error"]);
+        Assert.Null(Assert.Single(await Send(Query(2)))["error"]);
+    }
+
+    [Fact]
+    public async Task ExitDiscardsEdit()
+    {
+        var edit=await BeginEdit();
+        Assert.Empty(await Send(new RpcMessage {Method="exit"}));
+        Assert.Empty(await Send(Ack(edit)));
+    }
+
+    [Fact]
+    public async Task ReloadLoaderLinks()
+    {
+        var path = Path.Combine(root.FullName, "dep.lua");
+        File.WriteAllText(path, "return {}");
+        RpcMessage Links(int id) => Message("textDocument/documentLink", id, new {textDocument=new {uri=MainUri}});
+        RpcMessage Loaders(params string[] names) => Message("workspace/didChangeConfiguration", null,
+            new {settings=new {runtime=new {requireLikeFunction=names}}});
+        var replies = await Send(Init(), OpenMain("local d=import('dep')"), Links(2), Loaders("import"), Links(3), Loaders(), Links(4));
+        JsonArray Result(int id) => replies.Single(r => r["id"]?.ToString()==id.ToString())["result"].AsArray();
+        Assert.Empty(Result(2));
+        Assert.Equal(new Uri(path).AbsoluteUri, (string)Assert.Single(Result(3))["target"]);
+        Assert.Empty(Result(4));
+    }
+
+    [Fact]
+    public async Task ConfiguredAutoRequire()
+    {
+        File.WriteAllText(Path.Combine(root.FullName,".emmyrc.json"),
+            """{"runtime.requireLikeFunction":["import"],"completion":{"autoRequireFunction":"import","autoRequireSeparator":"/"}}""");
+        var path=Path.Combine(root.CreateSubdirectory("game").FullName,"dep.lua");
+        File.WriteAllText(path,"return {run=function() end}");
+        var r=await Send(Init(),OpenMain("local old=import('old')\r\nprint(1)"),Execute("emmy.auto.require",MainUri,new Uri(path).AbsoluteUri,new {line=1,character=2},"dep","run"));
+        var edit=Assert.Single(r[^1]["result"]["changes"][MainUri].AsArray());
+        Assert.Equal("local run = import(\"game/dep\").run\r\n",(string)edit["newText"]);
+        Assert.Equal(1,(int)edit["range"]["start"]["line"]);
+    }
+    sealed class IdleInput(Task release) : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer,CancellationToken ct=default)
+        {
+            var count=await base.ReadAsync(buffer,ct);
+            if(count==0) await release.WaitAsync(ct);
+            return count;
+        }
+    }
+    sealed class DeadlineOutput(TaskCompletionSource release, string signal="-32803") : MemoryStream
+    {
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer,CancellationToken ct=default)
+        {
+            await base.WriteAsync(buffer,ct);
+            if(Encoding.UTF8.GetString(ToArray()).Contains(signal)) release.TrySetResult();
+        }
+    }
+    [Fact]
+    public async Task WatchTimeoutReplacesRegistration()
+    {
+        var release=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var input=new IdleInput(release.Task);
+        using var output=new DeadlineOutput(release,"client/unregisterCapability");
+        using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        foreach(var msg in new[]{Init(),Ready()}) await LspIo.WriteMessageAsync(input,msg,limit.Token);
+        input.Position=0;
+        var host=new LspServer {WatchReplyTimeout=TimeSpan.FromMilliseconds(100)};
+        await host.RunAsync(input,output,limit.Token);
+        output.Position=0;
+        var replies=new List<JsonNode>();
+        while(await LspIo.ReadMessageAsync(output,limit.Token) is string raw) replies.Add(JsonNode.Parse(raw));
+        var registrations=replies.Where(r=>(string)r["method"]=="client/registerCapability").ToList();
+        Assert.Equal(2,registrations.Count);
+        Assert.NotEqual((string)registrations[0]["id"],(string)registrations[1]["id"]);
+        var retire=Assert.Single(replies,r=>(string)r["method"]=="client/unregisterCapability");
+        Assert.Equal((string)registrations[0]["id"],(string)retire["params"]["unregisterations"][0]["id"]);
+    }
+
+    [Fact]
+    public async Task TimeoutWithIdleClient()
+    {
+        var release=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var input=new IdleInput(release.Task);
+        using var output=new DeadlineOutput(release);
+        using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var init=Init(); init.Params["capabilities"]["workspace"]["applyEdit"]=true;
+        foreach(var msg in new[]{init,OpenMain("x=1"),Execute("emmy.fix.format",MainUri),Query(4)})
+            await LspIo.WriteMessageAsync(input,msg,limit.Token);
+        input.Position=0;
+        var host=new LspServer {EditReplyTimeout=TimeSpan.FromMilliseconds(50)};
+        await host.RunAsync(input,output,limit.Token);
+        output.Position=0;
+        var replies=new List<JsonNode>();
+        while(await LspIo.ReadMessageAsync(output,limit.Token) is string raw) replies.Add(JsonNode.Parse(raw));
+        var apply=Assert.Single(replies,r=>(string)r["method"]=="workspace/applyEdit");
+        var cancel=Assert.Single(replies,r=>(string)r["method"]=="$/cancelRequest");
+        Assert.Equal((string)apply["id"],(string)cancel["params"]["id"]);
+        Assert.Equal(-32803,(int)Assert.Single(replies,r=>r["id"]?.ToString()=="2")["error"]["code"]);
+        Assert.Null(Assert.Single(replies,r=>r["id"]?.ToString()=="4")["error"]);
+    }
+
     sealed class Input : MemoryStream
     {
         public TaskCompletionSource Drained=new(TaskCreationOptions.RunContinuationsAsynchronously);

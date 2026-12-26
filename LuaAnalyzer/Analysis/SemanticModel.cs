@@ -1120,6 +1120,11 @@ public sealed partial class SemanticBuilder
                 or LuaTokenKind.TkLogicalAnd or LuaTokenKind.TkLogicalOr or LuaTokenKind.TkBitAnd
                 or LuaTokenKind.TkBitOr or LuaTokenKind.TkBitXor or LuaTokenKind.TkShl or LuaTokenKind.TkShr
                 or LuaTokenKind.TkNilCoalescing);
+        return BinaryResult(left, op, right);
+    }
+
+    private LuaType BinaryResult(LuaType left, LuaTokenKind op, LuaType right)
+    {
         var custom = OperatorResult(left, op, right) ?? OperatorResult(right, op, left);
         if (custom != null) return custom;
         return op switch
@@ -1130,7 +1135,9 @@ public sealed partial class SemanticBuilder
             LuaTokenKind.TkAnd or LuaTokenKind.TkLogicalAnd => right,
             LuaTokenKind.TkOr or LuaTokenKind.TkLogicalOr => LuaType.UnionOf(left, right),
             LuaTokenKind.TkNilCoalescing => LuaType.UnionOf(left, right),
-            LuaTokenKind.TkIDiv or LuaTokenKind.TkBitAnd or LuaTokenKind.TkBitOr or LuaTokenKind.TkBitXor
+            LuaTokenKind.TkDiv or LuaTokenKind.TkPow => LuaType.Number,
+            LuaTokenKind.TkIDiv => PromoteNumber(left, right),
+            LuaTokenKind.TkBitAnd or LuaTokenKind.TkBitOr or LuaTokenKind.TkBitXor
                 or LuaTokenKind.TkShl or LuaTokenKind.TkShr => LuaType.Integer,
             _ => PromoteNumber(left, right),
         };

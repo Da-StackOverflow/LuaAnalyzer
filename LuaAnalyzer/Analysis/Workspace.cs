@@ -48,10 +48,23 @@ public sealed class Workspace
     {
         var config = emmyrc ?? ProjectConfig.Load(luaScriptsRoot) ?? Emmyrc.Default;
         var baseDir = NormalizeDir(luaScriptsRoot);
+        string Resolve(string raw)
+        {
+            bool unresolved = false;
+            var expanded = System.Text.RegularExpressions.Regex.Replace(raw, @"\$?\{(workspaceFolder|env:[^{}]+)\}", match =>
+            {
+                var key = match.Groups[1].Value;
+                if (key == "workspaceFolder") return baseDir;
+                var value = Environment.GetEnvironmentVariable(key[4..]);
+                if (string.IsNullOrWhiteSpace(value)) unresolved = true;
+                return value ?? "";
+            });
+            return unresolved || string.IsNullOrWhiteSpace(expanded) ? null : NormalizeDir(Path.Combine(baseDir, expanded));
+        }
         var roots = new List<string>();
         foreach (var name in config.WorkspaceRoots)
         {
-            var dir = Path.Combine(baseDir, name);
+            var dir = Resolve(name);
             if (Directory.Exists(dir))
             {
                 roots.Add(dir);
@@ -63,21 +76,22 @@ public sealed class Workspace
             roots.Add(baseDir);
         }
 
-        var ws = new Workspace(roots, config.RequirePattern, config.CreateParserConfig(), config,
-            config.Library.Select(lib => Path.Combine(baseDir, lib)));
-        foreach (var root in roots)
+        var ws = new Workspace(roots, config.RequirePattern, config.CreateParserConfig(), config);
+        IEnumerable<Emmyrc.PathEntry> libraries = config.LibraryEntries.Count > 0 ? config.LibraryEntries :
+            config.Library.Select(path => new Emmyrc.PathEntry(path, [], []));
+        void Register(Emmyrc.PathEntry entry, bool package)
         {
+            var path = Resolve(entry.Path);
+            if (path == null) return;
+            var parent = package ? Path.GetDirectoryName(path) : path;
+            if (string.IsNullOrEmpty(parent)) return;
+            ws._entries.Add(new(path, NormalizeDir(parent), entry));
+        }
+        foreach (var lib in libraries) Register(lib, false);
+        foreach (var package in config.Packages) Register(package, true);
+        ws._entries.Sort((a,b) => b.Directory.Length.CompareTo(a.Directory.Length));
+        foreach (var root in roots.Concat(ws._entries.Select(e => e.Directory)).Distinct(StringComparer.OrdinalIgnoreCase))
             ws.AddDirectory(root);
-        }
-
-        foreach (var lib in config.Library)
-        {
-            var libPath = Path.GetFullPath(Path.Combine(baseDir, lib));
-            if (Directory.Exists(libPath))
-            {
-                ws.AddDirectory(libPath);
-            }
-        }
 
         return ws;
     }
@@ -102,7 +116,24 @@ public sealed class Workspace
     public LuaFile AddFileFromDisk(string path)
     {
         var full = NormalizePath(path);
-        return AddFile(full, File.ReadAllText(full));
+        return AddFile(full, ReadSource(full));
+    }
+
+    internal string ReadSource(string path)
+    {
+        var name = Config.WorkspaceEncoding?.Trim();
+        var encoding = System.Text.Encoding.UTF8;
+        if (!string.IsNullOrEmpty(name) && !name.Equals("utf-8", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                encoding = System.Text.CodePagesEncodingProvider.Instance.GetEncoding(name)
+                    ?? System.Text.Encoding.GetEncoding(name);
+            }
+            catch (ArgumentException) { encoding = System.Text.Encoding.UTF8; }
+            catch (NotSupportedException) { encoding = System.Text.Encoding.UTF8; }
+        }
+        return File.ReadAllText(path, encoding);
     }
 
     public void AddDirectory(string root)
@@ -116,7 +147,9 @@ public sealed class Workspace
         foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
             .Where(f => Config.Extensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)))
         {
-            if (Config.ShouldIgnore(file))
+            var full = NormalizePath(file);
+            var entry = EntryFor(full);
+            if (entry != null ? !SamePath(dir, entry.Directory) || entry.Excludes(full) : Config.ShouldIgnore(file))
             {
                 continue;
             }
@@ -218,15 +251,32 @@ public sealed class Workspace
     }
 
     private readonly string[] _libraries;
-    internal string LibraryOf(string path) => path == null ? null : _libraries.FirstOrDefault(root =>
-        NormalizePath(path).StartsWith(root + "/", StringComparison.OrdinalIgnoreCase));
+    private sealed record Entry(string Directory, string LibraryRoot, Emmyrc.PathEntry Rules)
+    {
+        public bool Excludes(string full)
+        {
+            var relative = full[(Directory.Length+1)..];
+            var scoped = "/" + relative;
+            return Rules.IgnoreDir.Any(d => scoped.Contains("/" + d.Replace('\\','/').Trim('/') + "/", StringComparison.OrdinalIgnoreCase)) ||
+                Rules.IgnoreGlobs.Any(g => Emmyrc.GlobMatch(relative, g.Replace('\\','/')) || Emmyrc.GlobMatch(scoped, g.Replace('\\','/')));
+        }
+    }
+    private readonly List<Entry> _entries = [];
+    private Entry EntryFor(string full) => _entries.FirstOrDefault(e => full.StartsWith(e.Directory + "/", StringComparison.OrdinalIgnoreCase));
+    internal string LibraryOf(string path)
+    {
+        if (path == null) return null;
+        var full = NormalizePath(path);
+        return EntryFor(full)?.LibraryRoot ?? _libraries.FirstOrDefault(root => full.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase));
+    }
     internal static bool SamePath(string a, string b) => a != null && b != null &&
         string.Equals(NormalizePath(a), NormalizePath(b), StringComparison.OrdinalIgnoreCase);
 
     public string InferModuleName(string path)
     {
         var full = NormalizePath(path);
-        foreach (var root in _libraries.Concat(Roots))
+        var library = LibraryOf(full);
+        foreach (var root in library == null ? Roots : new[] { library })
         {
             if (full.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase))
             {
@@ -277,8 +327,14 @@ public sealed class Workspace
             var expected = pattern.Replace("?", modulePath.Replace('.', '/'));
             expected = expected.Replace('\\', '/');
             var normalized = filePath.Replace('\\', '/');
+            if (EntryFor(normalized) is { } entry)
+            {
+                var relative = normalized[(entry.LibraryRoot.Length + 1)..];
+                if (relative.Equals(expected, StringComparison.OrdinalIgnoreCase)) return true;
+                continue;
+            }
             if (normalized.EndsWith("/" + expected, StringComparison.OrdinalIgnoreCase)
-                || normalized.EndsWith(expected, StringComparison.OrdinalIgnoreCase))
+                || normalized.Equals(expected, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

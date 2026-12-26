@@ -117,10 +117,37 @@ public sealed partial class LspServer
     private readonly Dictionary<string,string> _retiring=new();
     private readonly HashSet<string> _retryRetire=new();
 
+    private readonly Dictionary<string,long> _watchStarts = new();
+    public TimeSpan WatchReplyTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    private bool _watchRetried;
+
+    private void ClearWatchRequests()
+    {
+        _watchStarts.Clear();
+        _retiring.Clear();
+        _retryRetire.Clear();
+        _pendingWatch = _activeWatch = null;
+        _activePatterns = _pendingPatterns = [];
+        _watchRetried = false;
+    }
+
+    private async Task ExpireWatch(string id)
+    {
+        if (_retiring.Remove(id,out var retired)) { _retryRetire.Add(retired); return; }
+        if (id != _pendingWatch || _shutdown) return;
+        _pendingWatch = null;
+        // An acknowledgement may have been lost after the client installed the watcher.
+        await RetireAsync(id);
+        if (_watchRetried) return;
+        _watchRetried = true;
+        await RegisterWatchersAsync();
+    }
+
     private async Task RetireAsync(string registration)
     {
         var id="lua-unwatch-"+Guid.NewGuid().ToString("N");
         _retiring[id]=registration;
+        _watchStarts[id]=System.Diagnostics.Stopwatch.GetTimestamp();
         // LSP 3.x spells this property 'unregisterations' on the wire.
         var entry=new {id=registration,method=WatchMethod};
         await LspIo.WriteMessageAsync(_output,new RpcMessage {
@@ -132,6 +159,7 @@ public sealed partial class LspServer
     private async Task WatchReplyAsync(JsonObject reply)
     {
         if(_shutdown || !IsString(reply["jsonrpc"],out var version) || version!="2.0" || !IsString(reply["id"],out var id)) return;
+        _watchStarts.Remove(id);
         if(_retiring.Remove(id,out var retired))
         {
             if(reply["error"]!=null) _retryRetire.Add(retired);
@@ -140,6 +168,7 @@ public sealed partial class LspServer
         if(id!=_pendingWatch) return;
         _pendingWatch=null;
         if(reply["error"]!=null) return;
+        _watchRetried=false;
         var previous=_activeWatch;
         _activeWatch=id;
         _activePatterns=_pendingPatterns;
@@ -176,6 +205,7 @@ public sealed partial class LspServer
         }, CancellationToken.None);
         _pendingPatterns=globs;
         _pendingWatch=id;
+        _watchStarts[id]=System.Diagnostics.Stopwatch.GetTimestamp();
     }
     private JsonObject _settings = new();
 
@@ -275,6 +305,7 @@ public sealed partial class LspServer
     {
         _applyEdits=@params?["capabilities"]?["workspace"]?["applyEdit"]?.GetValue<bool>()==true;
         var client=@params?["capabilities"]?["textDocument"];
+        _snippetSupport = client?["completion"]?["completionItem"]?["snippetSupport"]?.GetValue<bool>() == true;
         _hoverFormat=PreferredFormat(client?["hover"]?["contentFormat"],"markdown");
         _completionFormat=PreferredFormat(client?["completion"]?["completionItem"]?["documentationFormat"],"plaintext");
         var init = @params.Deserialize<InitializeParams>(LspJson.Options) ?? new InitializeParams();
@@ -342,14 +373,24 @@ public sealed partial class LspServer
 
         var (text, path) = Doc(p.TextDocument.Uri);
         var offset = ToOffset(text, p.Position);
-        var items = _service.CompleteInText(text, offset, path);
-        var list = new CompletionListDto
-        {
-            Items = items.Select(ToDto).ToList(),
-        };
+        var service = ServiceFor(p.TextDocument.Uri) ?? _service;
+        if (!service.Workspace.Config.CompletionEnabled) return EmptyCompletion();
+        var items = service.CompleteInText(text, offset, path);
+        var source = path == null ? null : service.Workspace.FindFile(path);
+        var trigger = source?.Model.SyntaxTree.Root.DescendantsAndSelf()
+            .Where(n => n.SyntaxKind == LuaSyntaxKind.NameExpr).Select(n => n.FirstToken(LuaTokenKind.TkName))
+            .FirstOrDefault(t => t != null && t.Start < offset && offset <= t.End);
+        var inName = trigger != null;
+        var candidates = items.Where(i => !inName || i.Kind != CompletionItemKind.Module).ToArray();
+        var list = new CompletionListDto { Items = candidates.Select(ToDto).ToList() };
         var response = JsonSerializer.SerializeToNode(list, LspJson.Options);
+        if (_snippetSupport) FillSnippets(response["items"].AsArray(), candidates, service.Workspace.Config, text, offset);
         foreach (var entry in response["items"].AsArray())
             entry["data"] = new JsonObject { ["uri"] = p.TextDocument.Uri, ["offset"] = offset };
+        if (_snippetSupport && source != null)
+            AddPostfix(response["items"].AsArray(), source, offset, service.Workspace.Config.Postfix);
+        if (inName && service.Workspace.Config.AutoRequire)
+            AddImports(response["items"].AsArray(), service.Workspace, source, p.TextDocument.Uri, offset, trigger);
         return response;
     }
 
@@ -892,20 +933,21 @@ public sealed partial class LspServer
 
         if (File.Exists(path))
         {
-            return (File.ReadAllText(path), path);
+            return (ServiceFor(uri)?.Workspace.ReadSource(path) ?? File.ReadAllText(path), path);
         }
 
         return ("", path);
     }
 
-    private static string FileText(string path, string currentText, string currentPath)
+    private string FileText(string path, string currentText, string currentPath)
     {
-        if (string.Equals(path, currentPath, StringComparison.OrdinalIgnoreCase))
-        {
+        if (string.IsNullOrEmpty(path) || string.Equals(path, currentPath, StringComparison.OrdinalIgnoreCase))
             return currentText;
-        }
-
-        return File.Exists(path) ? File.ReadAllText(path) : currentText;
+        var uri = PathToUri(path);
+        if (_openDocs.TryGetValue(uri, out var buffer)) return buffer;
+        var workspace = ServiceFor(uri)?.Workspace;
+        if (workspace?.FindFile(path) is { } file) return file.Text;
+        return File.Exists(path) ? workspace?.ReadSource(path) ?? File.ReadAllText(path) : currentText;
     }
 
     private static CompletionItemDto ToDto(CompletionItem item) => new()

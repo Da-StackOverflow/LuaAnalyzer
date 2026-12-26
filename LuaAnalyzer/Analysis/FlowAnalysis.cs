@@ -287,8 +287,26 @@ public sealed partial class SemanticBuilder
             else if (stmt.SyntaxKind == AssignStat)
             {
                 var input = new State(state);
-                var rhs = CollectAssignValues(stmt);
-                var lhs = Operands(stmt).TakeWhile(n => n.Start < stmt.FirstToken(TkAssign)?.Start).ToArray();
+                var compound = stmt.ChildTokens().FirstOrDefault(t => t.TokenKind.IsCompoundAssignOp());
+                var separator = compound ?? stmt.FirstToken(TkAssign);
+                var rhs = compound == null ? CollectAssignValues(stmt) : Operands(stmt).Where(n => n.Start >= compound.End).ToList();
+                var lhs = Operands(stmt).TakeWhile(n => n.Start < separator?.Start).ToArray();
+                LuaType computed = null;
+                if (compound != null && lhs.Length == 1 && rhs.Count == 1)
+                {
+                    var op = compound.TokenKind switch
+                    {
+                        TkPlusAssign => TkPlus, TkMinusAssign => TkMinus, TkStarAssign => TkMul,
+                        TkSlashAssign => TkDiv, TkPercentAssign => TkMod, TkCaretAssign => TkPow,
+                        TkDoubleSlashAssign => TkIDiv, TkPipeAssign => TkBitOr, TkAmpAssign => TkBitAnd,
+                        TkShiftLeftAssign => TkShl, TkShiftRightAssign or TkShrArithmeticAssign => TkShr,
+                        TkConcatAssign => TkConcat, TkXorAssign => TkBitXor,
+                        _ => throw new InvalidOperationException()
+                    };
+                    var scope = _root.InnermostAt(stmt.Start);
+                    computed = BinaryResult(InferExpr(lhs[0], scope), op, InferExpr(rhs[0], scope));
+                    if (rhs[0].SyntaxKind == CallExpr) ApplyCallEffects(rhs[0], state);
+                }
                 for (int i=0;i<lhs.Length;i++)
                 {
                     if (lhs[i].SyntaxKind == IndexExpr && i < rhs.Count && Operands(lhs[i]).ToArray() is [var baseExpr,var subscript] &&
@@ -312,7 +330,12 @@ public sealed partial class SemanticBuilder
                             }
                             if (obj.NewIndex != null) continue;
                         }
-                        var value = TableValue(rhs[i], state, input, table, key);
+                        if (computed != null)
+                        {
+                            state.Methods.Remove((table, key));
+                            state.Children.Remove((table, key));
+                        }
+                        var value = computed ?? TableValue(rhs[i], state, input, table, key);
                         SetShape(state, table, WriteField(obj,key,value));
                         RefreshMeta(state,table,key);
                         continue;
@@ -321,6 +344,12 @@ public sealed partial class SemanticBuilder
                     state.Protected.Remove(symbol);
                     foreach (var result in state.Protected.Where(p => p.Value.Status == symbol).Select(p => p.Key).ToArray())
                         state.Protected.Remove(result);
+                    if (computed != null)
+                    {
+                        TrackTable(state, symbol, null, input);
+                        state[symbol] = computed;
+                        continue;
+                    }
                     TrackTable(state,symbol,rhs.ElementAtOrDefault(i),input);
                     state[symbol] = i >= rhs.Count ? LuaType.Unknown : rhs[i].SyntaxKind is TableObjectExpr or TableArrayExpr
                         ? InitializeTable(rhs[i], state, input) : InferExpr(rhs[i],_root.InnermostAt(rhs[i].Start));

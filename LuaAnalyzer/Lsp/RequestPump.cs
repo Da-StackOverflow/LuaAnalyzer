@@ -7,15 +7,61 @@ namespace LuaAnalyzer.Lsp;
 public sealed partial class LspServer
 {
     private CancellationToken _requestToken;
-    private readonly Dictionary<string,JsonNode> _pendingEdits=new();
+    private sealed record PendingEdit(JsonNode Id, string Key, long Started);
+    private readonly Dictionary<string,PendingEdit> _pendingEdits = new();
+    public TimeSpan EditReplyTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    private async Task EndEdit(string id, Stream output, CancellationToken token, bool timeout)
+    {
+        if (!_pendingEdits.Remove(id, out var edit)) return;
+        await LspIo.WriteMessageAsync(output, new RpcMessage { Method="$/cancelRequest", Params=new JsonObject { ["id"]=id } }, token);
+        var error = timeout ? Failure(edit.Id,-32803,"Workspace edit acknowledgement timed out")
+                            : Failure(edit.Id,-32800,"Request cancelled");
+        await LspIo.WriteMessageAsync(output,error,token);
+    }
+
+    private async IAsyncEnumerable<Frame> ReadWithDeadlines(ChannelReader<Frame> input, Stream output,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+    {
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            if (_pendingEdits.Count == 0 && _watchStarts.Count == 0)
+            {
+                if (!await input.WaitToReadAsync(token)) yield break;
+            }
+            else
+            {
+                var now = System.Diagnostics.Stopwatch.GetTimestamp();
+                var oldest = _pendingEdits.Select(e => (e.Key, Remaining: EditReplyTimeout - System.Diagnostics.Stopwatch.GetElapsedTime(e.Value.Started,now)))
+                    .Concat(_watchStarts.Select(w => (w.Key, Remaining: WatchReplyTimeout - System.Diagnostics.Stopwatch.GetElapsedTime(w.Value,now))))
+                    .MinBy(e => e.Remaining);
+                var remaining = oldest.Remaining;
+                if (remaining <= TimeSpan.Zero)
+                {
+                    if (_watchStarts.Remove(oldest.Key)) await ExpireWatch(oldest.Key);
+                    else await EndEdit(oldest.Key,output,token,true);
+                    continue;
+                }
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromMilliseconds(Math.Clamp(Math.Ceiling(remaining.TotalMilliseconds),1,int.MaxValue)));
+                bool ready;
+                try { ready = await input.WaitToReadAsync(deadline.Token); }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { continue; }
+                if (!ready) yield break;
+            }
+            if (input.TryRead(out var frame)) yield return frame;
+        }
+    }
 
     private async Task HandleClientReply(JsonObject reply,Stream output,CancellationToken ct)
     {
         if(!IsString(reply["jsonrpc"],out var version) || version!="2.0" || !IsString(reply["id"],out var id)) return;
-        if(!_pendingEdits.Remove(id,out var commandId)) { await WatchReplyAsync(reply); return; }
+        if(!_pendingEdits.Remove(id,out var edit)) { await WatchReplyAsync(reply); return; }
+        var commandId = edit.Id;
         var result=reply["result"] as JsonObject;
         var error=reply["error"] as JsonObject;
-        bool applied=error==null && result?["applied"] is JsonValue v && v.TryGetValue<bool>(out var success) && success;
+        bool applied=!reply.ContainsKey("error") && result?["applied"] is JsonValue v && v.TryGetValue<bool>(out var success) && success;
         var reason=IsString(error?["message"] ?? result?["failureReason"],out var message)?message:"Workspace edit not applied";
         await LspIo.WriteMessageAsync(output,applied?Ok(commandId,null):Failure(commandId,-32803,reason),ct);
     }
@@ -56,11 +102,17 @@ public sealed partial class LspServer
                         continue;
                     }
                     var msg=new RpcMessage{Method=method,Id=obj["id"],Params=obj["params"]};
-                    if(msg.Id==null && method=="exit") break;
+                    if(msg.Id==null && method=="exit")
+                    {
+                        await queue.Writer.WriteAsync(new(msg),token);
+                        break;
+                    }
                     if(msg.Id==null && method=="$/cancelRequest")
                     {
                         if(msg.Params is JsonObject p && RequestKey(p["id"]) is string target && pending.TryGetValue(target,out var stop))
                             try { stop.Cancel(); } catch(ObjectDisposedException) { /* already completed */ }
+                        // Serialize cancellation with edit replies, including the handoff from execution.
+                        await queue.Writer.WriteAsync(new(msg),token);
                         continue;
                     }
                     if(msg.Id!=null && method is not ("initialize" or "shutdown"))
@@ -83,11 +135,30 @@ public sealed partial class LspServer
         var reader=Task.Run(ReadFrames);
         try
         {
-            await foreach(var frame in queue.Reader.ReadAllAsync(token))
+            await foreach(var frame in ReadWithDeadlines(queue.Reader,output,token))
             {
                 if(frame.Reply!=null) { await HandleClientReply(frame.Reply,output,token); continue; }
                 var msg=frame.Message;
                 if(msg.Error!=null) { await LspIo.WriteMessageAsync(output,msg,token); continue; }
+                if (msg.Id == null && msg.Method == "exit") { ClearWatchRequests(); _pendingEdits.Clear(); break; }
+                if (msg.Id == null && msg.Method == "$/cancelRequest")
+                {
+                    if (msg.Params is JsonObject args && RequestKey(args["id"]) is string key &&
+                        _pendingEdits.FirstOrDefault(e => e.Value.Key == key).Key is string editId)
+                        await EndEdit(editId,output,token,false);
+                    continue;
+                }
+                if (msg.Id != null && _pendingEdits.Values.Any(e => e.Key == RequestKey(msg.Id)))
+                {
+                    if (frame.Key != null && pending.TryRemove(frame.Key,out var duplicate)) duplicate.Dispose();
+                    await LspIo.WriteMessageAsync(output,Failure(msg.Id,-32600,"Duplicate pending request id"),token);
+                    continue;
+                }
+                if (msg.Id != null && msg.Method == "shutdown")
+                {
+                    ClearWatchRequests();
+                    foreach (var outstanding in _pendingEdits.Keys.ToArray()) await EndEdit(outstanding,output,token,false);
+                }
                 if(msg.Id==null)
                 {
                     if(_shutdown || msg.Params is not (null or JsonObject)) continue;
@@ -115,14 +186,21 @@ public sealed partial class LspServer
                         Id=editId,Method="workspace/applyEdit",
                         Params=new JsonObject { ["edit"]=edit,["label"]=msg.Params["command"].DeepClone() }
                     },token);
-                    _pendingEdits.Add(editId,msg.Id);
+                    _pendingEdits.Add(editId,new(msg.Id,frame.Key,System.Diagnostics.Stopwatch.GetTimestamp()));
                     continue;
                 }
                 await LspIo.WriteMessageAsync(output,response,token);
             }
         }
+        catch
+        {
+            ClearWatchRequests();
+            _pendingEdits.Clear();
+            throw;
+        }
         finally
         {
+            if (ct.IsCancellationRequested || reader.IsFaulted) { ClearWatchRequests(); _pendingEdits.Clear(); }
             lifetime.Cancel();
             try { await reader; }
             finally { foreach(var source in pending.Values) source.Dispose(); }
