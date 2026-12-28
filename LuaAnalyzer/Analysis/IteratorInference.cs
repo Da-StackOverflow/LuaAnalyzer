@@ -51,7 +51,7 @@ public sealed partial class SemanticBuilder
     {
         if (step == null) return [];
         var resolved = ResolveAlias(step);
-        var fn = resolved as FunctionType ?? (resolved as ObjectType)?.CallSignature;
+        var fn = CallTarget(resolved,site);
         if (fn == null) return [];
         return status == null ? fn.Returns : BindSlots(fn, [new(site, status)], false).Returns;
     }
@@ -86,7 +86,28 @@ public sealed partial class SemanticBuilder
             var stateType = status == null ? null : SourceType(status);
             if (status == null && iterator.SyntaxKind == CallExpr && Operands(iterator).FirstOrDefault() is { } target &&
                 SourceType(target) is FunctionType factory)
+            {
                 stateType = Instantiate(factory, iterator, outer).Returns.ElementAtOrDefault(1);
+                // The implicit first iterator argument can bind slots not mentioned in the factory parameters.
+                if (stateType is GenericType actual && factory.DeclaredReturns.FirstOrDefault() is FunctionType pattern &&
+                    pattern.Params.FirstOrDefault()?.Type is GenericType expected && expected.Base.Equals(actual.Base) &&
+                    expected.Args.Count==actual.Args.Count && step is FunctionType applied)
+                {
+                    var slots=new Dictionary<string,LuaType>();
+                    for(int i=0;i<expected.Args.Count;i++)
+                        if(expected.Args[i] is NamedType key && factory.TypeParameters.ContainsKey(key.Name) &&
+                           !factory.Params.Any(p=>p.Type.Equals(key)) && !factory.GenericDefaults.ContainsKey(key.Name))
+                            slots[key.Name]=actual.Args[i];
+                    if(slots.Count>0)
+                    {
+                        var returns=applied.DeclaredReturns.ToArray();
+                        for(int i=0;i<Math.Min(returns.Length,pattern.DeclaredReturns.Count);i++)
+                            if(pattern.DeclaredReturns[i] is NamedType slot && slots.TryGetValue(slot.Name,out var inferred) &&
+                                (returns[i].Equals(LuaType.Unknown) || returns[i].Equals(LuaType.Any))) returns[i]=inferred;
+                        step=new FunctionType(applied.Params,returns,applied.Async);
+                    }
+                }
+            }
             types = IteratorReturns(step, stateType, status ?? iterator);
         }
         var index = 0;

@@ -267,6 +267,7 @@ internal static class ClassMembers
         {
             MappedType m => new MappedType(m.Slot,Apply(m.Keys),Apply(m.Value),m.Rename == null ? null : Apply(m.Rename),m.Optional,m.ReadOnly),
             ConditionalType c => new ConditionalType(Apply(c.Subject),Apply(c.Pattern),Apply(c.Yes),Apply(c.No)),
+            TypeArithmetic op => new TypeArithmetic(Apply(op.Left),Apply(op.Right),op.Remove),
             KeyOfType k => new KeyOfType(Apply(k.Target)),
             IndexedType x => new IndexedType(Apply(x.Target),Apply(x.Index)),
             IntersectionType i => LuaType.IntersectionOf(i.Types.Select(Apply).ToArray()),

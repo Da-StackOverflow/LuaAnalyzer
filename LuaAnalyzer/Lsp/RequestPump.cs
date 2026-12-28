@@ -61,6 +61,12 @@ public sealed partial class LspServer
     {
         if(!IsString(reply["jsonrpc"],out var version) || version!="2.0" || !IsString(reply["id"],out var id)) return;
         if (id == _renameOffer?.Id) { await AnswerRename(reply); return; }
+        if (id == _pendingProgress)
+        {
+            _pendingProgress=null;
+            if (!_shutdown && !reply.ContainsKey("error") && reply.ContainsKey("result")) _progressToken=id;
+            return;
+        }
         if (id == _pendingConfiguration) { await ApplyConfigurationAsync(reply); return; }
         if(!_pendingEdits.Remove(id,out var edit)) { await WatchReplyAsync(reply); return; }
         var commandId = edit.Id;

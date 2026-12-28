@@ -22,9 +22,10 @@ internal static class HtmlSite
         {
             var file=Path.Combine(templates,"base.html");
             if(!File.Exists(file)||File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint)) throw new IOException("Expected HTML base.html: "+file);
-            layout=File.ReadAllText(file);
+            layout=MarkdownSite.ExpandIncludes(templates,File.ReadAllText(file));
         }
-        if(!layout.Contains("{% block content %}")) throw new FormatException("Missing HTML content block");
+        var blocks=new Regex(@"\{%\s*block\s+(title|sidebar|content|toc)\s*%\}.*?\{%\s*endblock(?:\s+\1)?\s*%\}",RegexOptions.Singleline,TimeSpan.FromSeconds(2));
+        if(!blocks.Matches(layout).Any(m=>m.Groups[1].Value=="content")) throw new FormatException("Missing HTML content block");
         var api=JsonNode.Parse(json);
         var pages=new List<Page>();
         var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -47,13 +48,23 @@ internal static class HtmlSite
         string Navigation(string prefix)=>string.Concat(pages.GroupBy(p=>p.Kind).Select(g=>
             $"<h3>{H(g.Key)}</h3><ul>"+string.Concat(g.Select(p=>$"<li><a href='{prefix}{p.Href}'>{H(p.Name)}</a></li>"))+"</ul>"));
         var nav=Navigation("../");var home=Navigation("");
-        var shell=new Regex(@"\{% block (title|sidebar|content|toc) %\}.*?\{% endblock \1 %\}|\{\{ (root_prefix|site_name(?: \| escape)?) \}\}",RegexOptions.Singleline,TimeSpan.FromSeconds(2));
-        string Render(Page page,string body)=>shell.Replace(layout,m=>m.Groups[1].Value switch
+        // Expand layout directives before inserting generated HTML. Never evaluate API descriptions as templates.
+        var marker=Guid.NewGuid().ToString("N");
+        var shell=blocks.Replace(layout,m=>marker+m.Groups[1].Value+marker);
+        var slots=new Regex(marker+"(title|sidebar|content|toc)"+marker,RegexOptions.CultureInvariant);
+        var context=new JsonObject { ["site_name"]=title };
+        if(templates!=null) foreach(var group in new[]{"types","modules","globals"}) context[group]=api[group].DeepClone();
+        string Render(Page page,string body)
         {
-            "title"=>page==null?H(title):H(page.Name)+" – "+H(title),
-            "sidebar"=>page==null?home:nav,"content"=>body,"toc"=>"",
-            _=>m.Groups[2].Value=="root_prefix"?(page==null?"":"../"):H(title)
-        });
+            context["root_prefix"]=page==null?"":"../";
+            context["doc"]=templates==null?null:page?.Item.DeepClone();
+            var frame=MarkdownSite.Render(shell,context,false,html:true);
+            return slots.Replace(frame,m=>m.Groups[1].Value switch
+            {
+                "title"=>page==null?H(title):H(page.Name)+" – "+H(title),
+                "sidebar"=>page==null?home:nav,"content"=>body,_=>""
+            });
+        }
         var stage=root+".stage-"+Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(stage);
         try

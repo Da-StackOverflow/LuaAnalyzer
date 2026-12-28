@@ -73,6 +73,8 @@ public static class DocTypeBinder
     private static LuaType BindBinary(SyntaxNode node)
     {
         var types = TypeChildren(node).Select(Bind).ToArray();
+        if (types.Length==2 && node.ChildTokens().FirstOrDefault(t=>t.TokenKind is LuaTokenKind.TkPlus or LuaTokenKind.TkMinus) is {} op)
+            return new TypeArithmetic(types[0],types[1],op.TokenKind==LuaTokenKind.TkMinus);
         if (node.FirstToken(LuaTokenKind.TkDocAnd) is not null)
         {
             return LuaType.IntersectionOf(types);

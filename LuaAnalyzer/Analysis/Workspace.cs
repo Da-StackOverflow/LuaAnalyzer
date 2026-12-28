@@ -316,6 +316,12 @@ public sealed class Workspace
                 foreach (var file in group)
                 {
                     file.Model = new SemanticBuilder(file.Model.SyntaxTree, Config).Build(this, Symbols, file.Path);
+                    // A component can publish globals without returning a module. Include
+                    // changes to those slots in the fixed point, even when exports stay nil.
+                    if (cyclic)
+                        foreach(var value in file.Model.RootScope.Symbols.Where(s=>s.Kind==SymbolKind.Global && s.Syntax!=null))
+                            if(Symbols.FindValue(value.Name) is {} prior && prior.FilePath==file.Path && !prior.Type.Equals(value.Type))
+                                changed=true;
                     Symbols.IndexValues(file.Model,file.Path);
                     var export = InferExportType(file.Model);
                     if (export is ModuleType module) export = module.ExportType;

@@ -17,7 +17,9 @@ public sealed class UpstreamSemanticTests
         var query=ws.AddFile(Path.Combine(root,"query.lua"),"local t = "+expression);
         var annotation=ws.AddFile(Path.Combine(root,"type.lua"),"---@type "+expected+"\nlocal t");
         ws.Analyze();
-        Assert.Contains(definitions.Model.RootScope.Symbols,s=>s.Kind==SymbolKind.Global && s.Name==expression);
+        var rootName=expression.Split('.', '[', '(', ':')[0];
+        Assert.Contains(definitions.Model.RootScope.Symbols,s=>s.Kind==SymbolKind.Global && s.Name==rootName);
+        if(expected.EndsWith('?')) expected=expected[..^1]+"|nil";
         var want=annotation.Model.FindSymbol("t").Type;
         var actual=query.Model.FindSymbol("t").Type;
         if (!expected.Contains('|') && !expected.Contains('['))

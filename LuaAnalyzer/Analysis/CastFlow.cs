@@ -102,15 +102,17 @@ public sealed partial class SemanticBuilder
     {
         _castContracts.Remove(site.Range);
         _castMemberReads.Remove(site.Range);
-        if(state.Casts.Count==0 || MemberIdentity(site) is not {} key) return;
+        if(state.Casts.Count==0 && state.MemberCasts.Count==0 || MemberIdentity(site) is not {} key) return;
         if(state.Casts.TryGetValue(key,out var contract)) _castContracts[site.Range]=contract;
         if(site.SyntaxKind==IndexExpr && state.MemberCasts.TryGetValue(key,out var value)) _castMemberReads[site.Range]=value;
     }
 
     private void InvalidateCastMembers(SyntaxNode write,State state)
     {
-        if(state.Casts.Count==0 || MemberIdentity(write) is not {} key) return;
-        state.MemberCasts.Remove(key);
+        if(state.Casts.Count==0 && state.MemberCasts.Count==0 && state.Predicates.Count==0 || MemberIdentity(write) is not {} key) return;
+        bool Affected((int root,string path) k)=>k.root==key.root && (k.path==key.path || k.path.StartsWith(key.path+".",StringComparison.Ordinal));
+        foreach(var item in state.Predicates.Where(p=>Affected(p.Value.Key) || p.Key.Range.Start==key.root).ToArray()) state.Predicates.Remove(item.Key);
+        foreach(var item in state.MemberCasts.Keys.Where(Affected).ToArray()) state.MemberCasts.Remove(item);
         foreach(var child in state.Casts.Keys.Where(k=>k.root==key.root && k.path.StartsWith(key.path+".",StringComparison.Ordinal)).ToArray())
         {
             state.Casts.Remove(child);

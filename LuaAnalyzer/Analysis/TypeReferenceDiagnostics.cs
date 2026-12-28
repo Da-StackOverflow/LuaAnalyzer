@@ -26,7 +26,7 @@ public sealed partial class SemanticBuilder
                 {
                     if (node.FirstToken(TkName) is not { } token) continue;
                     var name = token.Text;
-                    if (name == "Attribute" || BuiltinAttributes.ContainsKey(name) || LuaType.Named(name) is not NamedType || name is "self" or "userdata" or "lightuserdata" or "io.file" or "keyof" or "typeof" or "infer" or "global" ||
+                    if (name is "Attribute" or "Merge" or "std.Select" or "std.Unpack" or "std.RawGet" || BuiltinAttributes.ContainsKey(name) || LuaType.Named(name) is not NamedType || name is "self" or "userdata" or "lightuserdata" or "io.file" or "keyof" or "typeof" or "infer" or "global" ||
                         parameters.Contains(name) || classParams.Contains(name) || _classByName.ContainsKey(name) ||
                         _aliasByName.ContainsKey(name) || _enums.Any(e => e.Name == name) || _globals?.FindClass(name) != null ||
                         _globals?.FindAlias(name) != null || _globals?.FindEnum(name) != null) continue;

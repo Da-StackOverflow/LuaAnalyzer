@@ -6,17 +6,61 @@ namespace LuaAnalyzer.Analysis;
 
 internal static class MarkdownSite
 {
+    // Only sibling template files are valid includes. Bound both depth and total expansion.
+    internal static string ExpandIncludes(string directory,string text)
+    {
+        var include=new Regex("""\{%\s*include\s+(["'])([A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:html|tl|md))\1\s*%\}""",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+        var active=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int remaining=16000000, files=256;
+        string Expand(string source)
+        {
+            if((remaining-=source.Length)<0 || active.Count>24 || --files<0) throw new FormatException("Template include limit exceeded");
+            return include.Replace(source,m=>
+            {
+                string name=m.Groups[2].Value;
+                if(!active.Add(name)) throw new FormatException("Recursive template include: "+name);
+                var path=Path.Combine(directory,name);
+                if(File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) throw new IOException("Linked template: "+path);
+                var result=Expand(File.ReadAllText(path));
+                active.Remove(name);
+                return result;
+            });
+        }
+        return Expand(text);
+    }
+
     // Interpret the variable, branch and loop constructs used by the eight bundled templates.
-    static string Render(string template,JsonObject context,bool yaml)
+    internal static string Render(string template,JsonObject context,bool yaml,bool html=false,HashSet<JsonNode> trusted=null)
     {
         var parts=Regex.Split(template,@"(\{\{.*?\}\}|\{%.*?%\})",RegexOptions.Singleline,TimeSpan.FromSeconds(1));
         var output=new StringBuilder();var bindings=new Dictionary<string,JsonNode>();
         JsonNode Lookup(string path)
         {
+            if(path.Length>=2 && path[0]=='"' && path[^1]=='"') return JsonValue.Create(path[1..^1]);
             var keys=path.Split('.');
-            var value=bindings.GetValueOrDefault(keys[0]) ?? context[keys[0]];
+            var value=bindings.TryGetValue(keys[0],out var bound) ? bound : context[keys[0]];
             foreach(var key in keys.Skip(1)) value=value?[key];
             return value;
+        }
+        bool Test(string predicate)
+        {
+            foreach(var alternative in predicate.Split(" or "))
+            {
+                bool match=true;
+                foreach(var term in alternative.Split(" and "))
+                {
+                    bool negate=term.StartsWith("not ",StringComparison.Ordinal);
+                    string path=(negate?term[4..]:term).Trim();
+                    var value=Lookup(Regex.Replace(path,@"\s*\|\s*length\s*>\s*0$",""));
+                    bool truth=value switch {
+                        null => false, JsonArray a => a.Count!=0, JsonObject o => o.Count!=0,
+                        JsonValue v when v.TryGetValue<bool>(out var b) => b,
+                        _ => value.ToString().Length!=0 };
+                    if(truth==negate) { match=false;break; }
+                }
+                if(match) return true;
+            }
+            return false;
         }
         int Block(int first,bool emit,int depth,out string stop)
         {
@@ -28,14 +72,33 @@ internal static class MarkdownSite
                 var code=part[2..^2].Trim().Trim('-').Trim();
                 if(part.StartsWith("{{"))
                 {
-                    if(emit && Lookup(code) is {} value) output.Append(yaml?JsonSerializer.Serialize(value.ToString()):value.ToString());
+                    if(!emit) continue;
+                    var pipeline=code.Split('|',StringSplitOptions.TrimEntries);
+                    var value=Lookup(pipeline[0]);
+                    var text=value?.ToString() ?? "";
+                    bool escape=html;
+                    foreach(var filter in pipeline.Skip(1))
+                    {
+                        switch(filter)
+                        {
+                            case "escape": escape=true; break;
+                            case "safe" when html && trusted?.Contains(value)==true: escape=false; break;
+                            case "safe" when html: break;
+                            case "upper": text=text.ToUpperInvariant(); break;
+                            case "lower": text=text.ToLowerInvariant(); break;
+                            case "trim": text=text.Trim(); break;
+                            case "length": text=(value is JsonArray list?list.Count:text.EnumerateRunes().Count()).ToString(System.Globalization.CultureInfo.InvariantCulture);break;
+                            default: throw new FormatException("Unsupported template filter: "+filter);
+                        }
+                    }
+                    if(escape) text=System.Net.WebUtility.HtmlEncode(text);
+                    if(value!=null || pipeline.Length>1) output.Append(yaml?JsonSerializer.Serialize(text):text);
                     continue;
                 }
                 if(code is "else" or "endif" or "endfor") {stop=code;return i;}
                 if(code.StartsWith("if "))
                 {
-                    var condition=emit?Lookup(code[3..].Trim()):null;
-                    bool truth=condition is JsonArray a?a.Count!=0:condition!=null && condition.ToString() is not ("" or "false");
+                    bool truth=emit && Test(code[3..].Trim());
                     i=Block(i+1,emit && truth,depth+1,out var end);
                     if(end=="else") i=Block(i+1,emit && !truth,depth+1,out end);
                     if(end!="endif") throw new FormatException("Expected endif");
@@ -43,13 +106,22 @@ internal static class MarkdownSite
                 else if(code.Split(' ',StringSplitOptions.RemoveEmptyEntries) is ["for",var variable,"in",var expression])
                 {
                     int body=i+1;string end=null;
-                    if(emit && Lookup(expression) is JsonArray {Count:>0} items)
+                    var sequence=emit?Lookup(expression) as JsonArray:null;
+                    if(sequence is {Count:>0} items)
                     {
                         bool restore=bindings.TryGetValue(variable,out var previous);
-                        foreach(var item in items) { bindings[variable]=item;i=Block(body,true,depth+1,out end); }
+                        bool hadLoop=bindings.TryGetValue("loop",out var outerLoop);
+                        for(int j=0;j<items.Count;j++)
+                        {
+                            bindings[variable]=items[j];
+                            bindings["loop"]=new JsonObject { ["index"]=j+1,["index0"]=j,["first"]=j==0,["last"]=j==items.Count-1 };
+                            i=Block(body,true,depth+1,out end);
+                        }
+                        if(hadLoop) bindings["loop"]=outerLoop; else bindings.Remove("loop");
                         if(restore) bindings[variable]=previous;else bindings.Remove(variable);
                     }
                     else i=Block(body,false,depth+1,out end);
+                    if(end=="else") i=Block(i+1,emit && sequence is not {Count:>0},depth+1,out end);
                     if(end!="endfor") throw new FormatException("Expected endfor");
                 }
                 else throw new FormatException("Unsupported template directive: "+code);
@@ -86,7 +158,7 @@ internal static class MarkdownSite
             if(templates.TryGetValue(name,out var text)) return text;
             string file=overrides==null?null:Path.Combine(overrides,name);
             if(File.Exists(file) && File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint)) throw new IOException("Linked template: "+file);
-            return templates[name]=File.Exists(file)?File.ReadAllText(file):UpstreamData.Read("template/"+name);
+            return templates[name]=File.Exists(file)?ExpandIncludes(overrides,File.ReadAllText(file)):UpstreamData.Read("template/"+name);
         }
         var api=JsonNode.Parse(json);var index=new JsonObject { ["site_name"]=title??"Docs" };
         var pages=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);

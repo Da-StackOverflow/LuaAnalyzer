@@ -22,7 +22,8 @@ public static partial class LuaFormatter
         var changed=new Dictionary<int,string>();
         int group=0,prior=-1,alias=-1;
         bool alignAlias=false;
-        bool fence=false;
+        int fence=0;
+        char delimiter=default;
         var tokens=new LuaLexer(text,config.LexerConfig).Tokenize();
         var (off,_)=FormattingDisabledRanges(text,tokens);
         var original=new LuaLexer(source,config.LexerConfig).Tokenize().Where(t=>t.Kind==TkShortComment).ToArray();
@@ -37,11 +38,18 @@ public static partial class LuaFormatter
             if(!raw.StartsWith("---",StringComparison.Ordinal)) continue;
             int line=text.LastIndexOfAny(['\n','\r'],a)+1;
             if(!text.AsSpan(line,a-line).Trim().IsEmpty) continue;
-            if(prior<0 || text[prior..line].ReplaceLineEndings("\n")!="\n") {group++; alias=-1; fence=false;}
+            if(prior<0 || text[prior..line].ReplaceLineEndings("\n")!="\n") {group++; alias=-1; fence=0;}
             prior=b;
             var body=raw[3..].TrimStart(' ','\t');
-            if(body.StartsWith("```",StringComparison.Ordinal) || body.StartsWith("~~~",StringComparison.Ordinal)) {fence=!fence;continue;}
-            if(fence || off.Any(r=>a<r.End && b>r.Start) || selection is { } range && (span.Start<range.Start || span.End>range.End)) continue;
+            if(body.StartsWith("```",StringComparison.Ordinal) || body.StartsWith("~~~",StringComparison.Ordinal))
+            {
+                int length=3;
+                while(length<body.Length && body[length]==body[0]) length++;
+                if(fence==0) { fence=length; delimiter=body[0]; }
+                else if(delimiter==body[0] && length>=fence && body.AsSpan(length).Trim().IsEmpty) fence=0;
+                continue;
+            }
+            if(fence!=0 || off.Any(r=>a<r.End && b>r.Start) || selection is { } range && (span.Start<range.Start || span.End>range.End)) continue;
             if(body.StartsWith('|') && alias>=0 && (!alignAlias || settings.Aliases || layout.Comments.DescriptionSpace.HasValue))
             {
                 int hash=DescriptionHash(body);

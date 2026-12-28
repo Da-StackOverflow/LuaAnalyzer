@@ -109,7 +109,7 @@ public sealed partial class SemanticBuilder
             }
             return;
         }
-        if(args.FirstOrDefault() is not { SyntaxKind:NameExpr } subject || VisibleDeclaration(subject) is not {} variable) return;
+        if(args.FirstOrDefault() is not {} subject) return;
         if(callable is NullableType nullable) callable=nullable.Inner;
         if(callable is not FunctionType fn || fn.Returns.FirstOrDefault() is not GenericType { Base:NamedType {Name:"TypeGuard"}, Args.Count:1 } guard) return;
         var target=guard.Args[0];
@@ -120,6 +120,12 @@ public sealed partial class SemanticBuilder
             if(typeNames.Length!=1) return;
             target=LuaType.Named(typeNames[0]);
         }
+        if(subject.SyntaxKind==IndexExpr && MemberIdentity(subject) is {root:>=0} member)
+        {
+            state.MemberCasts[member]=truth?target:ApplyCast(BranchValue(subject,state),target,-1);
+            return;
+        }
+        if(subject.SyntaxKind!=NameExpr || VisibleDeclaration(subject) is not {} variable) return;
         if(truth) state[variable]=target;
         else if(BranchValue(subject,state) is UnionType union)
         {

@@ -451,10 +451,12 @@ public sealed partial class SemanticBuilder
                         forwarded.LastOrDefault().Type is VariadicType,null,(candidate,_,mismatch) =>
                         BindSlots(candidate,forwarded,false,onMismatch:mismatch),forwardedCall:true);
             }
-            if (p.Type is NamedType keyParam && fn.TypeParameters.GetValueOrDefault(keyParam.Name) is KeyOfType &&
+            if (p.Type is NamedType keyParam && (fn.TypeParameters.GetValueOrDefault(keyParam.Name) is KeyOfType ||
+                fn.DeclaredReturns.Any(r=>r is IndexedType { Index:NamedType key } && key.Name==keyParam.Name)) &&
                 LiteralKey(args[i].Site) is { } literal) actual = new LiteralType(literal);
             if (actual.Equals(LuaType.Table) && args[i].Site?.SyntaxKind is LuaSyntaxKind.TableObjectExpr or LuaSyntaxKind.TableArrayExpr &&
                 (p.Type is ObjectType or ArrayType || fn.Params.Any(param => param.Type is FunctionType) ||
+                 fn.DeclaredReturns.Any(r=>r is GenericType { Base:NamedType { Name:"Merge" } } or IndexedType) ||
                  fn.TypeParameters.Values.Any(bound => bound is KeyOfType)))
             {
                 var scratch = new State();
@@ -524,6 +526,7 @@ public sealed partial class SemanticBuilder
         {
             NamedType n when fn.TypeParameters.TryGetValue(n.Name, out var bound) => ResolveSlot(n.Name,bound),
             ConditionalType or MappedType => ResolveAlias(ClassMembers.Replace(t,fn.TypeParameters.ToDictionary(p=>p.Key,p=>ResolveSlot(p.Key,p.Value)))),
+            TypeArithmetic op => ResolveAlias(new TypeArithmetic(Apply(op.Left),Apply(op.Right),op.Remove)),
             KeyOfType keys => ResolveAlias(new KeyOfType(Apply(keys.Target))),
             IndexedType access => ResolveAlias(new IndexedType(Apply(access.Target),Apply(access.Index))),
             IntersectionType intersection => new IntersectionType(intersection.Types.Select(Apply).ToArray()),

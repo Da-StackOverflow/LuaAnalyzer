@@ -109,6 +109,7 @@ public sealed partial class SemanticBuilder
         public readonly Dictionary<Symbol,int> Tables = [];
         public readonly Dictionary<(int root,string path),LuaType> Casts=[];
         public readonly Dictionary<(int root,string path),LuaType> MemberCasts=[];
+        public readonly Dictionary<Symbol,((int root,string path) Key,LuaType Type,bool Present)> Predicates=[];
         // Alternatives are immutable after publication; never use them as a definite write target.
         public readonly Dictionary<Symbol,int[]> TableChoices = [];
         public readonly Dictionary<(Symbol Symbol,int Id),LuaType> ChoiceShapes = [];
@@ -123,6 +124,7 @@ public sealed partial class SemanticBuilder
         {
             Casts=new(other.Casts);
             MemberCasts=new(other.MemberCasts);
+            Predicates=new(other.Predicates);
             Links = new(other.Links);
             Tables = new(other.Tables);
             TableChoices = new(other.TableChoices);
@@ -220,11 +222,21 @@ public sealed partial class SemanticBuilder
         return result;
     }
 
+    private readonly Dictionary<int,Dictionary<Symbol,LuaType>> _closureNarrowings=[];
+    private readonly Dictionary<Symbol,int> _lastWrite=[];
     private void AnalyzeFlow()
     {
+        foreach(var statement in _tree.Root.Descendants().Where(n=>n.SyntaxKind==AssignStat))
+        {
+            var boundary=statement.FirstToken(TkAssign)?.Start;
+            foreach(var target in Operands(statement).TakeWhile(n=>n.Start<boundary))
+                if(target.SyntaxKind==NameExpr && VisibleDeclaration(target) is {} symbol) _lastWrite[symbol]=target.Start;
+        }
         foreach (var block in _tree.Root.DescendantsAndSelf().Where(n => n.SyntaxKind == Block && n.Parent?.SyntaxKind is Chunk or ClosureExpr))
         {
             var initial = new State();
+            if (block.Parent?.SyntaxKind==ClosureExpr && _closureNarrowings.TryGetValue(block.Parent.Start,out var captured))
+                foreach(var (symbol,type) in captured) initial[symbol]=type;
             if (block.Parent?.SyntaxKind == ClosureExpr)
                 foreach (var parameter in _root.InnermostAt(block.Parent.Start).Symbols.Where(s => s.Kind == SymbolKind.Param))
                     if (_callbackTypes.TryGetValue(parameter, out var actual)) initial[parameter] = parameter.Type = actual;
@@ -292,6 +304,8 @@ public sealed partial class SemanticBuilder
         JoinReturnRows(reachable,result);
         foreach(var (key,type) in reachable[0].Casts)
             if(reachable.All(s=>type.Equals(s.Casts.GetValueOrDefault(key)))) result.Casts[key]=type;
+        foreach(var (flag,predicate) in reachable[0].Predicates)
+            if(reachable.All(s=>s.Predicates.TryGetValue(flag,out var other) && other.Equals(predicate))) result.Predicates[flag]=predicate;
         foreach(var (key,type) in reachable[0].MemberCasts)
             if(reachable.All(s=>type.Equals(s.MemberCasts.GetValueOrDefault(key)))) result.MemberCasts[key]=type;
         foreach (var (symbol, fn) in reachable[0].Functions)
@@ -345,6 +359,9 @@ public sealed partial class SemanticBuilder
             var types = reachable.Select(p => p.GetValueOrDefault(symbol,symbol.Type)).ToArray();
             if (types.FirstOrDefault() is ArrayType array && types.All(t=>t is ArrayType a && a.Element.Equals(array.Element)))
                 result[symbol]=new ArrayType(array.Element){ ProvenLength=types.Cast<ArrayType>().Min(a=>a.ProvenLength) };
+            else if (types.OfType<NullableType>().FirstOrDefault() is {} nullable &&
+                types.All(t=>t.Equals(nullable) || t.Equals(nullable.Inner) || t.Equals(LuaType.Nil)))
+                result[symbol]=nullable;
             else result[symbol] = result.Tables.ContainsKey(symbol) ? JoinTableFields(types) : LuaType.UnionOf(types);
         }
         return result;
@@ -352,6 +369,17 @@ public sealed partial class SemanticBuilder
 
     private void RecordReads(SyntaxNode node, State state)
     {
+        if (node?.SyntaxKind==ClosureExpr && _context==0 && _foreignAllocation==null)
+        {
+            // Capture a narrowed local only when no subsequent assignment can invalidate it.
+            var snapshot=new Dictionary<Symbol,LuaType>();
+            foreach(var (symbol,type) in state)
+                if(symbol.Kind is SymbolKind.Local or SymbolKind.Param && symbol.Type is NullableType or UnionType &&
+                    !symbol.Type.Equals(type) && _lastWrite.GetValueOrDefault(symbol,-1)<node.Start)
+                    snapshot[symbol]=type;
+            if(snapshot.Count>0) _closureNarrowings[node.Start]=snapshot;
+            else _closureNarrowings.Remove(node.Start);
+        }
         if (node == null || node.SyntaxKind is ClosureExpr or Block or ElseClauseStat or ElseIfClauseStat) return;
         if (node.SyntaxKind is NameExpr or IndexExpr) RecordCast(node,state);
         if (node.SyntaxKind == CallExpr) RecordRawField(node, state);
@@ -488,7 +516,15 @@ public sealed partial class SemanticBuilder
             else if (LiteralKey(literal) is { } key) exact = key;
             else return;
         }
-        if (subject?.SyntaxKind == IndexExpr && kind is null or "nil") RefineField(subject,state,truth,exact,kind);
+        if (subject?.SyntaxKind == IndexExpr && kind is null or "nil")
+        {
+            RefineField(subject,state,truth,exact,kind);
+            // A truthy read excludes nil; a falsy read may still be boolean false.
+            if((kind=="nil" || (truth && exact==null)) && MemberIdentity(subject) is {root:>=0} key && BranchValue(subject,state) is NullableType optionalField)
+                state.MemberCasts[key]=kind=="nil" && truth ? LuaType.Nil : optionalField.Inner;
+        }
+        if(cond.SyntaxKind==NameExpr && VisibleDeclaration(cond) is {} flagSymbol && state.Predicates.TryGetValue(flagSymbol,out var predicate))
+            state.MemberCasts[predicate.Key]=truth==predicate.Present?predicate.Type:LuaType.Nil;
         if (subject?.SyntaxKind == CallExpr && exact == null && kind == null) RefineGuardCall(subject,state,truth);
         if (subject?.SyntaxKind != NameExpr || VisibleDeclaration(subject) is not { } symbol) return;
         if (kind == null)
@@ -803,6 +839,14 @@ public sealed partial class SemanticBuilder
                     }
                     state[symbol] = rhs[i].SyntaxKind is TableObjectExpr or TableArrayExpr
                         ? InitializeTable(rhs[i], state, input) : InferExpr(rhs[i],_root.InnermostAt(rhs[i].Start));
+                    if (state[symbol] is ObjectType assignedShape && symbol.Type is NamedType or GenericType &&
+                        rhs[i].SyntaxKind is CallExpr or TableObjectExpr && (_classByName.ContainsKey(ClassMembers.Name(symbol.Type)) || _globals?.FindClass(ClassMembers.Name(symbol.Type))!=null))
+                    {
+                        var present=assignedShape.Fields.Select(f=>f.Name).ToHashSet(StringComparer.Ordinal);
+                        var inherited=ClassMembers.Resolve(symbol.Type,n=>_globals?.FindClass(n)??_classByName.GetValueOrDefault(n),FindTypeAlias)
+                            .Where(f=>present.Add(f.Name)).Select(f=>new ObjectField(f.Name,f.Type,f.Optional));
+                        state[symbol]=assignedShape.WithExportFields(assignedShape.Fields.Concat(inherited).ToArray());
+                    }
                     if (rhs[i].SyntaxKind is TableEmptyExpr or TableObjectExpr && symbol.Type is UnionType declaredUnion &&
                         input.TryGetValue(symbol,out var narrowed) && narrowed is NamedType && declaredUnion.Types.Contains(narrowed))
                     {
@@ -852,6 +896,14 @@ public sealed partial class SemanticBuilder
                     if (local != null)
                     {
                         TrackTable(state,local,value,state);
+                        if(value.SyntaxKind==BinaryExpr && (value.FirstToken(TkEq)!=null || value.FirstToken(TkNe)!=null))
+                        {
+                            var sides=Operands(value).ToArray();
+                            if(sides.Any(p=>p.SyntaxKind==LiteralExpr && p.FirstToken(TkNil)!=null) &&
+                                sides.FirstOrDefault(p=>p.SyntaxKind==IndexExpr) is {} access && MemberIdentity(access) is {root:>=0} memberKey &&
+                                BranchValue(access,state) is NullableType field)
+                                state.Predicates[local]=(memberKey,field.Inner,value.FirstToken(TkNe)!=null);
+                        }
                         var typeAlias = value.SyntaxKind == TypeCallExpr && UnshadowedCall(value);
                         var origin = typeAlias ? value.FirstChild(CallArgList)?.FirstChild(NameExpr) : value;
                         if (origin?.SyntaxKind == NameExpr && VisibleDeclaration(origin) is { } source &&
@@ -973,6 +1025,9 @@ public sealed partial class SemanticBuilder
                         if (invoked) p.Edges.Add((exit, true));
                         break;
                     case CallExprStat when UnshadowedCall(s.FirstChild(ErrorCallExpr)): break;
+                    case CallExprStat when s.FirstChild(CallExpr) is {} invocation && Operands(invocation).FirstOrDefault() is { SyntaxKind:NameExpr } callee &&
+                        VisibleDeclaration(callee)?.Type is FunctionType { Overloads.Count:0, UnionBranches.Count:0 } fn &&
+                        fn.DeclaredReturns.FirstOrDefault()?.Equals(LuaType.Never)==true: break;
                     case BreakStat: p.Edges.Add((stop ?? next,true)); break;
                     case ContinueStat: p.Edges.Add((again ?? next,true)); break;
                     case GotoStat: p.Edges.Add((labels.GetValueOrDefault(s.NameText() ?? "",next),true)); break;
@@ -1086,6 +1141,7 @@ public sealed partial class SemanticBuilder
                 var merged = old == null ? edge : JoinPaths([old,edge]);
                 if (old != null && old.Count == merged.Count && old.Tables.Count == merged.Tables.Count &&
                     old.Casts.Count==merged.Casts.Count && old.Casts.All(k=>k.Value.Equals(merged.Casts.GetValueOrDefault(k.Key))) &&
+                    old.Predicates.Count==merged.Predicates.Count && old.Predicates.All(k=>k.Value.Equals(merged.Predicates.GetValueOrDefault(k.Key))) &&
                     old.MemberCasts.Count==merged.MemberCasts.Count && old.MemberCasts.All(k=>k.Value.Equals(merged.MemberCasts.GetValueOrDefault(k.Key))) &&
                     old.ChoiceShapes.Count == merged.ChoiceShapes.Count && old.ChoiceShapes.All(k => SameFlowType(merged.ChoiceShapes.GetValueOrDefault(k.Key),k.Value)) &&
                     old.TableChoices.Count == merged.TableChoices.Count && old.TableChoices.All(k => merged.TableChoices.TryGetValue(k.Key,out var ids) && k.Value.SequenceEqual(ids)) &&

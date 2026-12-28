@@ -10,6 +10,44 @@ public sealed partial class LspServer
 {
     private bool _snippetSupport;
 
+    private static JsonNode TryArrayAppend(LuaFile source,Workspace workspace,int offset)
+    {
+        string text=source.Text;
+        if(offset<3 || offset>text.Length || text[offset-1]!='#') return null;
+        int open=offset-2,end=offset;
+        while(open>=0 && text[open] is ' ' or '\t') open--;
+        if(open<1 || text[open]!='[') return null;
+        while(end<text.Length && text[end] is ' ' or '\t') end++;
+        if(end<text.Length && text[end]!=']') return null;
+        end=end<text.Length?end+1:offset;
+        int before=open;
+        while(before>0 && text[before-1] is ' ' or '\t') before--;
+        var prefix=source.Model.SyntaxTree.Root.Descendants().Where(n=>n.End==before && n.SyntaxKind is NameExpr or IndexExpr or CallExpr or ParenExpr).MinBy(n=>n.Start);
+        if(prefix==null || prefix.GetText().AsSpan().ContainsAny('\r','\n')) return null;
+        var visited=new HashSet<string>(StringComparer.Ordinal);
+        bool IntegerMember(string name)
+        {
+            if(name==null || !visited.Add(name) || workspace.Symbols.FindClass(name) is not {} cls) return false;
+            return cls.Indexers.Any(i=>i.KeyType?.DisplayName is "integer" or "int" || i.KeyType is LiteralType {Value:long}) ||
+                cls.BaseTypes.Any(b=>IntegerMember(ClassMembers.Name(b)));
+        }
+        bool ArrayLike(LuaType t) => t switch
+        {
+            ArrayType or TupleType => true,
+            NullableType q => ArrayLike(q.Inner),
+            UnionType u => u.Types.Any(ArrayLike),
+            ObjectType o => o.Fields.Count==0 || o.Fields.Any(f=>f.KeyType?.DisplayName is "integer" or "int" || f.KeyType is LiteralType { Value:long }),
+            GenericType g when g.Base.DisplayName=="table" => true,
+            NamedType or GenericType => IntegerMember(ClassMembers.Name(t)),
+            _=>LuaType.Table.Equals(t)
+        };
+        if(!ArrayLike(source.Model.Builder.InferExpr(prefix,source.Model.RootScope.InnermostAt(prefix.Start)))) return null;
+        var target=prefix.GetText();
+        var range=ToRange(text,SourceRange.FromStartEnd(offset,end));
+        return JsonSerializer.SerializeToNode(new {label="#"+target+" + 1",kind=15,insertTextFormat=2,sortText="0000",
+            textEdit=new {range,newText=EscapeSnippet(target)+" + 1] = $0"}},LspJson.Options);
+    }
+
     private static void AddPostfix(JsonArray entries, LuaFile source, int offset, string trigger)
     {
         var text = source.Text;

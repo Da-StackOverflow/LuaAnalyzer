@@ -84,6 +84,7 @@ public sealed partial class SemanticBuilder
             if (target is VariadicType variadic) target = variadic.Inner;
             if (target.Equals(type)) continue;
             target = ResolveAlias(target);
+            if (target is GenericType {Base:NamedType {Name:"TypeGuard"},Args.Count:1}) target=LuaType.Boolean;
             if (CheckContainerLiteral(expr, target, _root.InnermostAt(expr.Start), "return-type-mismatch")) continue;
             if (type.Equals(LuaType.Table) && target is NamedType or ObjectType or ArrayType)
             {

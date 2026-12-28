@@ -6,10 +6,11 @@ base = Path(sys.argv[1]) / 'crates/emmylua_code_analysis/src/compilation/test'
 setup = re.compile(r'#\[test\]\s*fn\s+(\w+)\s*\(\)\s*\{\s*let\s+mut\s+ws\s*=\s*VirtualWorkspace::new\(\);\s*ws\.def\(\s*r#"((?:(?!"#).)*)"#\s*,?\s*\);', re.S)
 space = re.compile(r'(?:\s+|//[^\n]*)*')
 call = r'ws\.(?:expr_ty|ty)\(\s*"[^"\\\n]+"\s*,?\s*\)'
-operand = rf'(?:{call}|\w+)'
+primitive = {'Integer':'integer','String':'string','Number':'number','Boolean':'boolean','Nil':'nil','Unknown':'unknown','Any':'any','Never':'never','Table':'table','Function':'function'}
+operand = rf'(?:{call}|LuaType::(?:{"|".join(primitive)})|\w+)'
 let = re.compile(rf'let\s+(\w+)\s*=\s*({call})\s*;')
 assertion = re.compile(rf'assert_eq!\(\s*({operand})\s*,\s*({operand})\s*,?\s*\)\s*(;?)')
-atom = r'(?:integer|string|boolean|number|unknown|nil|any|[A-Z]\w*)(?:\[\])*'
+atom = r'(?:integer|string|boolean|number|unknown|nil|any|never|table|function|[A-Z]\w*)(?:\[\])*'
 type_name = re.compile(rf'{atom}(?:\s*\|\s*{atom})*')
 
 def parse(source, pos):
@@ -30,11 +31,14 @@ def parse(source, pos):
             if item in values:
                 used.add(item)
                 item = values[item]
+            if item.startswith('LuaType::'):
+                pair['ty'] = primitive[item.split('::')[1]]
+                continue
             if not item.startswith('ws.'): return None
             pair[item[3:item.index('(')]] = item.split('"')[1]
         if set(pair) != {'expr_ty','ty'}: return None
         name, ty = pair['expr_ty'], pair['ty']
-        if not re.fullmatch(r'[A-Za-z_]\w*',name) or not type_name.fullmatch(ty): return None
+        if not re.fullmatch(r'[A-Za-z_]\w*(?:\.\w+|\[\d+\]|\(\)|:\w+\(\))*',name) or not type_name.fullmatch(ty.removesuffix('?')): return None
         expected.append([name,ty])
         pos = m.end()
         if not m[3] and not source.startswith('}',space.match(source,pos).end()): return None

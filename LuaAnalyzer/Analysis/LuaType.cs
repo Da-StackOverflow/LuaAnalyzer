@@ -189,6 +189,14 @@ internal sealed class KeyOfType(LuaType target) : LuaType
     public override string DisplayName => $"keyof {target}";
 }
 
+internal sealed class TypeArithmetic(LuaType left,LuaType right,bool remove) : LuaType
+{
+    public LuaType Left => left;
+    public LuaType Right => right;
+    public bool Remove => remove;
+    public override string DisplayName => $"({left} {(remove ? "-" : "+")} {right})";
+}
+
 internal sealed class IndexedType(LuaType target,LuaType index) : LuaType
 {
     public LuaType Target => target;

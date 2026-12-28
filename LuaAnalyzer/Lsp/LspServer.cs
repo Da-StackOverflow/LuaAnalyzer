@@ -270,7 +270,33 @@ public sealed partial class LspServer
         return projects;
     }
 
+    private bool _workProgress;
+    private long _progressSequence;
+    private string _pendingProgress, _progressToken;
+    private Task ClientEvent(string method,object payload,string id=null) => LspIo.WriteMessageAsync(_output,
+        new RpcMessage { Method=method,Id=id==null?null:JsonValue.Create(id),Params=JsonSerializer.SerializeToNode(payload) },CancellationToken.None);
+    private async Task PrepareProgress()
+    {
+        if (!_workProgress || !_initialized || _shutdown || _pendingProgress!=null || _progressToken!=null) return;
+        _pendingProgress=$"workspace-progress-{++_progressSequence}";
+        await ClientEvent("window/workDoneProgress/create",new {token=_pendingProgress},_pendingProgress);
+    }
     private async Task ReloadAsync(JsonObject settings = null, HashSet<string> folders = null, Dictionary<string, JsonObject> scoped = null)
+    {
+        var token=_progressToken;
+        _progressToken=null;
+        if(token!=null) await ClientEvent("$/progress",new {token,value=new {kind="begin",title="Lua workspace",cancellable=false}});
+        try { await ReloadProjectsAsync(settings,folders,scoped,token); }
+        finally
+        {
+            if(token!=null)
+            {
+                await ClientEvent("$/progress",new {token,value=new {kind="end"}});
+                await PrepareProgress();
+            }
+        }
+    }
+    private async Task ReloadProjectsAsync(JsonObject settings, HashSet<string> folders, Dictionary<string, JsonObject> scoped,string token)
     {
         try
         {
@@ -284,8 +310,10 @@ public sealed partial class LspServer
         catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException or FormatException)
         {
             await Console.Error.WriteLineAsync($"Workspace reload failed: {e.Message}");
+            if (_initialized && !_shutdown) await ClientEvent("window/showMessage",new {type=1,message="Workspace reload failed: "+e.Message});
             return;
         }
+        if(token!=null) await ClientEvent("$/progress",new {token,value=new {kind="report",message=$"{_projects.Count} workspace(s) loaded"}});
         _due.Clear();
         _renameOffer=null;
         await RegisterWatchersAsync();
@@ -301,6 +329,7 @@ public sealed partial class LspServer
                 if (!_initialized)
                 {
                     _initialized = true;
+                    await PrepareProgress();
                     await RequestConfigurationAsync();
                 }
                 await RegisterWatchersAsync();
@@ -406,6 +435,9 @@ public sealed partial class LspServer
                    ?? init.RootPath
                    ?? UriToPath(folderUri)
                    ?? Directory.GetCurrentDirectory();
+        _workProgress = @params["capabilities"]?["window"]?["workDoneProgress"]?.GetValue<bool>() == true;
+        _progressToken=null;
+        _pendingProgress=null;
         _pullConfiguration = @params["capabilities"]?["workspace"]?["configuration"]?.GetValue<bool>() == true;
         _dynamicWatch = @params["capabilities"]?["workspace"]?["didChangeWatchedFiles"]?["dynamicRegistration"]?.GetValue<bool>() == true;
         var roots = init.WorkspaceFolders?.Select(f => UriToPath(f.Uri)).Where(p => p != null).Select(Folder).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new(StringComparer.OrdinalIgnoreCase);
@@ -483,6 +515,11 @@ public sealed partial class LspServer
         var candidates = items.Where(i => !inName || i.Kind != CompletionItemKind.Module).ToArray();
         var list = new CompletionListDto { Items = candidates.Select(ToDto).ToList() };
         var response = JsonSerializer.SerializeToNode(list, LspJson.Options);
+        if (_snippetSupport && source!=null && TryArrayAppend(source,service.Workspace,offset) is {} append)
+        {
+            response["items"]=new JsonArray(append);
+            return response;
+        }
         if (_snippetSupport) FillSnippets(response["items"].AsArray(), candidates, service.Workspace.Config, text, offset);
         foreach (var entry in response["items"].AsArray())
             entry["data"] = new JsonObject { ["uri"] = p.TextDocument.Uri, ["offset"] = offset };
