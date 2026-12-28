@@ -18,6 +18,7 @@ public static class CheckCommand
         string Local(string en,string cn)=>zh ? cn : en;
         try
         {
+            args=CommandInputs.Expand(args);
             for(int i=0;i<args.Length;i++)
             {
                 string arg=args[i];
@@ -36,8 +37,8 @@ public static class CheckCommand
                     case "--warnings-as-errors": strict=true; break;
                     case "--verbose": verbose=true; break;
                     case "--output": destination=Value(); break;
-                    case "--config" or "-c": configs.AddRange(Value().Split(',',StringSplitOptions.TrimEntries)); break;
-                    case "--ignore" or "-i": ignore.AddRange(Value().Split(',',StringSplitOptions.TrimEntries)); break;
+                    case "--config" or "-c": configs.AddRange(CommandInputs.Csv(Value())); break;
+                    case "--ignore" or "-i": ignore.AddRange(CommandInputs.Csv(Value())); break;
                     case "--locale": zh=Value().ToLowerInvariant() switch {"zh-cn" or "zh"=>true,"en" or "en-us"=>false,_=>throw new ArgumentException("Unsupported locale / 不支持的语言")}; break;
                     case "-f" or "--output-format": format=Value().ToLowerInvariant() switch
                     {
@@ -54,6 +55,8 @@ public static class CheckCommand
                     case "--lua53": level=LuaLanguageLevel.Lua53; break;
                     case "--lua54": level=LuaLanguageLevel.Lua54; break;
                     case "--lua55": level=LuaLanguageLevel.Lua55; break;
+                    case "--luajit2": level=LuaLanguageLevel.LuaJit2; break;
+                    case "--luajit3": level=LuaLanguageLevel.LuaJit3; break;
                     case "--luajit": level=LuaLanguageLevel.LuaJit; break;
                     default:
                         if(arg.StartsWith('-')) throw new ArgumentException(Local("Unknown option: ","未知选项：")+arg);
@@ -68,24 +71,10 @@ public static class CheckCommand
             var models=new Dictionary<string,SemanticModel>(comparer);
             var paths=inputs.Select(p=>Path.GetFullPath(p)).Distinct(comparer).ToArray();
             string root=paths.Length==1 ? Directory.Exists(paths[0]) ? paths[0] : Path.GetDirectoryName(paths[0]) : Environment.CurrentDirectory;
-            var excludes=ignore.Select(FormatterFiles.Compile).ToArray();
             foreach(var path in paths)
-            {
-                bool directory=Directory.Exists(path);
-                if(!directory && !File.Exists(path)) throw new IOException(Local("Input not found: ","找不到输入：")+path);
-                var folder=directory ? path : Path.GetDirectoryName(path);
-                var settings=configs.Count>0 ? ProjectConfig.LoadFiles(configs) : directory ? ProjectConfig.Load(folder) ?? Emmyrc.Default : new Emmyrc();
-                if(level.HasValue) settings=settings.WithVersion(level.Value);
-                bool Skip(string file)=>excludes.Any(pattern=>pattern.IsMatch(Path.GetRelativePath(folder,file).Replace('\\','/')));
-                if(directory)
-                {
-                    var ws=Workspace.OpenProject(path,settings);
-                    foreach(var file in ws.Files.Where(f=>Skip(f.Path)).ToArray()) ws.RemoveFile(file.Path);
-                    ws.Analyze();
-                    foreach(var file in ws.Files) models.TryAdd(Path.GetFullPath(file.Path),file.Model);
-                }
-                else if(!Skip(path)) models.TryAdd(path,SemanticModel.Analyze(File.ReadAllText(path),settings.CreateParserConfig(),settings));
-            }
+                if(!Directory.Exists(path) && !File.Exists(path)) throw new IOException(Local("Input not found: ","找不到输入：")+path);
+            foreach(var (project,_) in CommandInputs.Load(paths,configs,ignore,level))
+                foreach(var file in project.Files) models.TryAdd(Path.GetFullPath(file.Path),file.Model);
             if(verbose) error.WriteLine(Local("Files analyzed: ","已分析文件数：")+models.Count);
             var files=models.Select(p=>(p.Key,p.Value));
             if(stdout) return DiagnosticReport.Write(files,output,format,threshold,strict,root,zh);
@@ -94,7 +83,7 @@ public static class CheckCommand
             using var writer=new StreamWriter(new FileStream(target,FileMode.CreateNew,FileAccess.Write));
             return DiagnosticReport.Write(files,writer,format,threshold,strict,root,zh);
         }
-        catch(Exception e) when(e is IOException or UnauthorizedAccessException or ArgumentException or JsonException or FormatException or InvalidOperationException)
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException or ArgumentException or JsonException or FormatException or InvalidOperationException or NotSupportedException or System.Text.RegularExpressions.RegexMatchTimeoutException)
         {
             error.WriteLine(e.Message); return 2;
         }

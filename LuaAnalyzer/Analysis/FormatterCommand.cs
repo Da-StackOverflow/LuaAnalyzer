@@ -17,6 +17,8 @@ public static class FormatterCommand
 
     private static int Execute(string[] args,TextReader input,TextWriter output)
     {
+        args=CommandInputs.Expand(args);
+        bool color=!Console.IsErrorRedirected, inline=false;
         var files=new List<string>();
         var collector=new FormatterFiles();
         bool stdin=false,verify=false,check=false,list=false,json=false,tab=false,write=false;
@@ -33,6 +35,13 @@ public static class FormatterCommand
             switch(flag)
             {
                 case "--format": break;
+                case "--inline": inline=true; break;
+                case "--color": color=Value().ToLowerInvariant() switch
+                {
+                    "always"=>true,"never"=>false,"auto"=>!Console.IsErrorRedirected,
+                    _=>throw new FormatException("Expected auto, always or never")
+                }; break;
+                case "--luajit2": level=LuaLanguageLevel.LuaJit2; break;
                 case "--rust-defaults": rustDefaults=true; break;
                 case "--luajit3": level=LuaLanguageLevel.LuaJit3; break;
                 case "--dump-default-config": dump=true; break;
@@ -60,7 +69,7 @@ public static class FormatterCommand
                 case "--tab": tab=true; break;
                 case "--write": write=true; break;
                 case "--output" or "-o": destination=Value(); break;
-                case "--config": configFile=Value(); break;
+                case "--config" or "-c": configFile=Value(); break;
                 case "--spaces": width=Number(1,32); break;
                 case "--max-line-width": limit=Number(0,int.MaxValue); break;
                 case "--lua51": level=LuaLanguageLevel.Lua51; break;
@@ -138,7 +147,7 @@ public static class FormatterCommand
                 {
                     output.WriteLine("--- "+path);
                     output.WriteLine("+++ "+path+" (formatted)");
-                    Diff(output,original,formatted);
+                    Diff(output,original,formatted,color,inline);
                 }
             }
             if(destination!=null) pending.Add((destination,formatted,encoding));
@@ -173,15 +182,30 @@ public static class FormatterCommand
         return Differences(Lines(before),Lines(after)).Select(r=>new {start_line=r.Begin+1,end_line=r.End});
     }
 
-    private static void Diff(TextWriter writer,string before,string after)
+    private static void Diff(TextWriter writer,string before,string after,bool color,bool inline)
     {
-        var a=before.Split('\n'); var b=after.Split('\n');
+        var a=before.Replace("\r\n","\n").Split('\n');
+        var b=after.Replace("\r\n","\n").Split('\n');
+        void Line(bool added,string text,string other)
+        {
+            if(color && inline && other!=null)
+            {
+                int start=0,end=text.Length,limit=Math.Min(end,other.Length);
+                while(start<limit && text[start]==other[start]) start++;
+                while(end>start && text.Length-end<other.Length-start && text[end-1]==other[other.Length-1-(text.Length-end)]) end--;
+                if(start>0 && start<text.Length && char.IsLowSurrogate(text[start])) start--;
+                if(end<text.Length && char.IsLowSurrogate(text[end])) end++;
+                if(start<end) text=text[..start]+"\x1b[4m"+text[start..end]+"\x1b[24m"+text[end..];
+            }
+            var value=(added?"+":"-")+text;
+            writer.WriteLine(color?(added?"\x1b[32m":"\x1b[31m")+value+"\x1b[0m":value);
+        }
         foreach(var (first,end) in Differences(a,b))
         {
             int x=Math.Min(a.Length,end),y=Math.Min(b.Length,end);
             writer.WriteLine($"@@ -{first+1},{x-first} +{first+1},{y-first} @@");
-            for(int i=first;i<x;i++) writer.WriteLine("-"+a[i]);
-            for(int i=first;i<y;i++) writer.WriteLine("+"+b[i]);
+            for(int i=first;i<x;i++) Line(false,a[i],i<y?b[i]:null);
+            for(int i=first;i<y;i++) Line(true,b[i],i<x?a[i]:null);
         }
     }
 }

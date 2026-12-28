@@ -24,6 +24,8 @@ public sealed partial class SemanticBuilder
             var value = Operands(field).LastOrDefault();
             object item = keys ? key?.TokenKind == TkName ? key.Text : Constant(key)
                 : value?.SyntaxKind == LiteralExpr ? Constant(value.ChildTokens().FirstOrDefault()) : null;
+            if(key!=null && key.TokenKind is TkName or TkString or TkLongString)
+                symbol.TableMembers[SemanticModel.UnquoteLuaString(key.Text)]=(key.Range,item);
             if (item != null)
             {
                 symbol.Constants.Add(item);

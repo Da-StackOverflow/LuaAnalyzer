@@ -7,6 +7,44 @@ namespace LuaAnalyzer.Tests;
 public class MultiRootTests
 {
     [Theory]
+    [InlineData("textDocument/didChange")]
+    [InlineData("textDocument/didSave")]
+    public async Task OpenRefreshesBothRootsButUpdatesStayLocal(string method)
+    {
+        var dir=Directory.CreateTempSubdirectory();
+        try
+        {
+            var folders=new[]{"app","app2"}.Select(name=>new {name,uri=new Uri(dir.CreateSubdirectory(name).FullName).AbsoluteUri}).ToArray();
+            var a=folders[0].uri+"/main.lua";
+            var b=folders[1].uri+"/main.lua";
+            using var input=new MemoryStream();
+            using var output=new MemoryStream();
+            async Task Send(string name,object args,JsonNode id=null) => await LspIo.WriteMessageAsync(input,new RpcMessage {Method=name,Id=id,Params=JsonSerializer.SerializeToNode(args)},default);
+            await Send("initialize",new {workspaceFolders=folders},1);
+            foreach(var uri in new[]{a,b})
+                await Send("textDocument/didOpen",new {textDocument=new {uri,text="return 1",version=1,languageId="lua"}});
+            if(method=="textDocument/didChange")
+                await Send(method,new {textDocument=new {uri=b,version=2},contentChanges=new[]{new {text="return 2"}}});
+            else await Send(method,new {textDocument=new {uri=b}});
+            input.Position=0;
+            await new LspServer().RunAsync(input,output);
+            output.Position=0;
+            var pushes=new List<string>();
+            while(await LspIo.ReadMessageAsync(output,default) is string body)
+            {
+                var message=JsonNode.Parse(body);
+                if((string)message["method"]=="textDocument/publishDiagnostics") pushes.Add((string)message["params"]["uri"]);
+            }
+            Assert.Equal(4,pushes.Count);
+            Assert.Equal(a,pushes[0]);
+            Assert.Contains(a,pushes.GetRange(1,2));
+            Assert.Contains(b,pushes.GetRange(1,2));
+            Assert.Equal(b,pushes[3]);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Theory]
     [InlineData("app2")]
     [InlineData("other")]
     public async Task IndependentFolders(string second)

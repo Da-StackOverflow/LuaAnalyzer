@@ -53,13 +53,18 @@ public sealed partial class SemanticBuilder
 
     internal FunctionType Instantiate(FunctionType fn, SyntaxNode call, Scope scope, List<FunctionType> choices = null)
     {
+        if (SpecialLibraryCall(fn,call,scope) is { } specialized)
+        {
+            choices?.Add(specialized);
+            return specialized;
+        }
         if (_cdefs.Count > 0 && ReferenceEquals(fn, StdLib.FfiMember("load")) && fn.Returns[0] is ObjectType ns)
         {
             var declarations = DeclarationsAt(call.Start);
             var exports = declarations.Symbols.Where(p => p.Value is FunctionType || declarations.ExternalData.Contains(p.Key)).ToArray();
             var fields = exports.Select(p => new ObjectField(p.Key,p.Value)).Concat(ns.Fields).ToArray();
             var library = new ObjectType(fields) { LibrarySites = exports.ToDictionary(p => p.Key,p => declarations.SymbolSites[p.Key]) };
-            var loaded = new FunctionType(fn.Params, [library]);
+            var loaded = new FunctionType(fn.Params, [library]) { NoDiscardMessage = fn.NoDiscardMessage };
             choices?.Add(loaded);
             return loaded;
         }
@@ -76,12 +81,12 @@ public sealed partial class SemanticBuilder
         if ((ReferenceEquals(fn, StdLib.FfiMember("new")) || ReferenceEquals(fn, StdLib.FfiMember("cast")) ||
              ReferenceEquals(fn, StdLib.FfiMember("typeof"))) && call.FirstChild(LuaSyntaxKind.CallArgList) is { } ffiArgs &&
             Operands(ffiArgs).FirstOrDefault() is { } firstType &&
-            (FfiSpec(firstType) is string cName ? DeclarationsAt(call.Start).Resolve(cName) :
-                (InferExpr(firstType, scope) as CConstructor)?.Instance) is LuaType record &&
+            ResolveFfiInstance(firstType,ffiArgs,call.Start,scope,ReferenceEquals(fn,StdLib.FfiMember("typeof"))) is LuaType record &&
             record is CRecord or CSequence or FunctionType &&
             !(ReferenceEquals(fn, StdLib.FfiMember("typeof")) && FfiSpec(firstType) is string spec && spec.Contains("[?]", StringComparison.Ordinal)))
         {
-            var instance = new FunctionType(fn.Params, [ReferenceEquals(fn, StdLib.FfiMember("typeof")) ? new CConstructor(record) : record]);
+            var instance = new FunctionType(fn.Params, [ReferenceEquals(fn, StdLib.FfiMember("typeof")) ? new CConstructor(record) : record])
+                { NoDiscardMessage = fn.NoDiscardMessage };
             choices?.Add(instance);
             return instance;
         }
@@ -443,7 +448,7 @@ public sealed partial class SemanticBuilder
                 { TypeNameSlot = p.TypeNameSlot }).ToArray(),f.DeclaredReturns.SelectMany(ExpandReturn).ToArray(),f.Async)
                 {
                     ReturnRows = f.ReturnRows.Select(row=>row.SelectMany(ExpandReturn).ToArray()).ToArray(),
-                    NoDiscardMessage = f.NoDiscardMessage,
+                    IsCFunctionPointer = f.IsCFunctionPointer, NoDiscardMessage = f.NoDiscardMessage,
                     ReceiverResult = f.ReceiverResult,
                     Overloads = f.Overloads.Select(o => (FunctionType)Apply(o)).ToArray(),
                     UnionBranches = f.UnionBranches.Select(o => (FunctionType)Apply(o)).ToArray()

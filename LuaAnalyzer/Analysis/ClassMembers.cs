@@ -280,7 +280,7 @@ internal static class ClassMembers
                 { LibrarySites = o.LibrarySites, CallSignature = o.CallSignature == null ? null : (FunctionType)Apply(o.CallSignature),
                   NewIndex = o.NewIndex == null ? null : (FunctionType)Apply(o.NewIndex), OwnKeys = o.OwnKeys, ClearedKeys = o.ClearedKeys, Metatable = o.Metatable, IndexesSelf = o.IndexesSelf, PrototypeFields = o.PrototypeFields },
             FunctionType f => new FunctionType(f.Params.Select(p => new FunctionParam(p.Name, Apply(p.Type), p.Optional, p.Vararg) { TypeNameSlot=p.TypeNameSlot }).ToArray(), f.DeclaredReturns.Select(Apply).ToArray(), f.Async)
-                { ReturnRows = f.ReturnRows.Select(row=>row.Select(Apply).ToArray()).ToArray(), ReceiverResult = f.ReceiverResult, TypeParameters = f.TypeParameters, GenericDefaults = f.GenericDefaults, NoDiscardMessage = f.NoDiscardMessage,
+                { IsCFunctionPointer = f.IsCFunctionPointer, ReturnRows = f.ReturnRows.Select(row=>row.Select(Apply).ToArray()).ToArray(), ReceiverResult = f.ReceiverResult, TypeParameters = f.TypeParameters, GenericDefaults = f.GenericDefaults, NoDiscardMessage = f.NoDiscardMessage,
                   UnionBranches = f.UnionBranches.Select(o => (FunctionType)Apply(o)).ToArray(),
                   Overloads = f.Overloads.Select(o => (FunctionType)Apply(o)).ToArray() },
             _ => type

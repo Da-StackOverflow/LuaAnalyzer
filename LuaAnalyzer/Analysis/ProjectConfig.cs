@@ -6,23 +6,30 @@ namespace LuaAnalyzer.Analysis;
 
 public static class ProjectConfig
 {
-    public static string Find(string root) => new[] { ".emmyrc.json", ".emmyrc.jsonc", ".emmyrc" }
+    public static string Find(string root) => new[] { ".emmyrc.json", ".emmyrc.jsonc", ".emmyrc", ".emmyrc.lua", ".luarc.json" }
         .Select(name => Path.Combine(root, name)).FirstOrDefault(File.Exists);
 
-    public static Emmyrc Load(string root) => Find(root) is string file ? Parse(File.ReadAllText(file)) : null;
-
-    public static Emmyrc Load(string root, JsonObject settings)
+    private static IEnumerable<JsonObject> Layers(string root)
     {
-        var file = Find(root);
-        var data = file == null ? new JsonObject() : JsonNode.Parse(File.ReadAllText(file),
-            documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }) as JsonObject
-            ?? throw new JsonException("Expected a configuration object.");
-        return Combine([data,settings]);
+        var legacy=Path.Combine(root,".luarc.json");
+        if(File.Exists(legacy)) yield return ReadLayer(legacy);
+        var lua=Path.Combine(root,".emmyrc.lua");
+        if(Find(root) is string file && file!=legacy && file!=lua) yield return ReadLayer(file);
+        if(File.Exists(lua)) yield return ReadLayer(lua);
     }
 
-    internal static Emmyrc LoadFiles(IEnumerable<string> paths) => Combine(paths.Select(path =>
+    public static Emmyrc Load(string root)
+    {
+        var layers=Layers(root).ToArray();
+        return layers.Length==0 ? null : Combine(layers);
+    }
+
+    public static Emmyrc Load(string root, JsonObject settings) => Combine(Layers(root).Append(settings ?? new JsonObject()));
+    internal static Emmyrc LoadFiles(IEnumerable<string> paths) => Combine(paths.Select(ReadLayer));
+    private static JsonObject ReadLayer(string path) => path.EndsWith(".lua",StringComparison.OrdinalIgnoreCase)
+        ? LuaConfigReader.Parse(File.ReadAllText(path)) :
         JsonNode.Parse(File.ReadAllText(path),documentOptions:new JsonDocumentOptions {AllowTrailingCommas=true,CommentHandling=JsonCommentHandling.Skip}) as JsonObject
-        ?? throw new JsonException("Expected configuration object: "+path)));
+        ?? throw new JsonException("Expected configuration object: "+path);
 
     private static Emmyrc Combine(IEnumerable<JsonObject> layers)
     {
@@ -152,6 +159,8 @@ public static class ProjectConfig
             RequirePattern = List("runtime", "requirePattern", defaults.RequirePattern.ToArray()),
             Extensions = List("runtime", "extensions").Select(s => "." + s.TrimStart('*', '.')).Append(".lua").Distinct().ToArray(),
             DiagnosticsEnabled = Get("diagnostics", "enable")?.GetValue<bool>() ?? true,
+            EnableReindex = Get("workspace", "enableReindex")?.GetValue<bool>() ?? false,
+            ReindexDuration = Get("workspace", "reindexDuration")?.GetValue<ulong>() ?? 5000,
             DiagnosticInterval = Get("diagnostics", "diagnosticInterval")?.GetValue<ulong>() ?? 500,
             DisabledDiagnostics = disabled, Severities = severity,
             Globals = List("diagnostics", "globals").ToHashSet(StringComparer.Ordinal),

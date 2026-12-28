@@ -65,10 +65,12 @@ public sealed class Workspace
     /// Open a LuaScripts-style tree using built-in .emmyrc defaults:
     /// workspaceRoots, library, ignore lists, Lua 5.3, moduleMap.
     /// </summary>
-    public static Workspace OpenProject(string luaScriptsRoot, Emmyrc emmyrc = null)
+    public static Workspace OpenProject(string luaScriptsRoot, Emmyrc emmyrc = null) => OpenProject(luaScriptsRoot,emmyrc,null);
+
+    internal static Workspace OpenProject(string luaScriptsRoot, Emmyrc emmyrc,string configDirectory)
     {
         var config = emmyrc ?? ProjectConfig.Load(luaScriptsRoot) ?? Emmyrc.Default;
-        var baseDir = NormalizeDir(luaScriptsRoot);
+        var baseDir = NormalizeDir(configDirectory ?? luaScriptsRoot);
         string Resolve(string raw)
         {
             bool unresolved = false;
@@ -94,7 +96,7 @@ public sealed class Workspace
 
         if (roots.Count == 0)
         {
-            roots.Add(baseDir);
+            roots.Add(NormalizeDir(luaScriptsRoot));
         }
 
         var ws = new Workspace(roots, config.RequirePattern, config.CreateParserConfig(), config);
@@ -168,7 +170,7 @@ public sealed class Workspace
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true,
             AttributesToSkip = FileAttributes.ReparsePoint };
         foreach (var file in Directory.EnumerateFiles(dir, "*", options)
-            .Where(f => _extensions.Contains(Path.GetExtension(f))).Order(StringComparer.OrdinalIgnoreCase))
+            .Where(f => _extensions.Contains(Path.GetExtension(f)) && !Path.GetFileName(f).Equals(".emmyrc.lua",StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase))
         {
             var full = NormalizePath(file);
             var entry = EntryFor(full);
@@ -643,7 +645,7 @@ public sealed class Workspace
         return inferred;
     }
 
-    private static bool IsChunkLevelReturn(SyntaxNode node)
+    internal static bool IsChunkLevelReturn(SyntaxNode node)
     {
         for (var p = node.Parent; p is not null; p = p.Parent)
         {

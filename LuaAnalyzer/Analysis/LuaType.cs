@@ -275,6 +275,7 @@ internal sealed record MethodResult(string ReadField, IReadOnlyDictionary<string
 
 public sealed class FunctionType : LuaType
 {
+    internal bool IsCFunctionPointer { get; init; }
     internal IReadOnlyList<FunctionType> UnionBranches { get; init; } = [];
     internal LuaType[][] ReturnRows { get; init; } = [];
     internal IReadOnlyList<LuaType> DeclaredReturns { get; }

@@ -34,7 +34,8 @@ internal sealed class CDeclarations
     internal readonly Dictionary<string,LuaType> Symbols = new();
     internal readonly HashSet<string> ExternalData = [];
     private const RegexOptions Options = RegexOptions.NonBacktracking | RegexOptions.CultureInvariant;
-    private static string Normalize(string text) => Regex.Replace(Regex.Replace(text, @"\b(const|volatile|restrict)\b", "", Options), @"\s+", " ", Options).Trim();
+    private const string Qualifiers = @"\b(?:const|volatile|restrict|__restrict|__restrict__|__cdecl|__stdcall|__fastcall|__thiscall|__vectorcall)\b";
+    private static string Normalize(string text) => Regex.Replace(Regex.Replace(text, Qualifiers, " ", Options), @"\s+", " ", Options).Trim();
     internal LuaType Resolve(string text)
     {
         var name = Normalize(text);
@@ -42,10 +43,12 @@ internal sealed class CDeclarations
         if (callback.Success) return CallbackType(callback);
         var arrayPointer=ArrayPointer(name);
         if (arrayPointer.Success) return ArrayPointerType(arrayPointer);
-        var suffix = Regex.Match(name, @"^([\w ]+?)\s*((?:\*\s*)*(?:\[(?:\d*|\?)\]\s*)+|(?:\*\s*)+)$", Options);
+        var suffix = Regex.Match(name, @"^([\w ]+?)\s*((?:\*\s*)*(?:\[\s*(?:\w*|\?)\s*\]\s*)+|(?:\*\s*)+)$", Options);
         if (suffix.Success)
         {
             var baseType = Resolve(suffix.Groups[1].Value);
+            if (baseType == LuaType.Unknown && suffix.Groups[1].Value.Trim() == "void" && suffix.Groups[2].Value.Contains('*'))
+                baseType = LuaType.Named("void");
             if (baseType == LuaType.Unknown) return baseType;
             foreach (char ch in suffix.Groups[2].Value)
                 if (ch is '*' or '[') baseType = new CSequence(baseType, ch == '*');
@@ -54,7 +57,7 @@ internal sealed class CDeclarations
         if (types.TryGetValue(name, out var known)) return known;
         if (name is "float" or "double" or "long double") return LuaType.Number;
         if (name is "bool" or "_Bool") return LuaType.Boolean;
-        if (Regex.IsMatch(name, @"^(?:(?:unsigned |signed )?(?:char|short|int|long|long long|short int|long int|long long int)|unsigned|signed|size_t|ptrdiff_t|u?int(?:8|16|32|64)_t)$", Options)) return LuaType.Integer;
+        if (Regex.IsMatch(name, @"^(?:(?:unsigned |signed )?(?:char|short|int|long|long long|short int|long int|long long int|__int(?:8|16|32|64))|unsigned|signed|s?size_t|ptrdiff_t|wchar_t|u?int(?:ptr|max|(?:_fast|_least)?(?:8|16|32|64))_t)$", Options)) return LuaType.Integer;
         return LuaType.Unknown;
     }
     internal readonly Dictionary<string,SourceRange> TypeSites = new(), SymbolSites = new();
@@ -141,11 +144,21 @@ internal sealed class CDeclarations
 
     internal void Add(string text, int origin)
     {
-        text = Regex.Replace(text, @"/\*[\s\S]*?\*/|//[^\r\n]*", m => new string(' ',m.Length), Options);
+        // Ignore preprocessor lines and ABI attributes without moving definition spans.
+        text = Regex.Replace(text, @"(?m)/\*[\s\S]*?\*/|//[^\r\n]*|^[ \t]*#[^\r\n]*|\b__declspec\s*\([^()]*\)|\b__attribute__\s*\(\s*\((?:[^()]|\([^()]*\))*\)\s*\)",
+            m => new string(' ',m.Length), Options);
         foreach (var m in Parts(text,';'))
         {
             var line = m.Value.Trim();
             int start = origin + m.Index + m.Value.Length - m.Value.TrimStart().Length;
+            var constant = Regex.Match(line,@"^static\s+const\s+([\w\s]+?)\s+([A-Za-z_]\w*)\s*=\s*[^;]+$",Options);
+            if (constant.Success)
+            {
+                var constantName=constant.Groups[2];
+                Symbols[constantName.Value]=Resolve(constant.Groups[1].Value);
+                SymbolSites[constantName.Value]=new(start+constantName.Index,constantName.Length);
+                continue;
+            }
             var prefix = Regex.Match(line,@"^typedef\s+",Options);
             bool alias = prefix.Success;
             line = line[prefix.Length..];
@@ -209,7 +222,7 @@ internal sealed class CDeclarations
             }
         }
     }
-    private FunctionType Prototype(string result, string arguments)
+    private FunctionType Prototype(string result, string arguments, bool pointerType = false)
     {
                 var parameters = new List<FunctionParam>();
                 var args = arguments.Trim();
@@ -235,7 +248,7 @@ internal sealed class CDeclarations
                     }
                     parameters.Add(new(name, type, false, false));
                 }
-        return new FunctionType(parameters, result.Trim() == "void" ? [] : [Resolve(result)]);
+        return new FunctionType(parameters, Normalize(result) == "void" ? [] : [Resolve(result)]) { IsCFunctionPointer = pointerType };
     }
     private static Match Callback(string text) => Regex.Match(text,
         @"^([\w\s*]+?)\s*\(\s*(?:__(?:cdecl|stdcall|fastcall|thiscall)\s*)?\*\s*([A-Za-z_]\w*)?\s*((?:\[\s*\d*\s*\]\s*)*)\)\s*\(([\s\S]*)\)$", Options);
@@ -246,7 +259,7 @@ internal sealed class CDeclarations
         if (callbackDepth>=48) return LuaType.Unknown;
         LuaType type;
         callbackDepth++;
-        try { type=Prototype(match.Groups[1].Value,match.Groups[4].Value); }
+        try { type=Prototype(match.Groups[1].Value,match.Groups[4].Value,pointerType:true); }
         finally { callbackDepth--; }
         foreach (char c in match.Groups[3].Value) if (c=='[') type=new CSequence(type,false);
         return type;
@@ -266,7 +279,7 @@ internal sealed class CDeclarations
     {
         origin += declaration.Length - declaration.TrimStart().Length;
         // Blank qualifiers without changing field offsets used for navigation.
-        declaration = Regex.Replace(declaration.Trim(),@"\b(?:const|volatile|restrict|__restrict|__restrict__)\b",m=>new string(' ',m.Length),Options);
+        declaration = Regex.Replace(declaration.Trim(),Qualifiers,m=>new string(' ',m.Length),Options).TrimEnd();
         var callback = Callback(Regex.Replace(declaration,@"\s"," ",Options));
         if (callback.Success && callback.Groups[2].Success)
         {
@@ -298,7 +311,7 @@ internal sealed class CDeclarations
                     continue;
                 }
             }
-            var field = Regex.Match(spec,@"^([\w\s]*?)([\s*]*)([A-Za-z_]\w*)((?:\s*\[\s*(?:\d*|\?)\s*\])*)\s*$",Options);
+            var field = Regex.Match(spec,@"^([\w\s]*?)([\s*]*)([A-Za-z_]\w*)((?:\s*\[\s*(?:\w*|\?)\s*\])*)\s*$",Options);
             if (!field.Success) continue;
             shared ??= field.Groups[1].Value.Trim();
             if (shared.Length == 0) return;
@@ -364,25 +377,47 @@ public sealed partial class SemanticBuilder
     private object FfiIndexKey(SyntaxNode expr) => ExportKey(expr) is { TokenKind: LuaTokenKind.TkString } key
         ? FfiLiteral.Decode(key).Text : IndexKey(expr);
 
-    private string FfiSpec(SyntaxNode expr) => expr.FirstToken(LuaTokenKind.TkString) is { } token
-        ? FfiLiteral.Decode(token).Text : LiteralKey(expr) as string;
+    private string FfiSpec(SyntaxNode expr)
+    {
+        while (expr?.SyntaxKind == ParenExpr) expr=Operands(expr).FirstOrDefault();
+        if (expr == null) return null;
+        return expr.FirstToken(LuaTokenKind.TkString) is { } token ? FfiLiteral.Decode(token).Text : LiteralKey(expr) as string;
+    }
 
     private readonly SortedDictionary<int,FfiLiteral> _cdefs = new();
+    // A snapshot owns all its record dictionaries: later forward definitions cannot
+    // mutate the view already returned for an earlier position. Bound retained prefixes.
+    private readonly Dictionary<int,CDeclarations> _declarationViews = [];
     private CDeclarations DeclarationsAt(int position)
     {
+        int last = -1;
+        foreach (var start in _cdefs.Keys)
+        {
+            if (start >= position) break;
+            last = start;
+        }
+        if (_declarationViews.TryGetValue(last,out var cached)) return cached;
         var declarations = new CDeclarations();
         foreach (var (start, text) in _cdefs)
-            if (start < position) declarations.Add(text.Text,text.Origin);
-        return declarations;
+        {
+            if (start > last) break;
+            declarations.Add(text.Text,text.Origin);
+        }
+        if (_declarationViews.Count >= 8) _declarationViews.Clear();
+        return _declarationViews[last] = declarations;
     }
     private void RecordCdef(SyntaxNode call)
     {
         if (!StdLib.IsLibrary("jit", _emmyrc.RuntimeVersion) || call.FirstChild(CallArgList) is not { } args ||
             Operands(call).FirstOrDefault() is not { } callee) return;
         var arg = Operands(args).FirstOrDefault() ?? args;
+        while (arg?.SyntaxKind == ParenExpr) arg = Operands(arg).FirstOrDefault();
+        if (arg == null || _cdefs.ContainsKey(call.Start)) return;
         var token = arg.FirstToken(LuaTokenKind.TkLongString) ?? arg.FirstToken(LuaTokenKind.TkString);
         if (token == null) return;
         var resolved = InferExpr(callee, _root.InnermostAt(call.Start));
-        if (ReferenceEquals(resolved, StdLib.FfiMember("cdef"))) _cdefs[call.Start] = FfiLiteral.Decode(token);
+        if (!ReferenceEquals(resolved, StdLib.FfiMember("cdef"))) return;
+        _cdefs[call.Start] = FfiLiteral.Decode(token);
+        _declarationViews.Clear();
     }
 }

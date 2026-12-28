@@ -636,6 +636,7 @@ public sealed partial class LanguageService
     private static LuaType MemberView(LuaType type)
     {
         if (type is CSequence { Pointer: true } pointer) type = pointer.Element;
+        if (type is FunctionType { IsCFunctionPointer:true }) return StdLib.CallbackMethods;
         return type is CRecord record ? new ObjectType(record.Members.ToArray()) : type;
     }
 

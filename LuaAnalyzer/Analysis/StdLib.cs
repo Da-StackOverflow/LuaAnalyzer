@@ -60,7 +60,7 @@ public static partial class StdLib
         "pack" or "unpack" => version != LuaLanguageLevel.Lua51,
         "move" => version is LuaLanguageLevel.Lua53 or LuaLanguageLevel.Lua54 or LuaLanguageLevel.Lua55,
         "create" => version == LuaLanguageLevel.Lua55,
-        "getn" or "maxn" => version is LuaLanguageLevel.Lua51 or LuaLanguageLevel.LuaJit or LuaLanguageLevel.LuaJit2 or LuaLanguageLevel.LuaJit3,
+        "foreach" or "foreachi" or "getn" or "maxn" => version is LuaLanguageLevel.Lua51 or LuaLanguageLevel.LuaJit or LuaLanguageLevel.LuaJit2 or LuaLanguageLevel.LuaJit3,
         _ => true
         }
     };
@@ -87,7 +87,7 @@ public static partial class StdLib
 
     private static LuaType VersionSignature(string library,string name,LuaLanguageLevel version,LuaType type)
     {
-        if (library == "file" && name == "close" && version >= LuaLanguageLevel.Lua53)
+        if (library == "file" && name == "close" && version >= LuaLanguageLevel.Lua52)
         {
             var why = LuaType.UnionOf(new LiteralType("exit"), new LiteralType("signal"));
             return new FunctionType([SelfFile()], []) { ReturnRows = [[LuaType.True, why, LuaType.Integer], [LuaType.Nil, why, LuaType.Integer]] };
@@ -178,7 +178,29 @@ public static partial class StdLib
         var mode = P("mode", s, true);
         var env = P("env", t, true);
         var chunk = P("chunkname", s, true);
-        return Dict(("_VERSION", s), ("_G", t),
+        var any = LuaType.Any;
+        var rest = P("...", any, vararg:true);
+        var value = P("v",any);
+        var table = P("table",t);
+        var key = P("index",any);
+        return Dict(("_VERSION", s), ("_G", t), ("_ENV",t),
+            ("assert", Fn([value,rest],[any,new VariadicType(any)])),
+            ("collectgarbage",Fn([P("opt",s,true),rest],[any])),
+            ("dofile",Fn([P("filename",s,true)],[new VariadicType(any)])),
+            ("error",Fn([P("message",any),P("level",LuaType.Integer,true)],[])),
+            ("getmetatable",Fn([P("object",any)],[any])),
+            ("setmetatable",Fn([table,P("metatable",new NullableType(t))],[t])),
+            ("ipairs",Fn([table],[Fn([P("tbl",any),P("i",LuaType.Integer,true)],[LuaType.Integer,any])])),
+            ("pairs",Fn([table],[Fn([table,P("index",any,true)],[any,any]),t,any])),
+            ("next",Fn([table,P("index",any,true)],[any,any])),
+            ("print",Fn([rest],[])),
+            ("rawequal",Fn([P("v1",any),P("v2",any)],[LuaType.Boolean])),
+            ("rawget",Fn([table,key],[any])),
+            ("rawset",Fn([table,key,P("value",any)],[t])),
+            ("require",Fn([P("modname",s)],[any])),
+            ("tonumber",new FunctionType([P("e",any)],[new NullableType(LuaType.Number)])
+                { Overloads=[Fn([P("e",s),P("base",LuaType.Integer)],[new NullableType(LuaType.Integer)])] }),
+            ("tostring",Fn([value],[s])), ("type",Fn([value],[s])),
             ("load", ResultPair([P("chunk", LuaType.UnionOf(s, LuaType.Function)), chunk, mode, env], LuaType.Function)),
             ("loadfile", ResultPair([P("filename", s, true), mode, env], LuaType.Function)),
             ("loadstring", ResultPair([P("text", s), chunk], LuaType.Function)),
@@ -198,6 +220,7 @@ public static partial class StdLib
     {
         "loadstring" or "module" or "unpack" or "newproxy" or "getfenv" or "setfenv"
             when version >= LuaLanguageLevel.Lua52 => null,
+        "_ENV" when version < LuaLanguageLevel.Lua53 => null,
         "rawlen" when version < LuaLanguageLevel.Lua52 => null,
         "warn" when version < LuaLanguageLevel.Lua54 => null,
         _ => Globals.GetValueOrDefault(name)
@@ -228,13 +251,15 @@ public static partial class StdLib
         ("codes",Fn([P("s",LuaType.String)],[Fn([P("s",LuaType.String),P("i",LuaType.Integer,true)],[LuaType.Integer,LuaType.Integer])])),
         ("codepoint",Fn([P("s",LuaType.String),P("i",LuaType.Integer,true),P("j",LuaType.Integer,true)],[LuaType.Integer])),
         ("len",ResultPair([P("s",LuaType.String),P("i",LuaType.Integer,true),P("j",LuaType.Integer,true)], LuaType.Integer, LuaType.Integer)),
-        ("offset",Fn([P("s",LuaType.String),P("n",LuaType.Integer),P("i",LuaType.Integer,true)],[LuaType.Integer])));
+        ("offset",new FunctionType([P("s",LuaType.String),P("n",LuaType.Integer),P("i",LuaType.Integer,true)],[LuaType.Integer])
+            { Overloads=[Fn([P("s",LuaType.String)],[LuaType.Integer])] }));
 
     private static IReadOnlyDictionary<string, LuaType> StringLib() => Dict(
         ("pack", Fn([P("fmt",LuaType.String), P("...",LuaType.Any,vararg:true)], [LuaType.String])),
         ("packsize", Fn([P("fmt",LuaType.String)], [LuaType.Integer])),
         ("unpack", Fn([P("fmt",LuaType.String),P("s",LuaType.String),P("pos",LuaType.Integer,true)], [new VariadicType(LuaType.Any)])),
-        ("byte", Fn([P("s", LuaType.String), P("i", LuaType.Integer, true)], [LuaType.Integer])),
+        ("byte", Fn([P("s", LuaType.String), P("i", LuaType.Integer, true), P("j", LuaType.Integer, true)], [LuaType.Integer])),
+        ("dump", Fn([P("func",LuaType.Function),P("strip",LuaType.Boolean,true)],[LuaType.String])),
         ("char", Fn([P("...", LuaType.Integer, vararg: true)], [LuaType.String])),
         ("find", Fn([P("s", LuaType.String), P("pattern", LuaType.String), P("init", LuaType.Integer, true), P("plain", LuaType.Boolean, true)],
             [new NullableType(LuaType.Integer), new NullableType(LuaType.Integer), new VariadicType(LuaType.Any)])),
@@ -245,12 +270,13 @@ public static partial class StdLib
         ("len", Fn([P("s", LuaType.String)], [LuaType.Integer])),
         ("lower", Fn([P("s", LuaType.String)], [LuaType.String])),
         ("match", Fn([P("s", LuaType.String), P("pattern", LuaType.String), P("init", LuaType.Integer, true)], [new VariadicType(LuaType.Any)])),
-        ("rep", Fn([P("s", LuaType.String), P("n", LuaType.Integer)], [LuaType.String])),
+        ("rep", Fn([P("s", LuaType.String), P("n", LuaType.Integer), P("sep",LuaType.String,true)], [LuaType.String])),
         ("reverse", Fn([P("s", LuaType.String)], [LuaType.String])),
         ("sub", Fn([P("s", LuaType.String), P("i", LuaType.Integer), P("j", LuaType.Integer, true)], [LuaType.String])),
         ("upper", Fn([P("s", LuaType.String)], [LuaType.String])));
 
     private static IReadOnlyDictionary<string, LuaType> TableLib() => Dict(
+        ("foreach", LegacyEach()), ("foreachi", LegacyEach()),
         ("getn", Fn([P("list",LuaType.Table)], [LuaType.Integer])),
         ("maxn", Fn([P("table",LuaType.Table)], [LuaType.Number])),
         ("create", Fn([P("nseq",LuaType.Integer),P("nrec",LuaType.Integer,true)], [LuaType.Table])),
@@ -286,9 +312,8 @@ public static partial class StdLib
         ("floor", Fn([P("x", LuaType.Number)], [LuaType.Integer])),
         ("fmod", Fn([P("x", LuaType.Number), P("y", LuaType.Number)], [LuaType.Number])),
         ("huge", LuaType.Number),
-        ("log", Fn([P("x", LuaType.Number)], [LuaType.Number])),
-        ("max", Fn([P("...", LuaType.Number, vararg: true)], [LuaType.Number])),
-        ("min", Fn([P("...", LuaType.Number, vararg: true)], [LuaType.Number])),
+        ("log", Fn([P("x", LuaType.Number), P("base",LuaType.Number,true)], [LuaType.Number])),
+        ("max", Extremum()), ("min", Extremum()),
         ("modf", Fn([P("x", LuaType.Number)], [LuaType.Integer, LuaType.Number])),
         ("pi", LuaType.Number),
         ("rad", Fn([P("x", LuaType.Number)], [LuaType.Number])),

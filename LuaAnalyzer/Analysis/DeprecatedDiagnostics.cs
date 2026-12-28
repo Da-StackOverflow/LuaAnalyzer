@@ -77,6 +77,12 @@ public sealed partial class SemanticBuilder
             if (node.SyntaxKind is IndexExpr or SafeIndexExpr && MemberIdentity(node) is { } key
                 && members.TryGetValue(key, out var member) && node.Start > member.start && node.FirstToken(TkName) is { } field)
                 ReportIssue("deprecated", field.Range, member.message);
+            if (node.SyntaxKind == IndexExpr && node.FirstToken(TkName) is { } legacy &&
+                legacy.Text is "foreach" or "foreachi" or "getn" or "setcstacklimit" && !IsFieldWrite(node) &&
+                MemberIdentity(node) is { root: -1 } builtin &&
+                builtin.path is "table.foreach" or "table.foreachi" or "table.getn" or "debug.setcstacklimit" &&
+                StdLib.FindMember(builtin.path.Split('.')[0],legacy.Text,_emmyrc.RuntimeVersion) != null)
+                ReportIssue("deprecated",legacy.Range,$"'{builtin.path}' is deprecated.");
             if (node.SyntaxKind == TypeName && node.FirstToken(TkName) is { } token && types.TryGetValue(token.Text, out var text))
                 ReportIssue("deprecated", token.Range, text);
         }

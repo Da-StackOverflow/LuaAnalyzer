@@ -102,11 +102,22 @@ public sealed partial class SemanticBuilder
                 else if (ReferenceEquals(type,StdLib.FfiMember("C")) && DeclarationsAt(node.Start).SymbolSites.TryGetValue(name,out var symbol)) Link(symbol,use);
             }
             if (node.SyntaxKind != CallExpr || node.FirstChild(CallArgList) is not { } list ||
-                Operands(node).FirstOrDefault() is not { } callee || Operands(list).FirstOrDefault() is not { SyntaxKind:LiteralExpr } arg) continue;
+                Operands(node).FirstOrDefault() is not { } callee) continue;
+            var arg=Operands(list).FirstOrDefault();
+            while (arg?.SyntaxKind==ParenExpr) arg=Operands(arg).FirstOrDefault();
+            if (arg?.SyntaxKind!=LiteralExpr) continue;
             var token = arg.FirstToken(LuaTokenKind.TkString) ?? arg.FirstToken(LuaTokenKind.TkLongString);
             if (token == null) continue;
             var fn = InferExpr(callee,_root.InnermostAt(node.Start));
-            if (!(new[]{"new","cast","typeof","metatype"}).Any(n => ReferenceEquals(fn,StdLib.FfiMember(n)))) continue;
+            if (!(new[]{"new","cast","typeof","metatype","sizeof","alignof","offsetof","istype"}).Any(n => ReferenceEquals(fn,StdLib.FfiMember(n)))) continue;
+            if (ReferenceEquals(fn,StdLib.FfiMember("offsetof")) && Operands(list).ElementAtOrDefault(1) is { } fieldArg &&
+                (fieldArg.FirstToken(LuaTokenKind.TkString) ?? fieldArg.FirstToken(LuaTokenKind.TkLongString)) is { } fieldToken &&
+                DeclarationsAt(node.Start).Resolve(FfiLiteral.Decode(token).Text) is CRecord owner)
+            {
+                var fieldLiteral=FfiLiteral.Decode(fieldToken);
+                if (owner.Definitions.TryGetValue(fieldLiteral.Text,out var fieldSite))
+                    Link(fieldSite,fieldLiteral.Map(0,fieldLiteral.Text.Length));
+            }
             var literal=FfiLiteral.Decode(token);
             var spec=literal.Text;
             LinkAliases(literal);

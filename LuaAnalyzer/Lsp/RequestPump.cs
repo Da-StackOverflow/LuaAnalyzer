@@ -26,7 +26,10 @@ public sealed partial class LspServer
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            if (_pendingEdits.Count == 0 && _watchStarts.Count == 0)
+            var due = _due.Count == 0 ? default : _due.MinBy(x=>x.Value);
+            var wait = due.Key == null ? TimeSpan.MaxValue : TimeSpan.FromMilliseconds(due.Value-Environment.TickCount64);
+            if(wait<=TimeSpan.Zero) { await FlushDue(due.Key); continue; }
+            if (_pendingEdits.Count == 0 && _watchStarts.Count == 0 && due.Key==null)
             {
                 if (!await input.WaitToReadAsync(token)) yield break;
             }
@@ -35,7 +38,7 @@ public sealed partial class LspServer
                 var now = System.Diagnostics.Stopwatch.GetTimestamp();
                 var oldest = _pendingEdits.Select(e => (e.Key, Remaining: EditReplyTimeout - System.Diagnostics.Stopwatch.GetElapsedTime(e.Value.Started,now)))
                     .Concat(_watchStarts.Select(w => (w.Key, Remaining: WatchReplyTimeout - System.Diagnostics.Stopwatch.GetElapsedTime(w.Value,now))))
-                    .MinBy(e => e.Remaining);
+                    .Append((Key:(string)null,Remaining:wait)).MinBy(e => e.Remaining);
                 var remaining = oldest.Remaining;
                 if (remaining <= TimeSpan.Zero)
                 {
@@ -57,6 +60,7 @@ public sealed partial class LspServer
     private async Task HandleClientReply(JsonObject reply,Stream output,CancellationToken ct)
     {
         if(!IsString(reply["jsonrpc"],out var version) || version!="2.0" || !IsString(reply["id"],out var id)) return;
+        if (id == _renameOffer?.Id) { await AnswerRename(reply); return; }
         if (id == _pendingConfiguration) { await ApplyConfigurationAsync(reply); return; }
         if(!_pendingEdits.Remove(id,out var edit)) { await WatchReplyAsync(reply); return; }
         var commandId = edit.Id;
@@ -138,12 +142,14 @@ public sealed partial class LspServer
         {
             await foreach(var frame in ReadWithDeadlines(queue.Reader,output,token))
             {
+                if(_shutdown && frame.Reply!=null) continue;
                 if(frame.Reply!=null) { await HandleClientReply(frame.Reply,output,token); continue; }
                 var msg=frame.Message;
                 if(msg.Error!=null) { await LspIo.WriteMessageAsync(output,msg,token); continue; }
                 if (msg.Id == null && msg.Method == "exit")
                 {
                     ExitCode = _shutdown ? 0 : 1;
+                    _due.Clear(); _renameOffer=null;
                     ClearWatchRequests();
                     _pendingEdits.Clear();
                     _tokenSnapshots.Clear();
@@ -164,6 +170,7 @@ public sealed partial class LspServer
                 }
                 if (msg.Id != null && msg.Method == "shutdown")
                 {
+                    _due.Clear(); _renameOffer=null;
                     ClearWatchRequests();
                     foreach (var outstanding in _pendingEdits.Keys.ToArray()) await EndEdit(outstanding,output,token,false);
                 }
@@ -208,7 +215,7 @@ public sealed partial class LspServer
         }
         finally
         {
-            if (ct.IsCancellationRequested || reader.IsFaulted) { ClearWatchRequests(); _pendingEdits.Clear(); }
+            if (ct.IsCancellationRequested || reader.IsFaulted) { _due.Clear(); _renameOffer=null; ClearWatchRequests(); _pendingEdits.Clear(); }
             lifetime.Cancel();
             try { await reader; }
             finally { foreach(var source in pending.Values) source.Dispose(); }

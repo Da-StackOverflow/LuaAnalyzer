@@ -2,17 +2,7 @@
 using LuaAnalyzer.Lsp;
 using LuaAnalyzer.Parser;
 
-static async Task<int> RunLanguageServer()
-{
-    var server = new LspServer();
-    await server.RunAsync(Console.OpenStandardInput(), Console.OpenStandardOutput());
-    return server.ExitCode;
-}
-
-if (args.Length == 0)
-{
-    return await RunLanguageServer();
-}
+if (args.Length == 0) return await ServerCommand.RunAsync(args,Console.Error);
 
 if (args[0] is not ("--schema-json-gen" or "--edit-version" or "--std-i18n") &&
     args.Any(arg => arg is "--help" or "-h"))
@@ -24,42 +14,25 @@ if (args[0] is not ("--schema-json-gen" or "--edit-version" or "--std-i18n") &&
 if (args[0] is "--schema-json-gen" or "--edit-version" or "--std-i18n")
     return MaintenanceCommand.Run(args,Console.Out,Console.Error);
 
-if (args[0] is "--schema" or "--docs")
+if(args[0]=="--docs") return DocumentationCommand.Run(args,Console.Out,Console.Error);
+if(args[0]=="--lsp") return await ServerCommand.RunAsync(args,Console.Error);
+if(args[0]=="--schema")
 {
-    bool html=args[0]=="--docs" && args.Length>=2 && args[1]=="--html";
-    int first=html ? 2 : 1;
+    try { args=CommandInputs.Expand(args); }
+    catch(ArgumentException e) { Console.Error.WriteLine(e.Message); return 2; }
+    bool upstream=args.ElementAtOrDefault(1)=="--upstream";
+    int first=upstream ? 2 : 1;
     if (args.Length <= first || args[first].StartsWith('-') || args[^1].StartsWith('-'))
     {
         Console.Error.WriteLine($"{args[0]} requires an input path and a valid output path after -o");
         return 2;
     }
-    bool positional=args[0]=="--schema" && args.Length==3;
-    bool toFile=positional || args.Length==first+3 && args[first+1]=="-o";
+    bool positional=args[0]=="--schema" && args.Length==first+2;
+    bool toFile=positional || args.Length==first+3 && args[first+1] is "-o" or "--output";
     if (!toFile && args.Length!=first+1) { PrintHelp(); return 2; }
     try
     {
-        var source=args[first];
-        string content;
-        if (args[0] == "--schema") content=SchemaAnnotations.ConvertFile(source);
-        else
-        {
-            IEnumerable<(string Module,SemanticModel Model)> modules;
-            if(Directory.Exists(source))
-            {
-                var project=Workspace.OpenProject(Path.GetFullPath(source));
-                project.Analyze();
-                modules=project.Files.Select(f=>(string.IsNullOrEmpty(f.ModuleName)?Path.GetRelativePath(source,f.Path):f.ModuleName,f.Model));
-            }
-            else modules=[(Path.GetFileName(source),SemanticModel.Analyze(File.ReadAllText(source)))];
-            content=html ? HtmlDocumentation.Render(modules) : ApiDocumentation.Markdown(modules);
-        }
-        if(toFile)
-        {
-            using var stream=new FileStream(args[^1],FileMode.CreateNew,FileAccess.Write);
-            using var writer=new StreamWriter(stream);
-            writer.Write(content);
-        }
-        else Console.Write(content);
+        CommandInputs.Save(toFile ? args[^1] : null,SchemaAnnotations.ConvertFile(args[first],upstream),Console.Out);
         return 0;
     }
     catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or ArgumentException)
@@ -89,8 +62,8 @@ for (var i = 0; i < args.Length; i++)
 {
     switch (args[i])
     {
-        case "--lsp":
-            return await RunLanguageServer();
+        case "--luajit2": level=LuaLanguageLevel.LuaJit2; break;
+        case "--luajit3": level=LuaLanguageLevel.LuaJit3; break;
         case "--help" or "-h":
             PrintHelp();
             return 0;
@@ -255,7 +228,12 @@ static void PrintHelp()
     Console.WriteLine("""
         LuaAnalyzer.Cli
           (no args)       run language server over stdio
-          --lsp           same as no args
+          --lsp [-c stdio|tcp] [--ip 127.0.0.1] [--port 5007]  loopback only for TCP
+                [--log-path FILE] [--log-level error|warn|info|debug]
+          --docs INPUT... [-f markdown|html|json] [-c CONFIG] [--include GLOB] [--exclude GLOB]
+                [--site-name TITLE] [--verbose] [--output FILE]
+          --format --check [--color auto|always|never] [--inline]
+          --luajit2 | --luajit3   select LuaJIT syntax for dump, check or format
           --dump-tokens   print lexer tokens (default if --dump-tree is omitted)
           --schema-json-gen [-o NEW_FILE]  generate C# Emmyrc configuration schema
           --edit-version VERSION [ROOT] [--apply]  preview or apply workspace version changes
@@ -264,6 +242,8 @@ static void PrintHelp()
           --dump-semantic analyze symbols, types, diagnostics
           --workspace <dir>  LuaScripts root; uses built-in .emmyrc defaults
           --schema <schema.json> [output.lua]  emit annotations to stdout or a new file (-o also accepted)
+          --schema --upstream <schema.json> [output.lua]  use schema.* names and multiline aliases
+          --docs --json <file.lua|dir> [-o api.json]  export modules, types, globals and configuration
           --docs <file.lua|dir> [-o api.md]  emit Markdown to stdout or a new file
           --docs --html <file.lua|dir> [-o api.html]  offline API index; output file must be new
           --format [files...]  print formatted Lua; defaults to stdin

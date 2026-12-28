@@ -7,17 +7,23 @@ namespace LuaAnalyzer.Analysis;
 public static class SchemaAnnotations
 {
     public static string Convert(string json) => ConvertCore(json,null);
-    public static string ConvertFile(string file)
+    public static string ConvertUpstream(string json,bool fileLocal=false) => ConvertCore(json,null,true,fileLocal);
+    public static string ConvertFile(string file) => ConvertFile(file,false);
+    public static string ConvertFile(string file,bool upstream)
     {
         var path=Path.GetFullPath(file);
-        return ConvertCore(File.ReadAllText(path),path);
+        return ConvertCore(File.ReadAllText(path),path,upstream);
     }
-    private static string ConvertCore(string json,string rootFile)
+    private static string ConvertCore(string json,string rootFile,bool upstream=false,bool fileLocal=false)
     {
+        var classTag=fileLocal?"---@class(file) ":"---@class ";
+        var aliasTag=fileLocal?"---@alias(file) ":"---@alias ";
         var parsed=JsonNode.Parse(json);
-        if(parsed is JsonValue flag && flag.TryGetValue<bool>(out var allowed)) return "---@meta\n\n---@alias Root "+(allowed?"any":"never")+"\n";
+        var prefix=upstream ? "schema." : "";
+        var header=upstream ? "--- This file was auto-generated from JSON Schema.\n--- Do not edit manually.\n\n" : "---@meta\n\n";
+        if(parsed is JsonValue flag && flag.TryGetValue<bool>(out var allowed)) return header+aliasTag+prefix+"Root "+(allowed?"any":"never")+"\n";
         if (parsed is not JsonObject root) throw new JsonException("Expected an object or boolean schema.");
-        var output=new StringBuilder("---@meta\n\n");
+        var output=new StringBuilder(header);
         var reserved=new HashSet<string>(StringComparer.Ordinal);
         var refs=new Dictionary<string,string>();
         var names=new Dictionary<JsonNode,string>(ReferenceEqualityComparer.Instance);
@@ -76,6 +82,8 @@ public static class SchemaAnnotations
             if(names.TryGetValue(schema,out var existing)) return existing;
             var stem=Regex.Replace(hint,@"[^A-Za-z0-9_]","_");
             if (stem.Length==0 || char.IsDigit(stem[0])) stem="T_"+stem;
+            if(upstream && hint.StartsWith(prefix,StringComparison.Ordinal)) stem=stem[prefix.Length..];
+            stem=prefix+stem;
             var name=stem;
             for(int i=2;!reserved.Add(name);i++) name=stem+"_"+i;
             names.Add(schema,name);
@@ -192,16 +200,26 @@ public static class SchemaAnnotations
         string ArrayTypeOf(JsonObject s,string hint)
         {
             var prefix=s["prefixItems"] as JsonArray ?? s["items"] as JsonArray;
+            var minimum=s["minItems"] is JsonValue low && low.TryGetValue<int>(out var lower)?lower:0;
+            var maximum=s["maxItems"] is JsonValue high && high.TryGetValue<int>(out var upper)?upper:int.MaxValue;
+            if(minimum>maximum) return "never";
+            if(maximum==0) return "never[]";
             if(prefix==null)
             {
                 var item=Describe(s["items"],hint+"_Item");
+                if(item=="never" && minimum>0) return "never";
+                if(minimum==maximum && minimum<=64) return "["+string.Join(", ",Enumerable.Repeat(item,minimum))+"]";
                 return item.Contains(' ') ? "("+item+")[]" : item+"[]";
             }
-            var elements=prefix.Select((p,i)=>Describe(p,hint+"_Item"+(i+1))).ToList();
+            var elements=prefix.Take(maximum).Select((p,i)=>Describe(p,hint+"_Item"+(i+1))).ToList();
             var tail=s[s["prefixItems"]!=null ? "items" : "additionalItems"];
-            if(tail is JsonValue v && v.TryGetValue<bool>(out var allowed) && !allowed && s["minItems"] is JsonValue min && min.TryGetValue<int>(out var count) && count==prefix.Count && count>0)
-                return "["+string.Join(", ",elements)+"]";
-            var extra=Describe(tail,hint+"_Tail");
+            var extra=maximum<=prefix.Count ? "never" : Describe(tail,hint+"_Tail");
+            if(extra=="never") maximum=Math.Min(maximum,prefix.Count);
+            int blocked=elements.IndexOf("never");
+            if(blocked>=0) {maximum=Math.Min(maximum,blocked);elements.RemoveRange(blocked,elements.Count-blocked);extra="never";}
+            if(minimum>maximum) return "never";
+            if(minimum==maximum && minimum>0 && (minimum<=64 || minimum==elements.Count))
+                return "["+string.Join(", ",elements.Concat(Enumerable.Repeat(extra,minimum-elements.Count)))+"]";
             if(extra=="any") return "any[]";
             if(extra!="never") elements.Add(extra);
             var union=elements.Distinct().ToArray();
@@ -210,6 +228,18 @@ public static class SchemaAnnotations
         static bool ImpossibleIntersection(JsonObject schema) => schema["allOf"] is JsonArray branches &&
             branches.Any(branch => branch is JsonValue flag && flag.TryGetValue<bool>(out var value) && !value);
 
+        string MapValue(JsonObject schema,string hint)
+        {
+            var types=new List<string>();
+            if(schema["patternProperties"] is JsonObject patterns)
+                foreach(var pair in patterns) types.Add(Describe(pair.Value,hint+"_Pattern"+types.Count));
+            if(schema["additionalProperties"] is JsonObject extra) types.Add(Describe(extra,hint+"_Value"));
+            else if(schema["additionalProperties"] is JsonValue flag && flag.TryGetValue<bool>(out var allowed) && allowed) return "any";
+            if(types.Count==0) return null;
+            if(types.Contains("any")) return "any";
+            var choices=types.Where(t=>t!="never").Distinct().ToArray();
+            return choices.Length==0?"never":string.Join(" | ",choices);
+        }
         string Describe(JsonNode n,string hint,bool declaration=false)
         {
             if(n is not JsonObject s) return n is JsonValue v && v.TryGetValue<bool>(out var allow) && !allow ? "never" : "any";
@@ -266,6 +296,7 @@ public static class SchemaAnnotations
                             variants.Add(shape);
                         }
                     }
+                    else if(kind=="object" && MapValue(s,hint) is string map) variants.Add("table<string, "+map+">");
                     else variants.Add(Primitive(kind));
                 }
                 if(!declaration && s["properties"] is JsonObject && names.TryGetValue(s,out var alias)) return alias;
@@ -273,18 +304,50 @@ public static class SchemaAnnotations
             }
             if(s["properties"] is JsonObject && !declaration) return Register(hint,s);
             if(s["type"]?.ToString()=="array" || s["prefixItems"]!=null) return ArrayTypeOf(s,hint);
-            if(s["additionalProperties"] is JsonObject value) return "table<string, "+Describe(value,hint+"_Value")+">";
+            if(MapValue(s,hint) is string mapped) return "table<string, "+mapped+">";
             return Primitive(s["type"]?.ToString());
+        }
+        static string Optional(string type,bool optional)
+        {
+            if(type.EndsWith(" | nil",StringComparison.Ordinal) && !type.Contains('"')) { type=type[..^6]; optional=true; }
+            else if(type.StartsWith("nil | ",StringComparison.Ordinal)) { type=type[6..]; optional=true; }
+            if(!optional || type is "nil" or "any" || type.EndsWith('?')) return type;
+            return type.Contains(" | ") || type.Contains(" & ") ? "("+type+")?" : type+"?";
+        }
+        void Comment(string text)
+        {
+            if(string.IsNullOrWhiteSpace(text)) return;
+            foreach(var line in text.Trim().ReplaceLineEndings("\n").Split('\n')) output.AppendLine("--- "+line);
+        }
+        bool MultilineAlias(string name,JsonObject obj)
+        {
+            if(obj.ContainsKey("$ref") || obj.ContainsKey("const") || ImpossibleIntersection(obj)) return false;
+            if(obj["enum"] is JsonArray {Count:>0} values)
+            {
+                output.AppendLine(aliasTag+name);
+                foreach(var literal in values.Select(Literal).Distinct()) output.AppendLine("---| "+literal);
+                return true;
+            }
+            var variants=obj["anyOf"] as JsonArray ?? obj["oneOf"] as JsonArray;
+            if(variants is not {Count:>0} || variants.Any(v=>v is not JsonObject)) return false;
+            output.AppendLine(aliasTag+name);
+            for(int i=0;i<variants.Count;i++) output.AppendLine("---| "+Describe(variants[i],name+"_"+i)+Note(variants[i].AsObject()));
+            return true;
+        }
+        if(upstream)
+        {
+            var ordered=queue.OrderBy(x=>x.Schema==root?2:x.Schema is JsonObject o && o.ContainsKey("properties")?1:0).ToArray();
+            queue.Clear();
+            foreach(var item in ordered) queue.Enqueue(item);
         }
         while(queue.TryDequeue(out var entry))
         {
             var (name,schema)=entry;
-            if(schema is JsonObject obj && obj["description"] is JsonValue desc)
-                foreach(var line in desc.ToString().ReplaceLineEndings("\n").Split('\n')) output.AppendLine("--- "+line);
+            if(schema is JsonObject obj) Comment((obj["description"] ?? obj["markdownDescription"])?.ToString());
             var combined=schema is JsonObject candidate ? Combined(candidate) : null;
             if(schema is JsonObject s && !ImpossibleIntersection(s) && (combined!=null || s["properties"] is JsonObject && (s["type"] is not JsonArray || shapes.Contains(name)) && s["$ref"]==null))
             {
-                output.AppendLine("---@class "+name);
+                output.AppendLine(classTag+name);
                 var parts=combined ?? [s];
                 var required=parts.SelectMany(p=>(p["required"] as JsonArray)?.Select(x=>x.GetValue<string>()) ?? []).ToHashSet();
                 var fields=parts.SelectMany(p=>p["properties"] as JsonObject ?? new JsonObject()).GroupBy(p=>p.Key);
@@ -295,13 +358,20 @@ public static class SchemaAnnotations
                     var description=group.Select(p=>Note(p.Value as JsonObject)).LastOrDefault(v=>v.Length>0) ?? "";
                     var types=group.Select(p=>Describe(p.Value,name+"_"+key)).Distinct().Where(t=>t!="any").ToArray();
                     var type=types.Contains("never") ? "never" : types.Length switch {0=>"any",1=>types[0],_=>string.Join(" & ",types.Select(t=>t.Contains(" | ") ? "("+t+")" : t))};
-                    output.AppendLine($"---@field {field}{(required.Contains(key)?"":"?")} {type}{description}");
+                    if(upstream)
+                    {
+                        var prop=group.Select(p=>p.Value as JsonObject).LastOrDefault(p=>p!=null);
+                        Comment((prop?["description"] ?? prop?["markdownDescription"])?.ToString());
+                        output.AppendLine($"---@field {field} {Optional(type,!required.Contains(key))}");
+                    }
+                    else output.AppendLine($"---@field {field}{(required.Contains(key)?"":"?")} {type}{description}");
                 }
-                if(s["additionalProperties"] is JsonObject extra) output.AppendLine("---@field [string] "+Describe(extra,name+"_Value"));
+                var indexTypes=parts.Select(p=>MapValue(p,name)).Where(t=>t!=null).Distinct().ToArray();
+                if(indexTypes.Length>0) output.AppendLine("---@field [string] "+string.Join(" & ",indexTypes.Select(t=>indexTypes.Length>1 && t.Contains(" | ")?"("+t+")":t)));
             }
-            else output.AppendLine($"---@alias {name} {Describe(schema,name,true)}");
+            else if(!upstream || schema is not JsonObject alias || !MultilineAlias(name,alias)) output.AppendLine($"{aliasTag}{name} {Describe(schema,name,true)}");
             output.AppendLine();
         }
-        return output.ToString();
+        return upstream ? output.ToString().ReplaceLineEndings("\n") : output.ToString();
     }
 }

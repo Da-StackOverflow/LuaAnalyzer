@@ -93,6 +93,8 @@ public sealed class Emmyrc
 
     private IReadOnlySet<string> _fileEnabled, _fileDisabled;
 
+    public bool EnableReindex { get; init; }
+    public ulong ReindexDuration { get; init; } = 5000;
     public ulong DiagnosticInterval { get; init; } = 500;
     private bool _metaFile;
     internal Emmyrc ForDiagnosticFile(IReadOnlySet<string> enabled, IReadOnlySet<string> disabled, bool metaFile)

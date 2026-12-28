@@ -6,7 +6,7 @@ public static class TypeCheck
     {
         target = Unwrap(target);
         source = Unwrap(source);
-        if (source is CRecord or CSequence && target is NamedType { Name: "ffi.cdata" }) return true;
+        if (source is CRecord or CSequence or FunctionType { IsCFunctionPointer:true } && target is NamedType { Name: "ffi.cdata" }) return true;
         if (source is CConstructor && target is NamedType { Name: "ffi.ctype" }) return true;
         if (target.Equals(LuaType.Function) && source is FunctionType) return true;
         if (ReferenceEquals(target, source))

@@ -57,7 +57,7 @@ public sealed partial class SemanticBuilder
                 LuaType destination = null;
                 if (receiverType is CSequence sequence && IndexKey(expr) is not string)
                     destination = sequence.Element;
-                else if ((receiverType is CSequence { Pointer: true } ptr ? ptr.Element : receiverType) is CRecord rec && IndexKey(expr) is string member)
+                else if ((receiverType is CSequence { Pointer: true } ptr ? ptr.Element : receiverType) is CRecord rec && FfiIndexKey(expr) is string member)
                 {
                     if (!rec.Fields.TryGetValue(member, out destination))
                         ReportIssue("inject-field", key?.Range ?? expr.Range, $"No field '{member}' on '{rec.DisplayName}'.");

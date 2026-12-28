@@ -60,7 +60,7 @@ public sealed partial class LspServer
                 "emmy/gutter/detail" => GutterDetail(msg.Params),
                 "textDocument/completion" => Completion(msg.Params),
                 "completionItem/resolve" => ResolveCompletion(msg.Params),
-                "textDocument/definition" => Definition(msg.Params),
+                "textDocument/definition" => DefinitionResult(Definition(msg.Params)),
                 "textDocument/inlineValue" => InlineValues(msg.Params),
                 "textDocument/formatting" or "textDocument/rangeFormatting" => FormatDocument(msg.Params),
                 "textDocument/onTypeFormatting" => FormatDocument(msg.Params,true),
@@ -188,7 +188,7 @@ public sealed partial class LspServer
             await RetireAsync(old);
         }
         var globs = _projects.Values.SelectMany(s => s.Workspace.Config.Extensions).Select(ext => "**/*" + ext)
-            .Concat(["**/.emmyrc.json", "**/.emmyrc.jsonc", "**/.emmyrc"])
+            .Concat(["**/.emmyrc.json", "**/.emmyrc.jsonc", "**/.emmyrc", "**/.luarc.json", "**/.emmyrc.lua"])
             .Distinct().Order(StringComparer.Ordinal).ToArray();
         if (_projects.Count==0)
         {
@@ -279,8 +279,11 @@ public sealed partial class LspServer
             await Console.Error.WriteLineAsync($"Workspace reload failed: {e.Message}");
             return;
         }
+        _due.Clear();
+        _renameOffer=null;
         await RegisterWatchersAsync();
-        foreach (var uri in _openDocs.Keys) await PublishDiagnosticsAsync(uri);
+        if (_pullDiagnostics) await RefreshPull();
+        else foreach (var uri in _openDocs.Keys) await PublishDiagnosticsAsync(uri);
     }
 
     private async Task HandleNotification(RpcMessage msg)
@@ -317,16 +320,27 @@ public sealed partial class LspServer
             case "workspace/didChangeWatchedFiles":
                 if (msg.Params?["changes"] is JsonArray { Count: > 0 }) await ReloadAsync();
                 break;
+            case "workspace/didRenameFiles":
+                if(msg.Params?["files"] is JsonArray { Count: >0 } files) await FilesRenamed(files);
+                break;
+            case "textDocument/didSave":
+                if(msg.Params?["textDocument"] is JsonObject saved && IsString(saved["uri"],out var savedUri) && _openDocs.ContainsKey(savedUri))
+                    await ChangedAsync(savedUri,false,true);
+                break;
             case "textDocument/didOpen":
             case "textDocument/didChange":
-                if (msg.Method == "textDocument/didOpen") DidOpen(msg.Params);
+                if(msg.Params?["textDocument"] is not JsonObject document || !IsString(document["uri"],out var changed) || string.IsNullOrWhiteSpace(changed)) break;
+                bool opening=msg.Method=="textDocument/didOpen";
+                if(opening) { if(!IsString(document["text"],out _)) break; DidOpen(msg.Params); }
                 else if (!DidChange(msg.Params)) break;
-                foreach (var uri in _openDocs.Keys) await PublishDiagnosticsAsync(uri);
+                _renameOffer=null;
+                await ChangedAsync(changed,opening);
                 break;
             case "textDocument/didClose":
+                if(msg.Params?["textDocument"] is not JsonObject closing || !IsString(closing["uri"],out var closed) || !_openDocs.ContainsKey(closed)) break;
                 DidClose(msg.Params);
-                if (msg.Params?["textDocument"]?["uri"]?.GetValue<string>() is string closed)
-                    await PublishDiagnosticsAsync(closed, true);
+                _due.Remove(closed);
+                await PublishDiagnosticsAsync(closed, true);
                 await ReloadAsync();
                 break;
             case "exit":
@@ -348,6 +362,10 @@ public sealed partial class LspServer
     {
         _applyEdits=@params?["capabilities"]?["workspace"]?["applyEdit"]?.GetValue<bool>()==true;
         var client=@params?["capabilities"]?["textDocument"];
+        _pullDiagnostics = client?["diagnostic"] is JsonObject;
+        _refreshDiagnostics = @params?["capabilities"]?["workspace"]?["diagnostics"]?["refreshSupport"]?.GetValue<bool>()==true;
+        _definitionLinks = client?["definition"]?["linkSupport"]?.GetValue<bool>()==true;
+        _parameterOffsets = client?["signatureHelp"]?["signatureInformation"]?["parameterInformation"]?["labelOffsetSupport"]?.GetValue<bool>()==true;
         _diagnosticVersions = client?["publishDiagnostics"]?["versionSupport"]?.GetValue<bool>() == true;
         _snippetSupport = client?["completion"]?["completionItem"]?["snippetSupport"]?.GetValue<bool>() == true;
         _hoverFormat=PreferredFormat(client?["hover"]?["contentFormat"],"markdown");
@@ -371,9 +389,11 @@ public sealed partial class LspServer
         var response=JsonNode.Parse("""
             {
               "capabilities": {
-                "workspace": { "workspaceFolders": { "supported": true, "changeNotifications": true } },
-                "textDocumentSync": { "openClose": true, "change": 2 },
-                "completionProvider": { "resolveProvider": true, "triggerCharacters": [".", ":", "@", "\""] },
+                "positionEncoding": "utf-16",
+                "workspace": { "workspaceFolders": { "supported": true, "changeNotifications": true },
+                  "fileOperations": { "didRename": { "filters": [{ "scheme":"file", "pattern":{"glob":"**/*","options":{"ignoreCase":true}} }] } } },
+                "textDocumentSync": { "openClose": true, "change": 2, "save": { "includeText": false } },
+                "completionProvider": { "resolveProvider": true, "triggerCharacters": [".", ":", "(", "[", "\"", "'", " ", "@", "\\", "/", "|", "#", "?"] },
                 "hoverProvider": true,
                 "definitionProvider": true,
                 "codeLensProvider": { "resolveProvider": true },
@@ -391,12 +411,12 @@ public sealed partial class LspServer
                 "documentSymbolProvider": true,
                 "workspaceSymbolProvider": true,
                 "executeCommandProvider": { "commands": ["emmy.add.doctag", "emmy.disable.code", "emmy.auto.require", "emmy.fix.format"] },
-                "diagnosticProvider": { "identifier": "EmmyLua", "interFileDependencies": false, "workspaceDiagnostics": true },
+                "diagnosticProvider": { "identifier": "EmmyLua", "interFileDependencies": true, "workspaceDiagnostics": true },
                 "documentLinkProvider": { "resolveProvider": true },
                 "colorProvider": true,
                 "codeActionProvider": true,
                 "inlayHintProvider": { "resolveProvider": true },
-                "signatureHelpProvider": { "triggerCharacters": ["(", ","] },
+                "signatureHelpProvider": { "triggerCharacters": ["(", ","], "retriggerCharacters": ["(", ","] },
                 "semanticTokensProvider": {
                   "legend": {
                     "tokenTypes": ["namespace","class","enum","interface","type","parameter","variable","property","function","keyword","comment","string","number","operator","macro"],
@@ -568,7 +588,31 @@ public sealed partial class LspServer
                 }).ToList(),
             }).ToList(),
         };
-        return JsonSerializer.SerializeToNode(dto, LspJson.Options);
+        var result=JsonSerializer.SerializeToNode(dto,LspJson.Options);
+        if(_parameterOffsets) foreach(var signature in result["signatures"].AsArray())
+        {
+            var label=(string)signature["label"];
+            var cursor=label.IndexOf('(')+1;
+            foreach(var parameter in signature["parameters"].AsArray())
+            {
+                var part=(string)parameter["label"];
+                if(string.IsNullOrEmpty(part)) continue;
+                int start=label.IndexOf(part,cursor,StringComparison.Ordinal);
+                if(start<0) continue;
+                cursor=start+part.Length;
+                parameter["label"]=new JsonArray(start,cursor);
+            }
+        }
+        return result;
+    }
+
+    private JsonNode DefinitionResult(JsonNode result)
+    {
+        if(!_definitionLinks || result==null) return result;
+        var links=new JsonArray();
+        foreach(var location in result as JsonArray ?? new JsonArray(result))
+            links.Add(new JsonObject { ["targetUri"]=location["uri"].DeepClone(), ["targetRange"]=location["range"].DeepClone(), ["targetSelectionRange"]=location["range"].DeepClone() });
+        return links;
     }
 
     private JsonNode Highlights(JsonNode args)
@@ -1075,6 +1119,7 @@ public sealed partial class LspServer
                 return offset == 0 || offset == current.Length || !char.IsSurrogatePair(current, offset - 1);
             }
             if (!Offset(range["start"], out var start) || !Offset(range["end"], out var end) || start > end) return false;
+            if(edit["rangeLength"]!=null && (edit["rangeLength"] is not JsonValue length || !length.TryGetValue<int>(out var units) || units!=end-start)) return false;
             current = current[..start] + replacement + current[end..];
         }
         _versions[uri] = version;
@@ -1193,6 +1238,7 @@ public sealed partial class LspServer
 
     private async Task PublishDiagnosticsAsync(string uri, bool clear = false)
     {
+        if(_pullDiagnostics) return;
         var service = ServiceFor(uri);
         clear |= service == null;
         if (_output is null)
@@ -1201,7 +1247,9 @@ public sealed partial class LspServer
         }
 
         var (text, path) = clear ? (string.Empty, null) : Doc(uri);
-        IReadOnlyList<SemanticDiagnostic> diags = clear ? [] : service.DiagnosticsInText(text, path);
+        var file=clear ? null : service.Workspace.FindFile(path);
+        IReadOnlyList<SemanticDiagnostic> diags = clear ? [] : file?.Model!=null && file.Text==text
+            ? file.Model.Diagnostics : service.DiagnosticsInText(text, path);
         var dto = new PublishDiagnosticsParams
         {
             Uri = uri,

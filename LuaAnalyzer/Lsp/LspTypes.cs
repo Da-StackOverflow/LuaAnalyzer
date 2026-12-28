@@ -328,7 +328,10 @@ public sealed class DiagnosticDto
     public string Code { get; set; }
 
     [JsonPropertyName("source")]
-    public string Source { get; set; } = "emmylua";
+    public string Source { get; set; } = "EmmyLua";
+
+    [JsonPropertyName("tags")]
+    public int[] Tags { get; set; }
 
     [JsonPropertyName("message")]
     public string Message { get; set; } = "";

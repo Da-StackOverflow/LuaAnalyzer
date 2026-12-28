@@ -13,8 +13,12 @@ public static partial class StdLib
         ("stop", Fn([], [])),
         ("dumpstack", ThreadForms([P("fmt", LuaType.String), P("depth", LuaType.Integer)], [LuaType.String]))));
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Name,LuaLanguageLevel Version),ObjectType> ModuleViews = new();
     internal static LuaType BuiltinModule(string module, LuaLanguageLevel version)
     {
+        if (IsLibrary(module,version))
+            return ModuleViews.GetOrAdd((module,version), static key => new ObjectType(
+                MembersOf(key.Name,key.Version).Select(f => new ObjectField(f.Name,f.Type)).ToArray()));
         if (!IsLibrary("jit", version)) return null;
         return module switch
         {
@@ -24,7 +28,7 @@ public static partial class StdLib
             "table.clear" => TableClear,
             "jit.util" => Util,
             "jit.profile" => Profile,
-            "jit" or "bit" => Fields(Libraries[module]),
+            "jit.opt" => Libraries["jit"]["opt"],
             _ => null
         };
     }
@@ -50,6 +54,10 @@ public static partial class StdLib
     internal static bool IsFfiIntrinsic(LuaType type) => ReferenceEquals(type, Ffi) || ReferenceEquals(type, CType) ||
         (type is FunctionType or ObjectType && Ffi.Fields.Any(f => ReferenceEquals(f.ValueType, type)));
     internal static LuaType FfiMember(string name) => Ffi.Fields.First(f => f.Name == name).ValueType;
+
+    internal static readonly ObjectType CallbackMethods = Fields(Dict(
+        ("free",Fn([P("self",LuaType.Named("ffi.cdata"))],[])),
+        ("set",Fn([P("self",LuaType.Named("ffi.cdata")),P("func",LuaType.Function)],[]))));
 
     private static ObjectType FfiModule()
     {

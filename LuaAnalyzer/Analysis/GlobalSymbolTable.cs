@@ -196,6 +196,7 @@ public sealed class GlobalSymbolTable
         existing.BaseType ??= incoming.BaseType;
         existing.Constants.UnionWith(incoming.Constants);
         foreach(var (value,name) in incoming.ConstantNames) existing.ConstantNames.TryAdd(value,name);
+        foreach(var (name,member) in incoming.TableMembers) existing.TableMembers.TryAdd(name,member);
         existing.HasDynamicValues |= incoming.HasDynamicValues;
         foreach (var field in incoming.Fields)
         {

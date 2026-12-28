@@ -116,6 +116,7 @@ public sealed class EnumSymbol
 {
     public HashSet<object> Constants { get; } = [];
     internal Dictionary<object,string> ConstantNames { get; } = new();
+    internal Dictionary<string,(SourceRange Range,object Value)> TableMembers { get; } = new(StringComparer.Ordinal);
     public bool HasDynamicValues { get; set; }
     public required string Name { get; init; }
     public LuaType BaseType { get; set; }

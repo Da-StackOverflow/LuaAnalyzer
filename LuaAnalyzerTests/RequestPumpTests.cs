@@ -4,7 +4,7 @@ using System.Text;
 
 namespace LuaAnalyzer.Tests;
 
-public class RequestPumpTests : IDisposable
+public partial class RequestPumpTests : IDisposable
 {
     readonly LspServer server=new();
     readonly DirectoryInfo root=Directory.CreateTempSubdirectory();

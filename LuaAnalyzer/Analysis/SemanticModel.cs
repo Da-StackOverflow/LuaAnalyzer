@@ -1177,6 +1177,7 @@ public sealed partial class SemanticBuilder
             return globalAlias.Type;
         }
 
+        if (StdLib.IsLibrary(name,_emmyrc.RuntimeVersion)) return new NamedType(name);
         return StdLib.FindGlobal(name, _emmyrc.RuntimeVersion) ?? LuaType.Unknown;
     }
 
@@ -1270,6 +1271,9 @@ public sealed partial class SemanticBuilder
             expr.FirstChild(LuaSyntaxKind.CallArgList) is { } getArgs && Operands(getArgs).FirstOrDefault() is { } arg &&
             InferExpr(arg, scope) is ObjectType { Metatable: { } mt })
             return (mt as ObjectType)?.Fields.FirstOrDefault(f => f.Name == "__metatable")?.ValueType ?? mt;
+        // Resolve syntactic intrinsics before their first-class fallback signatures.
+        if (expr.SyntaxKind == LuaSyntaxKind.RequireCallExpr && !ShadowsRequire(expr)) return InferRequire(expr);
+        if (expr.SyntaxKind == LuaSyntaxKind.AssertCallExpr && VisibleDeclaration(callee) == null) return InferAssert(expr,scope);
         var calleeType = UnwrapModule(InferExpr(callee, scope));
         if (callee.SyntaxKind == LuaSyntaxKind.NameExpr)
         {
@@ -1291,15 +1295,6 @@ public sealed partial class SemanticBuilder
             return LuaType.String;
         }
 
-        if (expr.SyntaxKind == LuaSyntaxKind.RequireCallExpr && !ShadowsRequire(expr))
-        {
-            return InferRequire(expr);
-        }
-
-        if (expr.SyntaxKind == LuaSyntaxKind.AssertCallExpr)
-        {
-            return InferAssert(expr, scope);
-        }
 
         return LuaType.Unknown;
     }
@@ -1391,6 +1386,8 @@ public sealed partial class SemanticBuilder
             MissingRead(expr, tableType, enumKey);
         if (tableType is TupleType tuple && IndexKey(expr) is long position && position > 0 && position <= int.MaxValue)
             return FunctionType.SlotAt(tuple.Elements, (int)position - 1);
+        if (tableType is FunctionType { IsCFunctionPointer:true } && FfiIndexKey(expr) is string callbackMethod)
+            return StdLib.CallbackMethods.Fields.FirstOrDefault(f=>f.Name==callbackMethod)?.ValueType ?? LuaType.Unknown;
         if (tableType is CSequence sequenceType)
         {
             if (IndexKey(expr) is long) return sequenceType.Element;
@@ -1401,7 +1398,7 @@ public sealed partial class SemanticBuilder
         if (tableType is CRecord record && FfiIndexKey(expr) is string cField)
             return record.Fields.GetValueOrDefault(cField) ?? record.Prototype?.Fields.FirstOrDefault(f => f.Name == cField)?.ValueType
                 ?? record.Prototype?.Fields.FirstOrDefault(f => f.Name == null)?.ValueType ?? LuaType.Unknown;
-        if (_cdefs.Count > 0 && ReferenceEquals(tableType, StdLib.FfiMember("C")) && IndexKey(expr) is string symbolName &&
+        if (_cdefs.Count > 0 && ReferenceEquals(tableType, StdLib.FfiMember("C")) && FfiIndexKey(expr) is string symbolName &&
             DeclarationsAt(expr.Start).Symbols.TryGetValue(symbolName, out var constant)) return constant;
         if (tableType is NullableType nullable) tableType = nullable.Inner;
         if (tableType is IntersectionType intersection && IndexKey(expr) is string memberKey)
@@ -1586,7 +1583,7 @@ public sealed partial class SemanticBuilder
         LuaType Expand(LuaType t)
         {
             if (t == null) return null;
-            if (StdLib.IsFfiIntrinsic(t)) return t;
+            if (StdLib.IsFfiIntrinsic(t) || StdLib.IsStandardSignature(t) || t is FunctionType { IsCFunctionPointer:true }) return t;
             if (t is MappedType mapped)
             {
                 var domain = Expand(mapped.Keys);
@@ -2164,9 +2161,5 @@ public sealed partial class SemanticBuilder
         return default;
     }
 
-    private bool IsBuiltin(string name) => StdLib.FindGlobal(name, _emmyrc.RuntimeVersion) != null || name is
-        "print" or "pairs" or "ipairs" or "next" or "type" or "tostring" or "tonumber"
-        or "error" or "assert" or "pcall" or "xpcall" or "select" or "setmetatable"
-        or "getmetatable" or "rawget" or "rawset" or "rawequal" or "require"
-        or "collectgarbage" or "dofile" or "true" or "false" or "nil";
+    private bool IsBuiltin(string name) => StdLib.FindGlobal(name, _emmyrc.RuntimeVersion) != null || name is "true" or "false" or "nil";
 }

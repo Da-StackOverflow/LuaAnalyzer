@@ -11,11 +11,12 @@ public static class MaintenanceCommand
     {
         try
         {
+            if(args.Length>0 && args[0]=="--schema-json-gen") args=CommandInputs.Expand(args);
             switch(args)
             {
                 case ["--schema-json-gen"]: output.Write(ConfigurationSchema()); break;
-                case ["--schema-json-gen","-o",var file]:
-                    using(var writer=new StreamWriter(new FileStream(file,FileMode.CreateNew))) writer.Write(ConfigurationSchema());
+                case ["--schema-json-gen","-o" or "--output",var file] when !file.StartsWith('-'):
+                    CommandInputs.Save(file,ConfigurationSchema(),output);
                     break;
                 case ["--edit-version",var version,.. var rest]:
                     bool apply=rest.LastOrDefault()=="--apply";
@@ -57,11 +58,25 @@ public static class MaintenanceCommand
         var diag=Group("diagnostics","enable","disable enables globals globalsRegex");
         diag["diagnosticInterval"]=new JsonObject { ["type"]="integer", ["minimum"]=0, ["default"]=500 };
         diag["severity"]=new JsonObject { ["type"]="object",["additionalProperties"]=new JsonObject { ["enum"]=JsonSerializer.SerializeToNode(Enum.GetNames<DiagnosticSeverity>()) } };
-        Group("hint","enable paramHint localHint indexHint metaCallHint enumParamHint overrideHint");
-        Group("semanticTokens","renderDocumentationMarkup");
+        diag["enable"]["default"]=true;
+        var hints=Group("hint","enable paramHint localHint indexHint metaCallHint enumParamHint overrideHint");
+        foreach(var (key,value) in hints) value["default"]=key!="enumParamHint";
+        Group("semanticTokens","renderDocumentationMarkup")["renderDocumentationMarkup"]["default"]=true;
         Group("doc",lists:"knownTags");
-        Group("completion","enable callSnippet baseFunctionIncludesName autoRequire",strings:"postfix autoRequireNamingConvention autoRequireFunction autoRequireSeparator");
+        var completion=Group("completion","enable callSnippet baseFunctionIncludesName autoRequire",strings:"postfix autoRequireNamingConvention autoRequireFunction autoRequireSeparator");
+        foreach(var flag in new[]{"enable","baseFunctionIncludesName","autoRequire"}) completion[flag]["default"]=true;
+        completion["callSnippet"]["default"]=false;
+        completion["postfix"]["default"]="@";
+        completion["autoRequireNamingConvention"]["default"]="keep";
+        completion["autoRequireFunction"]["default"]="require";
+        completion["autoRequireSeparator"]["default"]=".";
         var ws=Group("workspace",lists:"workspaceRoots ignoreDir ignoreGlobs",strings:"encoding");
+        ws["encoding"]["default"]="utf-8";
+        var defaults=ProjectConfig.Parse("{}");
+        ws["ignoreDir"]["default"]=JsonSerializer.SerializeToNode(defaults.IgnoreDir);
+        ws["ignoreGlobs"]["default"]=JsonSerializer.SerializeToNode(defaults.IgnoreGlobs);
+        ws["enableReindex"]=new JsonObject { ["type"]="boolean", ["default"]=false };
+        ws["reindexDuration"]=new JsonObject { ["type"]="integer", ["minimum"]=0, ["default"]=5000 };
         foreach(var key in new[]{"library","packages"}) ws[key]=JsonNode.Parse("""{"type":"array","items":{"oneOf":[{"type":"string"},{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"ignoreDir":{"type":"array","items":{"type":"string"}},"ignoreGlobs":{"type":"array","items":{"type":"string"}}}}]}}""");
         ws["moduleMap"]=JsonNode.Parse("""{"type":"array","items":{"type":"object","required":["pattern","replace"],"properties":{"pattern":{"type":"string"},"replace":{"type":"string"}}}}""");
         foreach(var (section,node) in props.ToArray())
