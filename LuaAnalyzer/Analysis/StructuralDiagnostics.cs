@@ -6,9 +6,11 @@ namespace LuaAnalyzer.Analysis;
 
 public sealed partial class SemanticBuilder
 {
+    private readonly HashSet<(string Code, SourceRange Range)> _reportedIssues = [];
+
     private void ReportIssue(string code, SourceRange range, string message)
     {
-        if (_emmyrc.IsDiagnosticEnabled(code) && !_diagnostics.Any(d => d.Code == code && d.Range.Equals(range)))
+        if (_emmyrc.IsDiagnosticEnabled(code) && _reportedIssues.Add((code, range)))
             _diagnostics.Add(new() { Code = code, Range = range, Message = message });
     }
 
@@ -132,6 +134,12 @@ public sealed partial class SemanticBuilder
                 case RequireCallExpr when node.Parent?.SyntaxKind is not (IndexExpr or SafeIndexExpr):
                     if (ShadowsRequire(node)) break;
                     var module = SemanticModel.ReadRequireModule(node);
+                    if (module == null && node.FirstChild(CallArgList) is { } arguments)
+                    {
+                        var first = Operands(arguments).FirstOrDefault();
+                        while (first?.SyntaxKind == ParenExpr) first = Operands(first).FirstOrDefault();
+                        if (first?.SyntaxKind == NameExpr) module = KnownKey(first) as string;
+                    }
                     if (module == null) break;
                     SyntaxNode nearest = null;
                     bool repeated = false;

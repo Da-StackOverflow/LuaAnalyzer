@@ -108,6 +108,18 @@ public class DependencyTests
         Assert.Null(ws.Symbols.FindField("Joined", "b"));
     }
 
+    [Theory]
+    [InlineData("partial")]
+    [InlineData("exact")]
+    public void TypeFlagIsNotTheDeclarationName(string flag)
+    {
+        var model = SemanticModel.Analyze($"---@class ({flag}) Joined\n---@field id integer\nlocal T={{}}");
+        var declaration = model.FindClass("Joined");
+        Assert.NotNull(declaration);
+        Assert.Null(model.FindClass(flag));
+        Assert.Equal("id", Assert.Single(declaration.Fields).Name);
+    }
+
     [Fact]
     public void GlobalIndexDoesNotMutatePartialDeclarations()
     {

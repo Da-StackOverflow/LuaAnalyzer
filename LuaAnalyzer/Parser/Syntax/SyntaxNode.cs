@@ -168,7 +168,11 @@ public sealed class SyntaxNode : SyntaxElement
         return null;
     }
 
-    public string NameText() => FirstDescendantToken(LuaTokenKind.TkName)?.Text;
+    // A type flag such as (partial) precedes the declaration name in a child node.
+    public string NameText() => SyntaxKind is LuaSyntaxKind.DocTagClass or LuaSyntaxKind.DocTagInterface
+        or LuaSyntaxKind.DocTagEnum or LuaSyntaxKind.DocTagAlias
+        ? FirstToken(LuaTokenKind.TkName)?.Text
+        : FirstDescendantToken(LuaTokenKind.TkName)?.Text;
 
     public IEnumerable<SyntaxNode> DescendantsAndSelf()
     {

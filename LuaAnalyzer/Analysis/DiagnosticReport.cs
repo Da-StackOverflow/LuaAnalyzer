@@ -12,8 +12,28 @@ public static class DiagnosticReport
     {
         if(message=="Implicit self is never used; use '.' instead of ':'.") return "未使用隐式参数 self，请用点号代替冒号。";
         if(message=="A path reaches the end of the function without returning a value.") return "存在未返回值就到达函数末尾的执行路径。";
+        if(message=="Unreachable code.") return "无法执行到此处的代码。";
+        if(message=="Cannot reassign to a constant variable.") return "不能给常量重新赋值。";
+        if(message=="Should not reassign to iter variable.") return "不应给循环变量重新赋值。";
+        if(message=="Invalid select index.") return "select 的索引无效。";
+        if(message=="Callback declares more parameters than its contract.") return "回调函数声明的参数数量超出约定。";
         var (pattern,translation)=code switch
         {
+            "assign-type-mismatch"=>(@"^cannot assign '(.+)' to '(.+)'$","不能将类型 '$1' 赋给 '$2'。"),
+            "preferred-local-alias"=>(@"^Prefer local alias '(.+)'\.$","建议使用局部别名 '$1'。"),
+            "duplicate-require"=>(@"^Module '(.+)' was already required\.$","模块 '$1' 已经加载过。"),
+            "unresolved-require"=>(@"^Cannot resolve module `(.+)`\.$","无法解析模块 `$1`。"),
+            "type-not-found"=>(@"^Type `(.+)` not found\.$","找不到类型 `$1`。"),
+            "duplicate-type"=>(@"^Duplicate type '(.+)'\.$","类型 '$1' 重复定义。"),
+            "unknown-doc-tag"=>(@"^Unknown doc tag: '(.+)'\.$","未知文档标签 '$1'。"),
+            "duplicate-doc-field"=>(@"^Duplicate field '(.+)' in '(.+)'\.$","'$2' 中的字段 '$1' 重复定义。"),
+            "need-check-nil"=>(@"^'(.+)' may be nil\.$","'$1' 可能为 nil。"),
+            "call-non-callable"=>(@"^Cannot call expression of type '(.+)'\.$","不能调用类型为 '$1' 的表达式。"),
+            "missing-fields"=>(@"^Missing fields for '(.+)': (.+)\.$","类型 '$1' 缺少字段：$2。"),
+            "missing-parameter"=>(@"^Expected (\d+) argument\(s\), got (\d+)\. Missing: (.+)\.$","需要 $1 个参数，实际为 $2 个，缺少：$3。"),
+            "redundant-parameter"=>(@"^Expected at most (\d+) argument\(s\), got (\d+)\.$","最多允许 $1 个参数，实际为 $2 个。"),
+            "param-type-mismatch"=>(@"^Argument (\d+) type '(.+)' is not assignable to '(.+)'\.$","第 $1 个参数的类型 '$2' 不能赋给 '$3'。"),
+            "undefined-field" when message.StartsWith("undefined field ",StringComparison.Ordinal)=>(@"^undefined field '(.+)' on '(.+)'$","类型 '$2' 未定义字段 '$1'。"),
             "undefined-global"=>(@"^undefined global '(.+)'$","未定义的全局变量 '$1'"),
             "undefined-doc-param"=>(@"^Undefined doc param: '(.+)'\.$","文档参数 '$1' 未定义。"),
             "undefined-field"=>(@"^Undefined export field `(.+)`\.$","未定义的导出字段 `$1`。"),
@@ -24,6 +44,19 @@ public static class DiagnosticReport
             _=>(null,null)
         };
         return pattern==null ? message : System.Text.RegularExpressions.Regex.Replace(message,pattern,translation);
+    }
+    private static string GithubPath(string path, string root)
+    {
+        static string Normalize(string value) => value.Replace('\\','/') switch
+        {
+            var s when s.StartsWith("//?/UNC/",StringComparison.OrdinalIgnoreCase) => "//" + s[8..],
+            var s when s.StartsWith("//?/",StringComparison.Ordinal) => s[4..],
+            var s => s
+        };
+        var file = Normalize(path);
+        if (string.IsNullOrEmpty(root)) return file;
+        var relative = Path.GetRelativePath(Normalize(root),file).Replace('\\','/');
+        return relative == ".." || relative.StartsWith("../",StringComparison.Ordinal) || Path.IsPathRooted(relative) ? file : relative;
     }
     static string Escape(string value) => value.Replace("%","%25").Replace("\r","%0D").Replace("\n","%0A");
 
@@ -55,10 +88,12 @@ public static class DiagnosticReport
                         break;
                     case Format.Json:
                         var range=new {start=new {line,character=col},end=new {line=el,character=ec}};
-                        diagnostics.Add(new {range,severity=(int)d.Severity,code=d.Code,message=localized});
+                        int tag = d.Code switch { "unused" or "unreachable-code" => 1, "deprecated" => 2, _ => 0 };
+                        if (tag == 0) diagnostics.Add(new {range,severity=(int)d.Severity,code=d.Code,source="EmmyLua",message=localized});
+                        else diagnostics.Add(new {range,severity=(int)d.Severity,code=d.Code,source="EmmyLua",message=localized,tags=new[]{tag}});
                         break;
                     case Format.Github:
-                        var file=root==null ? path : Path.GetRelativePath(root,path);
+                        var file=GithubPath(path,root);
                         file=Escape(file.Replace('\\','/')).Replace(":","%3A").Replace(",","%2C");
                         var command=level=="note" ? "notice" : level;
                         output.WriteLine($"::{command} file={file},line={line+1},col={col+1},endLine={el+1},endColumn={ec+1}::{Escape(localized)}");
@@ -78,7 +113,12 @@ public static class DiagnosticReport
         {
             var driver=new {name="LuaAnalyzer",version=typeof(DiagnosticReport).Assembly.GetName().Version.ToString()};
             var runs=new[]{new {tool=new {driver},columnKind="utf16CodeUnits",results=rows}};
-            output.WriteLine(JsonSerializer.Serialize(new {version="2.1.0",runs}));
+            output.WriteLine(JsonSerializer.Serialize(new Dictionary<string,object>
+            {
+                ["version"]="2.1.0",
+                ["$schema"]="https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+                ["runs"]=runs
+            }));
         }
         else if(format is Format.Json or Format.FlatJson) output.WriteLine(JsonSerializer.Serialize(rows));
         return errors ? 1 : 0;

@@ -70,12 +70,14 @@ public static class ProjectConfig
             throw new JsonException("Invalid runtime.version: " + version);
         var defaults = Emmyrc.AnalyzerDefaults(level);
         var disabled = defaults.DisabledDiagnostics.ToHashSet(StringComparer.Ordinal);
-        disabled.UnionWith(List("diagnostics", "disable"));
         disabled.ExceptWith(List("diagnostics", "enables"));
+        disabled.UnionWith(List("diagnostics", "disable"));
         var severity = new Dictionary<string, DiagnosticSeverity>();
         foreach (var (key, node) in Get("diagnostics", "severity")?.AsObject() ?? new JsonObject())
         {
-            if (!Enum.TryParse<DiagnosticSeverity>(node?.GetValue<string>(), true, out var value) || !Enum.IsDefined(value))
+            if (node is not JsonValue scalar || !scalar.TryGetValue<string>(out var name) ||
+                !Enum.TryParse<DiagnosticSeverity>(name, true, out var value) ||
+                !string.Equals(name, value.ToString(), StringComparison.OrdinalIgnoreCase) || !Enum.IsDefined(value))
                 throw new JsonException("Invalid severity for " + key);
             severity[key] = value;
         }
@@ -150,6 +152,7 @@ public static class ProjectConfig
             RequirePattern = List("runtime", "requirePattern", defaults.RequirePattern.ToArray()),
             Extensions = List("runtime", "extensions").Select(s => "." + s.TrimStart('*', '.')).Append(".lua").Distinct().ToArray(),
             DiagnosticsEnabled = Get("diagnostics", "enable")?.GetValue<bool>() ?? true,
+            DiagnosticInterval = Get("diagnostics", "diagnosticInterval")?.GetValue<ulong>() ?? 500,
             DisabledDiagnostics = disabled, Severities = severity,
             Globals = List("diagnostics", "globals").ToHashSet(StringComparer.Ordinal),
             GlobalsRegex = List("diagnostics", "globalsRegex").ToArray(),

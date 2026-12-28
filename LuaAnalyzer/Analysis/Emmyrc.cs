@@ -93,17 +93,20 @@ public sealed class Emmyrc
 
     private IReadOnlySet<string> _fileEnabled, _fileDisabled;
 
-    internal Emmyrc ForDiagnosticFile(IReadOnlySet<string> enabled, IReadOnlySet<string> disabled)
+    public ulong DiagnosticInterval { get; init; } = 500;
+    private bool _metaFile;
+    internal Emmyrc ForDiagnosticFile(IReadOnlySet<string> enabled, IReadOnlySet<string> disabled, bool metaFile)
     {
-        if (enabled.Count == 0 && disabled.Count == 0) return this;
+        if (!metaFile && enabled.Count == 0 && disabled.Count == 0) return this;
         var copy = (Emmyrc)MemberwiseClone();
+        copy._metaFile = metaFile;
         copy._fileEnabled = enabled;
         copy._fileDisabled = disabled;
         return copy;
     }
 
     public bool IsDiagnosticEnabled(string code) => DiagnosticsEnabled && (_fileEnabled?.Contains(code) == true ||
-        (_fileDisabled?.Contains(code) != true && !DisabledDiagnostics.Contains(code)));
+        (!_metaFile && _fileDisabled?.Contains(code) != true && !DisabledDiagnostics.Contains(code)));
 
     private readonly List<Regex> _globalPatterns = [];
     private readonly string[] _globalSources = [];

@@ -166,7 +166,8 @@ public sealed partial class SemanticBuilder
         CheckClassBounds();
         CheckDocumentation();
         CheckFunctionReturns();
-        var published = _diagnostics.Where(d => _emmyrc.IsDiagnosticEnabled(d.Code) && !IsSuppressed(d)).ToList();
+        var published = _diagnostics.Where(d => _emmyrc.IsDiagnosticEnabled(d.Code) && !IsSuppressed(d))
+            .DistinctBy(d => (d.Code, d.Range, d.Message)).ToList();
         foreach (var diagnostic in published)
             diagnostic.Severity = _emmyrc.GetSeverity(diagnostic.Code);
         return new SemanticModel(_tree, _root, _classes, _aliases, _enums, published, _nameRefs, this);

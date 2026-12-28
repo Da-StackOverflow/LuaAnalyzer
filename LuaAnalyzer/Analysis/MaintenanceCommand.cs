@@ -55,6 +55,7 @@ public static class MaintenanceCommand
         runtime["requirePattern"]["default"]=JsonSerializer.SerializeToNode(Emmyrc.Default.RequirePattern);
         runtime["special"]=new JsonObject { ["type"]="object",["additionalProperties"]=new JsonObject { ["type"]="string" } };
         var diag=Group("diagnostics","enable","disable enables globals globalsRegex");
+        diag["diagnosticInterval"]=new JsonObject { ["type"]="integer", ["minimum"]=0, ["default"]=500 };
         diag["severity"]=new JsonObject { ["type"]="object",["additionalProperties"]=new JsonObject { ["enum"]=JsonSerializer.SerializeToNode(Enum.GetNames<DiagnosticSeverity>()) } };
         Group("hint","enable paramHint localHint indexHint metaCallHint enumParamHint overrideHint");
         Group("semanticTokens","renderDocumentationMarkup");

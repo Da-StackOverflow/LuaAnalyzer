@@ -14,8 +14,11 @@ public sealed partial class SemanticBuilder
         var disabled = new HashSet<string>(StringComparer.Ordinal);
         LineIndex lines = null;
         var root = _tree.Root;
-        foreach (var tag in root.DescendantsAndSelf().Where(n => n.SyntaxKind == DocTagDiagnostic))
+        bool metaFile = false;
+        foreach (var tag in root.DescendantsAndSelf())
         {
+            if (tag.SyntaxKind == DocTagMeta) metaFile = true;
+            if (tag.SyntaxKind != DocTagDiagnostic) continue;
             var action = tag.FirstToken(TkName)?.Text;
             var codes = tag.FirstChild(DocDiagnosticCodeList)?.ChildTokens().Where(t => t.TokenKind == TkName)
                 .Select(t => t.Text).ToHashSet(StringComparer.Ordinal);
@@ -53,7 +56,7 @@ public sealed partial class SemanticBuilder
             var end = lines.GetLineOffset(line + 1) ?? root.End + 1;
             _suppressions.Add((start, end, codes));
         }
-        return config.ForDiagnosticFile(enabled, disabled);
+        return config.ForDiagnosticFile(enabled, disabled, metaFile);
     }
 
     private bool IsSuppressed(SemanticDiagnostic diagnostic) => _suppressions.Any(s =>
