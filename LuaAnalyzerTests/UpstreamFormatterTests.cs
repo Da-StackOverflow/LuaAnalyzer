@@ -78,6 +78,12 @@ public class UpstreamFormatterTests
     [InlineData("table_field_without_alignment_signal_stays_unaligned")]
     public void TableCommentRegression(string name) => AssertExactAndStable("comment_tests.test_"+name);
 
+    [Theory]
+    [InlineData("index_expr_preserves_standalone_comment_inside_brackets")]
+    [InlineData("paren_expr_preserves_standalone_comment_inside")]
+    [InlineData("table_expr_preserves_inline_comment_after_open_brace")]
+    public void DelimiterCommentRegression(string name) => AssertExactAndStable("expression_tests.test_"+name);
+
     [Fact] public void Inventory()
     {
         Assert.Equal(435,Cases.Select(c=>c.Id.Split('#')[0]).Distinct().Count());

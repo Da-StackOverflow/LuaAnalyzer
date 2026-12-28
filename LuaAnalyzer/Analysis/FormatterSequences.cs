@@ -60,7 +60,20 @@ public static partial class LuaFormatter
             for(int i=first;i<stop;i++) total+=size(i);
             if(total<=limit) continue;
             if(call) line(cuts[0],extra);
-            var starts=call ? cuts : new[]{first}.Concat(cuts).ToArray();
+            if(call)
+            {
+                int row=cuts[0];
+                for(int j=1;j<cuts.Length;j++)
+                {
+                    int cut=cuts[j];
+                    int next=j+1<cuts.Length ? cuts[j+1] : stop;
+                    if(Enumerable.Range(row,next-row).Sum(size)<=limit) continue;
+                    line(cut,extra);
+                    row=cut;
+                }
+                continue;
+            }
+            var starts=new[]{first}.Concat(cuts).ToArray();
             var plan=BalancedCuts(starts,stop,limit,tab,gaps,size,extra);
             foreach(int cut in plan) line(cut,extra);
         }

@@ -77,6 +77,7 @@ public static partial class LuaFormatter
             var prefix=text.AsSpan(begin,start-begin);
             if(prefix.Trim().IsEmpty) { if(c.Across!=true) Flush(); continue; }
             int last=begin+prefix.TrimEnd().Length-1;
+            if(text[last] is '{' or '(' or '[') { Flush(); continue; }
             var owner=owners.LastOrDefault(n=>n.Start<=last && last<n.End);
             var kind=owner?.SyntaxKind ?? Block;
             bool enabled=kind switch { TableArrayExpr or TableObjectExpr=>c.Tables!=false, CallArgList=>c.Calls!=false,ParamList=>c.Parameters!=false,_=>c.Statements==true };

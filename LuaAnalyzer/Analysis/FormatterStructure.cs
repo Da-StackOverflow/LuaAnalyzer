@@ -73,7 +73,7 @@ public static partial class LuaFormatter
             var anchors=new List<(int Pos,int Parent,bool Field)>();
             foreach(var n in tree.Root.DescendantsAndSelf())
             {
-                if(stage==0 && (layout.RequireFieldSignal || layout.ReflowMultiline) && n.SyntaxKind==EmptyStat &&
+                if(stage==0 && !layout.PreserveSemicolon && (layout.RequireFieldSignal || layout.ReflowMultiline) && n.SyntaxKind==EmptyStat &&
                     n.FirstToken(TkSemicolon) is { } empty && index.TryGetValue(empty.Start,out int e) && e+1<tokens.Length &&
                     tokens[e+1].Kind is TkEnd or TkElse or TkElseIf or TkUntil) Remove(e);
                 if(stage==0 && !layout.PreserveSemicolon && n.Parent?.SyntaxKind==Block && n.SyntaxKind!=EmptyStat && n.FirstToken(TkSemicolon) is { } semi && index.TryGetValue(semi.Start,out int si))

@@ -26,7 +26,7 @@ public static partial class LuaFormatter
             for(var call=tail;call?.SyntaxKind==CallExpr;)
             {
                 var member=call.ChildNodes().FirstOrDefault();
-                if(member?.SyntaxKind!=IndexExpr || member.ChildNodes().FirstOrDefault() is not { SyntaxKind: CallExpr } receiver) break;
+                if(member?.SyntaxKind!=IndexExpr || member.ChildNodes().FirstOrDefault() is not { } receiver) break;
                 var separator=member.ChildTokens().FirstOrDefault(t=>t.TokenKind is TkDot or TkColon);
                 if(separator==null) break;
                 if(positions.TryGetValue(separator.Start,out int i) && gaps[i].First)
@@ -178,6 +178,14 @@ public static partial class LuaFormatter
                         !positions.TryGetValue(open.Start,out int left) || !positions.TryGetValue(group.End,out int right) || right<=left+1 ||
                         !Editable(open.Start,group.End+1) || !forced && !source.AsSpan(open.Start,group.End-open.Start).ContainsAny('\r','\n')) continue;
                     // Only direct children are boundaries; commas inside closures and nested lists belong to their own nodes.
+                    if(!table && gaps[left+1].Depth==gaps[left].Depth)
+                    {
+                        for(int i=left+1;i<right;i++)
+                        {
+                            gaps[i].Depth++;
+                            if(gaps[i].First) gaps[i].Space+=unit;
+                        }
+                    }
                     foreach(var item in n.ChildNodes())
                         if(positions.TryGetValue(item.Start,out int i) && i>left && i<right && gaps[i].Token.Kind is not (TkShortComment or TkLongComment)) NewLineAt(i);
                     NewLineAt(right);

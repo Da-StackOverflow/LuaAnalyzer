@@ -21,6 +21,7 @@ public static partial class LuaFormatter
         var rows=new List<DocRow>();
         var changed=new Dictionary<int,string>();
         int group=0,prior=-1,alias=-1;
+        bool alignAlias=false;
         bool fence=false;
         var tokens=new LuaLexer(text,config.LexerConfig).Tokenize();
         var (off,_)=FormattingDisabledRanges(text,tokens);
@@ -41,13 +42,13 @@ public static partial class LuaFormatter
             var body=raw[3..].TrimStart(' ','\t');
             if(body.StartsWith("```",StringComparison.Ordinal) || body.StartsWith("~~~",StringComparison.Ordinal)) {fence=!fence;continue;}
             if(fence || off.Any(r=>a<r.End && b>r.Start) || selection is { } range && (span.Start<range.Start || span.End>range.End)) continue;
-            if(body.StartsWith('|') && alias>=0 && (settings.Aliases || layout.Comments.DescriptionSpace.HasValue))
+            if(body.StartsWith('|') && alias>=0 && (!alignAlias || settings.Aliases || layout.Comments.DescriptionSpace.HasValue))
             {
                 int hash=DescriptionHash(body);
                 int marker=body.Length>1 && body[1] is '+' or '>' ? 2 : 1;
                 string value=(hash<0 ? body[marker..] : body[marker..hash]).Trim();
                 var continuation=(layout.Comments.DescriptionSpace==false ? "---" : "--- ")+body[..marker]+" ";
-                if(value.Length>0) rows.Add(new(settings.Aliases ? alias : a,"|",a,b,continuation,"",value,hash<0 ? "" : body[hash..]));
+                if(value.Length>0) rows.Add(new(alignAlias && settings.Aliases ? alias : a,"|",a,b,continuation,"",value,hash<0 ? "" : body[hash..]));
                 continue;
             }
             if(!body.StartsWith('@')) continue;
@@ -58,7 +59,8 @@ public static partial class LuaFormatter
             if(end==at+1) continue;
             string tag=text[(at+1)..end];
             string prefix=(settings.Spaced ? "--- @" : "---@")+tag;
-            if(tag=="alias" || layout.Comments.DescriptionSpace.HasValue && tag is "param" or "return" or "field" or "type") alias=a;
+            alignAlias=tag=="alias";
+            if(alignAlias || (layout.ReflowMultiline || layout.RequireFieldSignal) && tag is "param" or "return" or "field" or "type") alias=a;
             if(prefix!=text[a..end]) changed[a]=prefix+text[end..b];
             if(!tags.TryGetValue(at+1,out var node) && !tags.TryGetValue(at,out node)) continue;
             bool reference=tag is "param" or "field" or "return" or "return_overload";

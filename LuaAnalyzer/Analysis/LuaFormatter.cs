@@ -83,6 +83,16 @@ public static partial class LuaFormatter
             // trailing comma and standalone short comment in its original layout.
             var significant=tokens.Where(t=>t.Kind is not (TkWhitespace or TkEndOfLine or TkEof)).ToArray();
             var indices=significant.Select((t,i)=>(t.Range.Start,i)).ToDictionary(p=>p.Start,p=>p.i);
+            foreach(var expr in root.DescendantsAndSelf().Where(n=>n.SyntaxKind is LuaSyntaxKind.IndexExpr or LuaSyntaxKind.ParenExpr))
+            {
+                bool index=expr.SyntaxKind==LuaSyntaxKind.IndexExpr;
+                if(expr.FirstToken(index ? TkLeftBracket : TkLeftParen) is not { } left ||
+                    expr.FirstToken(index ? TkRightBracket : TkRightParen) is not { } right ||
+                    !indices.TryGetValue(left.Start,out int openIndex) || !indices.TryGetValue(right.Start,out int closeIndex) || closeIndex<=openIndex+1) continue;
+                var next=significant[openIndex+1];
+                if(next.Kind==TkShortComment && source.AsSpan(left.End,next.Range.Start-left.End).ContainsAny('\r','\n'))
+                    protectedRanges.Add((left.End,right.Start));
+            }
             foreach(var list in root.DescendantsAndSelf().Where(n=>n.SyntaxKind is LuaSyntaxKind.ParamList or LuaSyntaxKind.CallArgList))
             {
                 if(list.FirstToken(TkLeftParen) is not { } open || list.FirstToken(TkRightParen) is not { } close ||
