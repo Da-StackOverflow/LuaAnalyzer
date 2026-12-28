@@ -30,6 +30,17 @@ public class DiagnosticDirectiveTests
     [InlineData("---@diagnostic disable:\nassert(true)",1)]
     public void Scope(string src,int count) => Assert.Equal(count,SemanticModel.Analyze(src).Diagnostics.Count(d=>d.Code==Code));
 
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public void GroupedDirectiveSuppressesOnlyTheFollowingLine(string newline)
+    {
+        var source = string.Join(newline, "---@diagnostic disable-next-line: unnecessary-assert",
+            "---@type boolean", "local x=assert(true)", "assert(false)");
+        var issue = Assert.Single(SemanticModel.Analyze(source).Diagnostics, d => d.Code == Code);
+        Assert.InRange(issue.Range.Start, source.LastIndexOf("assert(false)", StringComparison.Ordinal), source.Length - 1);
+    }
+
     [Fact]
     public void FileEnableDoesNotLeak()
     {

@@ -42,7 +42,11 @@ public sealed partial class SemanticBuilder
             }
             foreach (var pair in fn.TypeParameters) bounds[pair.Key] = pair.Value;
             foreach (var pair in fn.GenericDefaults) defaults[pair.Key] = pair.Value;
-            return new FunctionType(fn.Params,fn.Returns,fn.Async) { TypeParameters=bounds,GenericDefaults=defaults,Overloads=alternatives };
+            return new FunctionType(fn.Params, fn.DeclaredReturns, fn.Async)
+            {
+                TypeParameters = bounds, GenericDefaults = defaults, Overloads = alternatives,
+                ReturnRows = fn.ReturnRows, NoDiscardMessage = fn.NoDiscardMessage, ReceiverResult = fn.ReceiverResult
+            };
         }
         return Bind(signatures[^1],signatures.SkipLast(1).Select(f=>Bind(f,[])).ToArray());
     }
@@ -178,6 +182,7 @@ public sealed partial class SemanticBuilder
             for (int i = 0; i < args.Length && (i < ps.Count || variadic); ++i)
             {
                 var target = ps[Math.Min(i, ps.Count - 1)].Type;
+                if (target is VariadicType rest) target = rest.Inner;
                 if (target is LiteralType literal && LiteralKey(args[i].Site) is { } key)
                 {
                     if (!Equals(key,literal.Value)) errors++;
@@ -210,9 +215,17 @@ public sealed partial class SemanticBuilder
             return new FunctionType(fn.Params,[LuaType.Unknown]);
         var result = bind(best,true,null);
         if (winners.Count < 2 || bestRank.Item1 != 0 || bestRank.Item2 != 0) return result;
-        var returns = Enumerable.Range(0,winners.Max(w => w.Returns.Count))
-            .Select(i => LuaType.UnionOf(winners.Select(w => i < w.Returns.Count ? w.Returns[i] : LuaType.Nil).ToArray())).ToArray();
-        return new FunctionType(result.Params,returns,winners.Any(w => w.Async)) { NoDiscardMessage=result.NoDiscardMessage };
+        // Keep correlated slots together until the caller projects or narrows them.
+        var rows = winners.SelectMany(w => w.ReturnRows.Length == 0
+            ? new[] { w.DeclaredReturns.ToArray() } : w.ReturnRows).ToArray();
+        var declared = winners.Any(w => w.ReturnRows.Length != 0)
+            ? Enumerable.Range(0, winners.Max(w => w.Returns.Count))
+                .Select(i => LuaType.UnionOf(winners.Select(w => FunctionType.SlotAt(w.Returns, i)).ToArray())).ToArray()
+            : Array.Empty<LuaType>();
+        return new FunctionType(result.Params, declared, winners.Any(w => w.Async))
+        {
+            ReturnRows = rows, NoDiscardMessage = result.NoDiscardMessage
+        };
     }
 
     private FunctionType BindCandidate(FunctionType fn, SyntaxNode call, Scope scope, bool report, Action onMismatch = null)
@@ -224,7 +237,7 @@ public sealed partial class SemanticBuilder
         var explicitTypes = call.ChildrenOfKind(LuaSyntaxKind.Comment)
             .Where(n=>n.Start >= callee?.End && n.Range.End <= args?.Start).Select(n=>n.FirstChild(LuaSyntaxKind.DocTagCallGeneric))
             .LastOrDefault(n=>n != null)?.FirstChild(LuaSyntaxKind.DocTypeList)?.ChildNodes().ToArray();
-        return BindSlots(fn,ArgumentSlots(call,scope,out _),report,explicitTypes,onMismatch);
+        return BindSlots(fn,ArgumentSlots(call,scope,out _,retainTail:true),report,explicitTypes,onMismatch);
     }
 
     private IEnumerable<GenericType> AncestorInstances(LuaType value,GenericType target) =>
@@ -249,6 +262,17 @@ public sealed partial class SemanticBuilder
         var sites = new Dictionary<string, SyntaxNode>();
         var fixedSlots = new HashSet<string>();
         var returnPacks = new Dictionary<string,LuaType[]>();
+        // Keep heterogeneous argument packs positional when directly returned.
+        // Scalar uses of T still use the ordinary inferred union.
+        if (fn.Params.LastOrDefault() is { Type: VariadicType { Inner: NamedType inputPack } } &&
+            fn.TypeParameters.ContainsKey(inputPack.Name) &&
+            (fn.DeclaredReturns.LastOrDefault() is VariadicType { Inner: NamedType outputPack } && outputPack.Name == inputPack.Name ||
+             fn.ReturnRows.Any(row => row.LastOrDefault() is VariadicType { Inner: NamedType tail } && tail.Name == inputPack.Name)))
+        {
+            var offset = fn.Params.Count - 1;
+            returnPacks[inputPack.Name] = offset >= args.Length && args.LastOrDefault().Type is VariadicType openInput
+                ? [openInput] : args.Skip(offset).Select(arg => arg.Type).ToArray();
+        }
         void MatchReturns(FunctionType pattern,IReadOnlyList<LuaType> supplied,SyntaxNode site)
         {
             int fixedCount = pattern.Returns.Count;
@@ -257,12 +281,21 @@ public sealed partial class SemanticBuilder
             {
                 fixedCount--;
                 var tail = supplied.Skip(fixedCount).ToArray();
+                if (tail.Length == 0 && supplied.LastOrDefault() is VariadicType repeated) tail = [repeated];
                 if (returnPacks.TryGetValue(pack.Name,out var prior))
-                    tail = Enumerable.Range(0,Math.Max(prior.Length,tail.Length)).Select(j => LuaType.UnionOf(
-                        prior.ElementAtOrDefault(j) ?? LuaType.Nil,tail.ElementAtOrDefault(j) ?? LuaType.Nil)).ToArray();
+                {
+                    var merged = MergeReturns([prior.Select(t => (t, (int?)null)).ToArray(),
+                        tail.Select(t => (t, (int?)null)).ToArray()]);
+                    tail = merged.Select(item => item.Type).ToArray();
+                }
                 returnPacks[pack.Name] = tail;
             }
-            for (int j=0;j<Math.Min(fixedCount,supplied.Count);j++) Match(pattern.Returns[j],supplied[j],site);
+            for (int j = 0; j < fixedCount; j++)
+            {
+                if (j >= supplied.Count && supplied.LastOrDefault() is not VariadicType &&
+                    site?.SyntaxKind is not (LuaSyntaxKind.ReturnStat or LuaSyntaxKind.Block)) break;
+                Match(pattern.Returns[j], FunctionType.SlotAt(supplied, j), site);
+            }
         }
         if (explicitTypes != null)
             foreach (var (name,node) in fn.TypeParameters.Keys.Zip(explicitTypes))
@@ -270,6 +303,7 @@ public sealed partial class SemanticBuilder
                 bindings[name] = ResolveAlias(DocTypeBinder.Bind(node));
                 sites[name] = node;
                 fixedSlots.Add(name);
+                returnPacks.Remove(name);
             }
         void Match(LuaType pattern, LuaType actual, SyntaxNode site)
         {
@@ -288,6 +322,9 @@ public sealed partial class SemanticBuilder
                         if (suppliedField!=null) Match(field.ValueType,suppliedField.ValueType,site);
                     }
                     break;
+                case ArrayType a when actual is TupleType elements:
+                    foreach (var element in elements.Elements) Match(a.Element, element, site);
+                    break;
                 case ArrayType a when actual is ArrayType b: Match(a.Element,b.Element,site); break;
                 case ArrayType a when actual is ObjectType sequence:
                     Match(a.Element, TableIteration(sequence, true)[1], site);
@@ -297,8 +334,11 @@ public sealed partial class SemanticBuilder
                     Match(g.Args[0], fields[0], site);
                     Match(g.Args[1], fields[1], site);
                     break;
+                case NullableType q when actual is UnionType nullableUnion:
+                    foreach (var member in nullableUnion.Types.Where(member => !member.Equals(LuaType.Nil))) Match(q.Inner, member, site);
+                    break;
                 case NullableType q when actual != LuaType.Nil: Match(q.Inner,actual is NullableType t ? t.Inner : actual,site); break;
-                case GenericType when actual is UnionType alternatives:
+                case GenericType or ArrayType or ObjectType or TupleType or FunctionType when actual is UnionType alternatives:
                     foreach (var alternative in alternatives.Types) Match(pattern,alternative,site);
                     break;
                 case GenericType g when actual is GenericType h && g.Base.Equals(h.Base):
@@ -337,6 +377,13 @@ public sealed partial class SemanticBuilder
                 continue;
             }
             var actual = args[i].Type;
+            if (actual is VariadicType repeated)
+            {
+                for (var j = i; j < fn.Params.Count; j++)
+                    Match(fn.Params[j].Type is VariadicType v ? v.Inner : fn.Params[j].Type, repeated.Inner, args[i].Site);
+                if (i >= fn.Params.Count) Match(p.Type is VariadicType vRest ? vRest.Inner : p.Type, repeated.Inner, args[i].Site);
+                break;
+            }
             // Bind only when the callback's parameter list mirrors the wrapper's trailing arguments.
             if (p.Type is FunctionType callbackPattern && callbackPattern.Params.Count > 0 &&
                 i+1+callbackPattern.Params.Count == fn.Params.Count &&
@@ -347,7 +394,8 @@ public sealed partial class SemanticBuilder
                 var forwarded = args[(i+1)..];
                 actual = inner.Overloads.Count == 0 && inner.UnionBranches.Count == 0
                     ? BindSlots(inner,forwarded,false)
-                    : SelectCallable(inner,forwarded,false,null,(candidate,_,mismatch) =>
+                    : SelectCallable(inner,forwarded.LastOrDefault().Type is VariadicType ? forwarded[..^1] : forwarded,
+                        forwarded.LastOrDefault().Type is VariadicType,null,(candidate,_,mismatch) =>
                         BindSlots(candidate,forwarded,false,onMismatch:mismatch),forwardedCall:true);
             }
             if (p.Type is NamedType keyParam && fn.TypeParameters.GetValueOrDefault(keyParam.Name) is KeyOfType &&
@@ -387,9 +435,19 @@ public sealed partial class SemanticBuilder
             GenericType g => ResolveAlias(new GenericType(Apply(g.Base),g.Args.Select(Apply).ToArray())),
             UnionType u => LuaType.UnionOf(u.Types.Select(Apply).ToArray()),
             TupleType tuple => new TupleType(tuple.Elements.Select(Apply).ToArray()),
-            ObjectType o => new ObjectType(o.Fields.Select(f => new ObjectField(f.Name,Apply(f.ValueType),f.Optional,Apply(f.KeyType),f.ReadOnly) { Definition=f.Definition }).ToArray()),
-            FunctionType f => new FunctionType(f.Params.Select(p => new FunctionParam(p.Name,Apply(p.Type),p.Optional,p.Vararg)).ToArray(),f.DeclaredReturns.SelectMany(ExpandReturn).ToArray(),f.Async)
-                { ReturnRows = f.ReturnRows.Select(row=>row.SelectMany(ExpandReturn).ToArray()).ToArray() },
+            ObjectType o => ClassMembers.MapChildren(o, Apply),
+            FunctionType f when !ReferenceEquals(f, fn) && f.TypeParameters.Count > 0 =>
+                ClassMembers.Replace(f, fn.TypeParameters.Where(p => !f.TypeParameters.ContainsKey(p.Key))
+                    .ToDictionary(p => p.Key, p => ResolveSlot(p.Key, p.Value))),
+            FunctionType f => new FunctionType(f.Params.Select(p => new FunctionParam(p.Name,Apply(p.Type),p.Optional,p.Vararg)
+                { TypeNameSlot = p.TypeNameSlot }).ToArray(),f.DeclaredReturns.SelectMany(ExpandReturn).ToArray(),f.Async)
+                {
+                    ReturnRows = f.ReturnRows.Select(row=>row.SelectMany(ExpandReturn).ToArray()).ToArray(),
+                    NoDiscardMessage = f.NoDiscardMessage,
+                    ReceiverResult = f.ReceiverResult,
+                    Overloads = f.Overloads.Select(o => (FunctionType)Apply(o)).ToArray(),
+                    UnionBranches = f.UnionBranches.Select(o => (FunctionType)Apply(o)).ToArray()
+                },
             _ => t
         };
         // Resolve callback inputs after all ordinary arguments, even when the callback comes first.
@@ -404,13 +462,20 @@ public sealed partial class SemanticBuilder
             try
             {
                 _flowReads = new(reads);
-                var forwardedPack = pattern.Params.Count == 1 && IsRest(pattern.Params[0]) && i+2 == fn.Params.Count &&
-                    IsRest(fn.Params[i+1]) && pattern.Params[0].Type.Equals(fn.Params[i+1].Type);
-                for (int j=0;j<parameters.Length && (forwardedPack || j<pattern.Params.Count);j++)
+                var restIndex = pattern.Params.Count > 0 && IsRest(pattern.Params[^1]) ? pattern.Params.Count - 1 : -1;
+                var forwardedPack = restIndex >= 0 && i+2 == fn.Params.Count &&
+                    IsRest(fn.Params[i+1]) && pattern.Params[restIndex].Type.Equals(fn.Params[i+1].Type);
+                for (int j=0;j<parameters.Length && (restIndex >= 0 || j<pattern.Params.Count);j++)
                 {
                     var parameter = parameters[j];
                     if (!parameter.Type.Equals(LuaType.Unknown)) continue;
-                    var actual = forwardedPack ? (i+1+j < args.Length ? args[i+1+j].Type : LuaType.Nil) : Apply(pattern.Params[j].Type);
+                    var inRest = restIndex >= 0 && j >= restIndex;
+                    var sourceIndex = i + 1 + j - restIndex;
+                    var actual = inRest && forwardedPack
+                        ? (sourceIndex < args.Length ? args[sourceIndex].Type :
+                            args.LastOrDefault().Type is VariadicType openTail ? openTail.Inner : LuaType.Nil)
+                        : Apply(pattern.Params[inRest ? restIndex : j].Type);
+                    if (inRest && actual is VariadicType tail) actual = tail.Inner;
                     foreach (var use in body.Descendants().Where(n => n.SyntaxKind == LuaSyntaxKind.NameExpr && VisibleDeclaration(n) == parameter))
                         _flowReads[use.Start] = actual;
                 }
@@ -424,6 +489,9 @@ public sealed partial class SemanticBuilder
                         var scope = _root.InnermostAt(value.Start);
                         // Only an unparenthesized final call expands into multiple slots.
                         if (value == expressions[^1] && value.SyntaxKind == LuaSyntaxKind.CallExpr &&
+                            _unpacked.TryGetValue(value.Range, out var evaluated))
+                            values.AddRange(evaluated.Select(slot => slot.Type));
+                        else if (value == expressions[^1] && value.SyntaxKind == LuaSyntaxKind.CallExpr &&
                             Operands(value).FirstOrDefault() is { } callee &&
                             CallTarget(InferExpr(callee,scope),callee) is { } target &&
                             Instantiate(target,value,scope).Returns is { Count: > 0 } returns)
@@ -436,8 +504,10 @@ public sealed partial class SemanticBuilder
             }
             finally { _flowReads = reads; }
         }
+        var completedDefaults = new Dictionary<string, LuaType>(bindings);
+        ClassMembers.FillGenericDefaults(fn.TypeParameters.Keys.ToArray(), fn.GenericDefaults, completedDefaults);
         foreach (var name in fn.TypeParameters.Keys)
-            if (!bindings.ContainsKey(name) && fn.GenericDefaults.TryGetValue(name, out var fallback))
+            if (!bindings.ContainsKey(name) && completedDefaults.TryGetValue(name, out var fallback))
                 bindings[name] = Apply(fallback);
         foreach (var (name,value) in bindings)
         {

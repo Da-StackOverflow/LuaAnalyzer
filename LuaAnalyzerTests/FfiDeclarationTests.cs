@@ -3,6 +3,18 @@ using LuaAnalyzer.Parser;
 namespace LuaAnalyzer.Tests;
 public class FfiDeclarationTests
 {
+    [Theory]
+    [InlineData("ffi.sizeof('int')", true)]
+    [InlineData("ffi.errno()", true)]
+    [InlineData("local size = ffi.sizeof('int')", false)]
+    [InlineData("ffi.cdef('typedef int Number;')", false)]
+    public void FfiDiscardDiagnosticFollowsUpstreamAnnotations(string statement, bool expected)
+    {
+        var model = SemanticModel.Analyze("---@diagnostic enable: discard-returns\nlocal ffi = require('ffi')\n" + statement,
+            emmyrc: new Emmyrc { RuntimeVersion = LuaLanguageLevel.LuaJit });
+        Assert.Equal(expected, model.Diagnostics.Any(diagnostic => diagnostic.Code == "discard-returns"));
+    }
+
     private const string Prefix = "local f=require('ffi'); f.cdef[[typedef struct Node {double x; struct Node *next; int **rows;} Node; typedef Node *Ptr;]]; ";
     [Theory]
     [InlineData("f.cast('Node*',0).x", "number")]

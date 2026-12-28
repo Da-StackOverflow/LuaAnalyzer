@@ -215,7 +215,15 @@ public sealed partial class SemanticBuilder
             var definition = obj.Fields.FirstOrDefault(f => Equals(FieldKey(f),key))?.Definition ?? declaration;
             fields.Add(key is string field ? new ObjectField(field,value) { Definition = definition, Constant = constant } : ExactField(key,value));
         }
-        return new ObjectType(fields) { OwnKeys = own, Metatable = obj.Metatable, PrototypeFields = obj.PrototypeFields,
+        // A deleted key is not an own field; __index must still be allowed to resolve it.
+        var cleared = obj.ClearedKeys;
+        if (value.Equals(LuaType.Nil) || cleared?.Contains(key) == true)
+        {
+            var updated = cleared?.ToHashSet() ?? new HashSet<object>();
+            if (value.Equals(LuaType.Nil)) updated.Add(key); else updated.Remove(key);
+            cleared = updated.Count == 0 ? null : updated;
+        }
+        return new ObjectType(fields) { OwnKeys = own, ClearedKeys = cleared, Metatable = obj.Metatable, PrototypeFields = obj.PrototypeFields,
             NewIndex = obj.NewIndex, CallSignature = obj.CallSignature, IndexesSelf = obj.IndexesSelf };
     }
 }

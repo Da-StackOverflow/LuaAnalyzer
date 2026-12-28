@@ -5,6 +5,17 @@ namespace LuaAnalyzer.Tests;
 public class LexerTests
 {
     [Theory]
+    [InlineData("\U00010400name", LuaTokenKind.TkName)]
+    [InlineData("name²", LuaTokenKind.TkName)]
+    [InlineData("\U0001F600", LuaTokenKind.TkUnknown)]
+    public void TokenizesWholeUnicodeScalars(string source, LuaTokenKind expected)
+    {
+        var token = Assert.Single(new LuaLexer(source, LexerConfig.Default).Tokenize());
+        Assert.Equal(expected, token.Kind);
+        Assert.Equal(new SourceRange(0, source.Length), token.Range);
+    }
+
+    [Theory]
     [InlineData("'abc","def'",LuaTokenKind.TkString)]
     [InlineData("\"abc","def\"",LuaTokenKind.TkString)]
     [InlineData("[[abc","def]]",LuaTokenKind.TkLongString)]

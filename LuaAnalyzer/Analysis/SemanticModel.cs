@@ -570,7 +570,8 @@ public sealed partial class SemanticBuilder
                 BindForHeader(node, inner);
                 foreach (var child in node.ChildNodes())
                 {
-                    BindLua(child, child.SyntaxKind == LuaSyntaxKind.Block ? inner : scope);
+                    // The until expression (including a closure inside it) sees repeat locals.
+                    BindLua(child, child.SyntaxKind == LuaSyntaxKind.Block || node.SyntaxKind == LuaSyntaxKind.RepeatStat ? inner : scope);
                 }
 
                 return;
@@ -685,15 +686,28 @@ public sealed partial class SemanticBuilder
             FindLeadingDocs(node).SelectMany(c => c.ChildrenOfKind(LuaSyntaxKind.DocTagClass))
                 .LastOrDefault()?.FirstToken(LuaTokenKind.TkName) is { } classToken)
             tagged = LuaType.Named(classToken.Text);
-        // Keep non-generic alias names on declarations and module exports.
-        if (tagged is GenericType or IndexedType or KeyOfType or ConditionalType or MappedType || tagged is NamedType namedAlias && FindTypeAlias(namedAlias.Name)?.Generics.Count > 0)
+        // A class declaration names the generic template; only explicit @type uses
+        // require a complete argument list. Keep non-generic alias names on exports.
+        if ((tagged is GenericType g ? g.Base : tagged) is NamedType declared &&
+            FindLeadingDocs(node).Any(comment => comment.FirstChild(LuaSyntaxKind.DocTagType) != null) &&
+            (_classByName.GetValueOrDefault(declared.Name) ?? _globals?.FindClass(declared.Name)) is { Generics.Count: > 0 } cls)
+        {
+            int supplied = (tagged as GenericType)?.Args.Count ?? 0;
+            tagged = cls.Generics.Skip(supplied).Any(key => !cls.GenericDefaults.ContainsKey(key))
+                ? LuaType.Any : ResolveAlias(tagged);
+        }
+        else if (tagged is GenericType or IndexedType or KeyOfType or ConditionalType or MappedType || tagged is NamedType namedAlias && FindTypeAlias(namedAlias.Name)?.Generics.Count > 0)
             tagged = ResolveAlias(tagged);
         // Evaluate all RHS expressions before introducing any of the new local names.
         var inferred = values.Select(v => InferExpr(v, scope)).ToList();
         if (values.Count > 0 && names.Count > values.Count && values[^1].SyntaxKind == LuaSyntaxKind.CallExpr
             && values[^1].ChildNodes().FirstOrDefault(c => IsExpr(c.SyntaxKind)) is { } callee
             && CallTarget(InferExpr(callee, scope),callee) is { } signature)
-            inferred.AddRange(Instantiate(signature, values[^1], scope).Returns.Skip(1));
+        {
+            var returns = Instantiate(signature, values[^1], scope).Returns;
+            for (var slot = 1; inferred.Count < names.Count; slot++)
+                inferred.Add(FunctionType.SlotAt(returns, slot));
+        }
         for (var i = 0; i < names.Count; i++)
         {
             var nameNode = names[i];
@@ -1131,7 +1145,7 @@ public sealed partial class SemanticBuilder
             return LuaType.Unknown;
         }
 
-        var symbol = scope.Lookup(name);
+        var symbol = ResolveValueDeclaration(expr);
         if (symbol is not null)
         {
             return ResolveAlias(symbol.Type);
@@ -1179,6 +1193,22 @@ public sealed partial class SemanticBuilder
         return BinaryResult(left, op, right);
     }
 
+    private static LuaType OrResult(LuaType left, LuaType right)
+    {
+        // Only the truthy part of the left operand can reach the result.
+        static LuaType Truthy(LuaType value) => value switch
+        {
+            NullableType nullable => Truthy(nullable.Inner),
+            UnionType union => LuaType.UnionOf(union.Types.Select(Truthy).Where(t => t != null).DefaultIfEmpty(LuaType.Never).ToArray()),
+            _ when value.Equals(LuaType.Boolean) => LuaType.True,
+            _ when TruthOf(value) == false => null,
+            _ => value
+        };
+        if (TruthOf(left) == true) return left;
+        var kept = Truthy(left);
+        return kept == null || kept.Equals(LuaType.Never) ? right : LuaType.UnionOf(kept, right);
+    }
+
     private LuaType BinaryResult(LuaType left, LuaTokenKind op, LuaType right)
     {
         var custom = OperatorResult(left, op, right) ?? OperatorResult(right, op, left);
@@ -1189,7 +1219,7 @@ public sealed partial class SemanticBuilder
             LuaTokenKind.TkEq or LuaTokenKind.TkNe or LuaTokenKind.TkLt or LuaTokenKind.TkLe
                 or LuaTokenKind.TkGt or LuaTokenKind.TkGe => LuaType.Boolean,
             LuaTokenKind.TkAnd or LuaTokenKind.TkLogicalAnd => right,
-            LuaTokenKind.TkOr or LuaTokenKind.TkLogicalOr => LuaType.UnionOf(left, right),
+            LuaTokenKind.TkOr or LuaTokenKind.TkLogicalOr => OrResult(left, right),
             LuaTokenKind.TkNilCoalescing => LuaType.UnionOf(left, right),
             LuaTokenKind.TkDiv or LuaTokenKind.TkPow => LuaType.Number,
             LuaTokenKind.TkIDiv => PromoteNumber(left, right),
@@ -1237,10 +1267,10 @@ public sealed partial class SemanticBuilder
             InferExpr(arg, scope) is ObjectType { Metatable: { } mt })
             return (mt as ObjectType)?.Fields.FirstOrDefault(f => f.Name == "__metatable")?.ValueType ?? mt;
         var calleeType = UnwrapModule(InferExpr(callee, scope));
-        if (callee is { SyntaxKind: LuaSyntaxKind.NameExpr } && callee.NameText() is { } calleeName)
+        if (callee.SyntaxKind == LuaSyntaxKind.NameExpr)
         {
-            var scoped = scope.Lookup(calleeName);
-            if (scoped?.Type is FunctionType scopedFn)
+            var scoped = ResolveValueDeclaration(callee);
+            if (!_flowReads.ContainsKey(callee.Start) && scoped?.Type is FunctionType scopedFn)
             {
                 calleeType = scopedFn;
             }
@@ -1250,7 +1280,7 @@ public sealed partial class SemanticBuilder
             fn = Instantiate(fn, expr, scope);
             CheckCallArgs(expr, fn, scope);
             if (fn.Returns.Count == 0 && fn.ReceiverResult != null) return ReceiverReturn(fn.ReceiverResult, expr, scope);
-            return fn.Returns.Count > 0 ? fn.Returns[0] : LuaType.Unknown;
+            return fn.Returns.Count > 0 ? FunctionType.SlotAt(fn.Returns, 0) : LuaType.Unknown;
         }
         if (expr.SyntaxKind == LuaSyntaxKind.TypeCallExpr)
         {
@@ -1416,6 +1446,8 @@ public sealed partial class SemanticBuilder
             }
             if (indexed.Fields.FirstOrDefault(f => FieldKey(f) == null && (f.KeyType == null || TypeCheck.IsAssignable(f.KeyType, keyType))) is { } dynamicField)
                 return dynamicField.ValueType;
+            if (indexKey != null && indexed.Metatable == null && indexed.ClearedKeys?.Contains(indexKey) == true)
+                return LuaType.Nil;
         }
         if (tableType == LuaType.Table && ReceiverClassName(table) is { } declaredClass)
             tableType = LuaType.Named(declaredClass);
@@ -1710,17 +1742,41 @@ public sealed partial class SemanticBuilder
             if (t is KeyOfType keys) return ProjectType(Expand(keys.Target));
             if (t is IndexedType access) return ProjectType(Expand(access.Target),Expand(access.Index));
             var generic = t as GenericType;
-            if ((generic?.Base ?? t) is not NamedType n || FindTypeAlias(n.Name) is not { } alias)
-                return ClassMembers.MapChildren(t, Expand);
+            if ((generic?.Base ?? t) is not NamedType n) return ClassMembers.MapChildren(t, Expand);
+            if (FindTypeAlias(n.Name) is not { } alias)
+            {
+                // Do not expand the base of an explicit instance as a second, bare instance.
+                var args = generic?.Args.Select(Expand).ToArray() ?? [];
+                var instance = generic == null ? t : new GenericType(n, args);
+                var cls = _classByName.GetValueOrDefault(n.Name) ?? _globals?.FindClass(n.Name);
+                if (cls == null || args.Length >= cls.Generics.Count || cls.GenericDefaults.Count == 0 ||
+                    cls.Generics.Skip(args.Length).Any(key => !cls.GenericDefaults.ContainsKey(key))) return instance;
+                if (!active.Add(n.Name)) return instance;
+                try
+                {
+                    var slots = cls.Generics.Zip(args).ToDictionary(pair => pair.First, pair => pair.Second);
+                    ClassMembers.FillGenericDefaults(cls.Generics, cls.GenericDefaults, slots);
+                    var completed = new List<LuaType>(args);
+                    foreach (var key in cls.Generics.Skip(args.Length))
+                    {
+                        var fallback = slots[key];
+                        // Keep a named boundary for mutually recursive class defaults.
+                        if (fallback is NamedType next && active.Contains(next.Name)) return instance;
+                        completed.Add(Expand(fallback));
+                    }
+                    return new GenericType(n, completed);
+                }
+                finally { active.Remove(n.Name); }
+            }
             if (active.Contains(n.Name)) return t;
             var map = new Dictionary<string, LuaType>();
             for (int i = 0; i < alias.Generics.Count; i++)
             {
                 var key = alias.Generics[i];
                 if (generic != null && i < generic.Args.Count) map[key] = Expand(generic.Args[i]);
-                else if (alias.GenericDefaults.TryGetValue(key, out var fallback)) map[key] = ClassMembers.Replace(fallback, map);
-                else return t;
             }
+            ClassMembers.FillGenericDefaults(alias.Generics, alias.GenericDefaults, map);
+            if (map.Count != alias.Generics.Count) return t;
             active.Add(n.Name);
             var result = Expand(ClassMembers.Replace(alias.Type, map));
             active.Remove(n.Name);
@@ -1748,7 +1804,7 @@ public sealed partial class SemanticBuilder
             var name = node.NameText();
             if (name is not null)
             {
-                var symbol = current.Lookup(name) ?? _root.Lookup(name);
+                var symbol = ResolveValueDeclaration(node);
                 if (symbol is not null)
                 {
                     _nameRefs[node.Range.Start] = symbol;
@@ -1777,12 +1833,7 @@ public sealed partial class SemanticBuilder
                 continue;
             }
 
-            if (scope.InnermostAt(nameExpr.Range.Start).Lookup(name) is not null)
-            {
-                continue;
-            }
-
-            if (_root.Lookup(name) is not null)
+            if (ResolveValueDeclaration(nameExpr) is not null)
             {
                 continue;
             }

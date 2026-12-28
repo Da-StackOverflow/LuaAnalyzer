@@ -6,6 +6,15 @@ namespace LuaAnalyzer.Analysis;
 
 public sealed partial class SemanticBuilder
 {
+    private Symbol ResolveValueDeclaration(SyntaxNode use)
+    {
+        if (VisibleDeclaration(use) is { } visible) return visible;
+        // Forward global declarations and named types are file-wide, locals are not.
+        var name = use.NameText();
+        return _root.Symbols.LastOrDefault(s => s.Name == name && s.Kind is
+            SymbolKind.Global or SymbolKind.Class or SymbolKind.Interface or SymbolKind.Alias or SymbolKind.Enum);
+    }
+
     private Symbol VisibleDeclaration(SyntaxNode use)
     {
         var name = use.NameText();
@@ -14,7 +23,7 @@ public sealed partial class SemanticBuilder
         {
             if (symbol.Name != name || symbol.Kind is not (SymbolKind.Local or SymbolKind.Global or SymbolKind.Param)) continue;
             if (symbol.Range.Start > use.Start) continue;
-            if (symbol.Syntax is { SyntaxKind: ForRangeStat } loop && use.Start < loop.FirstChild(Block)?.Start) continue;
+            if (symbol.Syntax is { SyntaxKind: ForRangeStat or ForStat } loop && use.Start < (loop.FirstChild(Block)?.Start ?? loop.End)) continue;
             if (symbol.Syntax?.Parent is { SyntaxKind: LocalStat } stmt && use.Start < stmt.End) continue;
             return symbol;
         }

@@ -22,6 +22,8 @@ public sealed partial class SemanticBuilder
         Transfer(source.Tables, dest.Tables);
         dest.CopyChoices(source,symbol);
         Transfer(source.KnownConstants, dest.KnownConstants);
+        Transfer(source.Rows, dest.Rows);
+        Transfer(source.Protected, dest.Protected);
     }
     private readonly Dictionary<Symbol,int> _receivers = [];
     private Func<int,int,int> _foreignAllocation;
@@ -30,7 +32,10 @@ public sealed partial class SemanticBuilder
 
     private void ApplyImported(SyntaxNode call, State caller)
     {
-        if (_workspace == null || _remainingCalls <= 0 || Operands(call).FirstOrDefault() is not { } callee) return;
+        // Export snapshots resolve workspace types, but must not recursively build
+        // another snapshot when two modules call into each other.
+        if (_collectExportMethods || _workspace == null || _remainingCalls <= 0 ||
+            Operands(call).FirstOrDefault() is not { } callee) return;
         var member = callee.SyntaxKind == IndexExpr;
         var name = member ? Operands(callee).FirstOrDefault() : callee;
         if (name?.SyntaxKind != NameExpr ||
@@ -64,7 +69,8 @@ public sealed partial class SemanticBuilder
                 if (!ids.TryGetValue((context, site), out var id)) ids[(context, site)] = id = _nextForeign++;
                 return id;
             };
-            foreign.Build();
+            var path = _workspace.Files.FirstOrDefault(file => file.Model.SyntaxTree == tree)?.Path;
+            foreign.Build(_workspace, _globals, path);
             return _imports[tree] = foreign;
         }
         var exits = new Dictionary<Point,(LuaType Type,int? Child)[]>();
@@ -91,8 +97,7 @@ public sealed partial class SemanticBuilder
         if (!complete || !exits.Values.Any(v => v.Length > 0)) return;
         var results = MergeReturns(exits.Values.ToArray());
         MergeChoiceReturns(_context,call,results,exits,decisions);
-        _unpacked[call.Range] = results;
-        _sequenceResults[call.Range] = results[0];
+        SaveEvaluatedReturns(_context, call, results, exits.Values);
 
         bool InvokeExport(SemanticBuilder foreign, SyntaxNode export, State initial, State caller)
         {
@@ -142,6 +147,7 @@ public sealed partial class SemanticBuilder
         foreach (var p in parameters)
         {
             var arg = args.ElementAtOrDefault(i++);
+            if (arg == null && BindExpandedArgument(frame, p, args, i - 1)) continue;
             frame[p] = arg == null ? LuaType.Nil : InferExpr(arg, _root.InnermostAt(arg.Start));
             if (arg?.SyntaxKind is TableObjectExpr or TableArrayExpr or TableEmptyExpr)
             {

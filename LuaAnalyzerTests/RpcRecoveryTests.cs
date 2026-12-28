@@ -44,6 +44,26 @@ public class RpcRecoveryTests
         Assert.Equal("请求一",(string)r[0]["id"]); Assert.Equal(code,(int)r[0]["error"]["code"]);
         Assert.False(r[0].AsObject().ContainsKey("result")); Assert.True(r[1].AsObject().ContainsKey("result"));
     }
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task ExitStatusDependsOnShutdown(bool shutdown, int expected)
+    {
+        const string exit = """{"jsonrpc":"2.0","method":"exit"}""";
+        using var input = new MemoryStream();
+        using var output = new MemoryStream();
+        foreach (var frame in shutdown ? new[] { Shutdown, exit } : new[] { exit })
+        {
+            var bytes = Encoding.UTF8.GetBytes(frame);
+            input.Write(Encoding.ASCII.GetBytes($"Content-Length: {bytes.Length}\r\n\r\n"));
+            input.Write(bytes);
+        }
+        input.Position = 0;
+        var server = new LspServer();
+        await server.RunAsync(input, output);
+        Assert.Equal(expected, server.ExitCode);
+    }
+
     [Fact] public async Task ExitStopsReading()
     {
         var r=await Exchange(Shutdown,"""{"jsonrpc":"2.0","method":"unknown","id":10}""","""{"jsonrpc":"2.0","method":"exit"}""",Shutdown);

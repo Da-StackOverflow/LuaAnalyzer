@@ -53,12 +53,17 @@ public sealed partial class SemanticBuilder
 
     private void ApplySequenceCall(SyntaxNode call, State state)
     {
+        _evaluatedRows.Remove((_context, call.Range));
+        _returnedChoices.Remove((_context, call.Range));
         _returnedFunctions.Remove(call.Range);
         _sequenceResults.Remove(call.Range);
         _unpacked.Remove(call.Range);
         if (call.FirstChild(CallArgList) is { } nested)
-            foreach (var arg in Operands(nested).Where(a => a.SyntaxKind == CallExpr))
-                ApplyCallEffects(arg, state);
+            foreach (var arg in Operands(nested))
+            {
+                if (arg.SyntaxKind == CallExpr) ApplyCallEffects(arg, state);
+                else if (arg.SyntaxKind == ParenExpr) EvaluateOperators(arg, state);
+            }
         if (StdLib.IsLibrary("jit", _emmyrc.RuntimeVersion) && Operands(call).FirstOrDefault() is { SyntaxKind: NameExpr } callee &&
             call.FirstChild(CallArgList) is { } parameters && VisibleDeclaration(callee) is { } binding)
         {
@@ -100,7 +105,7 @@ public sealed partial class SemanticBuilder
             if (signature.Returns.Count == 1)
             {
                 CheckCallArgs(call,signature,_root.InnermostAt(call.Start));
-                _sequenceResults[call.Range] = (signature.Returns[0],null);
+                _sequenceResults[call.Range] = (FunctionType.SlotAt(signature.Returns, 0),null);
             }
             return;
         }

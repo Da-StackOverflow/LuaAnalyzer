@@ -10,6 +10,11 @@ public class ProtectedFlowTests
     public void Assignment(string src, string expected) => Assert.Equal(expected, SemanticModel.Analyze(src).FindSymbol("r").Type.DisplayName);
 
     [Theory]
+    [InlineData("local saved=ok; if not saved then return end; local r=x", "integer")]
+    [InlineData("local saved=ok; if saved then return end; local r=y", "nil")]
+    [InlineData("local value=x; x=false; assert(ok); local r=value", "integer")]
+    [InlineData("local saved=ok; ok=false; assert(saved); local r=y", "number")]
+    [InlineData("local saved=ok; if saved == false then local r=x end", "string")]
     [InlineData("if ok then local r=x end", "integer")]
     [InlineData("if not ok then local r=x end", "string")]
     [InlineData("if ok then local r=y end", "number")]

@@ -46,7 +46,7 @@ public sealed partial class SemanticBuilder
             }
             if (action is not ("disable-line" or "disable-next-line")) continue;
             lines ??= LineIndex.Parse(root.GetText());
-            var line = lines.GetLine(Math.Max(comment.Start, comment.End - 1)) ?? 0;
+            if (lines.GetLine(comment.End) is not { } line) continue;
             var next = action == "disable-next-line";
             if (next && ++line >= lines.LineCount) continue;
             var start = next ? comment.Start : lines.GetLineOffset(line) ?? 0;

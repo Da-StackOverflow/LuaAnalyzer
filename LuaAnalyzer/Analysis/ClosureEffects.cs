@@ -38,6 +38,8 @@ public sealed partial class SemanticBuilder
         state.CopyChoices(state,to,from);
         Copy(state.Functions);
         Copy(state.KnownConstants);
+        Copy(state.Rows);
+        Copy(state.Protected);
     }
 
     // A synthetic symbol keeps each upvalue in the ordinary path-sensitive flow state.
@@ -80,15 +82,27 @@ public sealed partial class SemanticBuilder
         ApplySequenceCall(call, caller);
         if (_remainingCalls <= 0 || _activeClosures.Count >= 24 ||
             call.FirstChild(CallArgList) is not { } list) return;
-        if (FunctionValue(Operands(call).FirstOrDefault(), caller) is not { } fn)
+        var callee = Operands(call).FirstOrDefault();
+        if (FunctionValue(callee, caller) is not { } fn)
         {
+            if (callee != null && TableIdentity(callee, caller) is int id)
+            {
+                var hook = caller.Links.TryGetValue((id, "metatable"), out var mt)
+                    ? caller.Methods.GetValueOrDefault((mt, "__call"))
+                    : caller.Methods.GetValueOrDefault((id, ("operator", "__call")));
+                if (hook != null)
+                {
+                    InvokeClosure(call, caller, hook, [callee, .. Operands(list)], implicitReceiver: true);
+                    return;
+                }
+            }
             ApplyImported(call, caller);
             return;
         }
         InvokeClosure(call, caller, fn, Operands(list).ToArray());
     }
 
-    private void InvokeClosure(SyntaxNode call, State caller, ClosureTarget fn, SyntaxNode[] args)
+    private void InvokeClosure(SyntaxNode call, State caller, ClosureTarget fn, SyntaxNode[] args, bool implicitReceiver = false)
     {
         var closure = fn.Node;
         if (closure?.SyntaxKind != ClosureExpr || closure.FirstChild(Block) is not { } body ||
@@ -107,15 +121,16 @@ public sealed partial class SemanticBuilder
             foreach (var parameter in scope.Symbols.Where(s => s.Kind == SymbolKind.Param).OrderBy(s => s.Range.Start))
             {
                 var arg = args.ElementAtOrDefault(index++);
-                frame[parameter] = arg == null ? LuaType.Nil : InferExpr(arg, _root.InnermostAt(arg.Start));
+                var expanded = call.SyntaxKind == CallExpr && arg == null && BindExpandedArgument(frame, parameter, args, index - 1);
+                if (!expanded) frame[parameter] = arg == null ? LuaType.Nil : InferExpr(arg, _root.InnermostAt(arg.Start));
                 if (arg?.SyntaxKind is TableEmptyExpr or TableObjectExpr or TableArrayExpr)
                 {
                     frame.Tables[parameter] = Allocation(arg.Start);
                     frame[parameter] = arg.SyntaxKind == TableEmptyExpr ? new ObjectType([]) : InitializeTable(arg, frame, caller);
                 }
                 else if (TableIdentity(arg, caller) is int id) frame.Tables[parameter] = id;
-                else BindChoice(frame,parameter,caller,arg);
-                if (closure.Parent?.SyntaxKind == CallArgList && parameter.Type.Equals(LuaType.Unknown) && arg != null &&
+                else if (!expanded) BindChoice(frame,parameter,caller,arg);
+                if (closure.Parent?.SyntaxKind == CallArgList && parameter.Type.Equals(LuaType.Unknown) && (arg != null || expanded) &&
                     !frame[parameter].Equals(LuaType.Unknown))
                 {
                     var actual = frame[parameter];
@@ -126,7 +141,8 @@ public sealed partial class SemanticBuilder
                 if (KnownKey(arg) is { } key) frame.KnownConstants[parameter] = key;
             }
             var infer = fn.Signature is FunctionType { Returns.Count: 0, Overloads.Count: 0 };
-            if (infer && !operation && fn.Signature is FunctionType signature)
+            // __call includes an implicit receiver that is absent from the source argument list.
+            if (infer && !operation && !implicitReceiver && fn.Signature is FunctionType signature)
             {
                 var callScope = _root.InnermostAt(call.Start);
                 CheckCallArgs(call, Instantiate(signature, call, callScope), callScope);
@@ -150,15 +166,17 @@ public sealed partial class SemanticBuilder
                 _returnedFunctions[call.Range] = paths.Values.First().Where(k => paths.Values.All(path =>
                     path.GetValueOrDefault(k.Key)?.Id == k.Value.Id)).ToDictionary();
             foreach (var cell in _cells.Values.Where(output.ContainsKey))
+                ImportBinding(output, caller, cell);
+            // Direct calls can rebind a lexical upvalue, not just mutate its table.
+            // Escaped bindings have per-instance cells and must not overwrite the original symbol.
+            // Literal-initialized locals often have no entry in the input state until
+            // their first assignment. Inspect the output, not just existing caller keys.
+            foreach (var outer in output.Keys)
             {
-                caller[cell] = output[cell];
-                if (output.Tables.TryGetValue(cell, out var table)) caller.Tables[cell] = table;
-                else caller.Tables.Remove(cell);
-                caller.CopyChoices(output,cell);
-                if (output.KnownConstants.TryGetValue(cell, out var constant)) caller.KnownConstants[cell] = constant;
-                else caller.KnownConstants.Remove(cell);
-                if (output.Functions.TryGetValue(cell, out var function)) caller.Functions[cell] = function;
-                else caller.Functions.Remove(cell);
+                if (outer.Kind is not (SymbolKind.Local or SymbolKind.Param) ||
+                    outer.Range.Start >= closure.Start || fn.Cells?.ContainsKey(outer) == true ||
+                    outer.Syntax == null) continue;
+                ImportBinding(output, caller, outer);
             }
             // Only propagate objects reachable from the caller, never the callee's locals.
             foreach (var symbol in caller.Tables.Keys.Union(caller.TableChoices.Keys).ToArray())
@@ -169,12 +187,13 @@ public sealed partial class SemanticBuilder
                 caller.CopyChoices(output,symbol);
             }
             var pending = new Stack<int>(caller.Tables.Values);
+            foreach (var alternatives in caller.TableChoices.Values)
+                foreach (var id in alternatives) pending.Push(id);
             if (infer && exits.Values.Any(path => path.Length > 0))
             {
                 var results = MergeReturns(exits.Values.ToArray());
                 MergeChoiceReturns(previous,call,results,exits,decisions);
-                _unpacked[call.Range] = results;
-                _sequenceResults[call.Range] = results[0];
+                SaveEvaluatedReturns(previous, call, results, exits.Values);
                 foreach (var item in results)
                     if (item.Child is int id) pending.Push(id);
             }
@@ -183,7 +202,11 @@ public sealed partial class SemanticBuilder
             {
                 if (!seen.Add(parent)) continue;
                 foreach (var link in caller.Links.Keys.Where(k => k.Table == parent).ToArray()) caller.Links.Remove(link);
-                foreach (var (link, dest) in output.Links.Where(k => k.Key.Table == parent)) caller.Links[link] = dest;
+                foreach (var (link, dest) in output.Links.Where(k => k.Key.Table == parent))
+                {
+                    caller.Links[link] = dest;
+                    pending.Push(dest);
+                }
                 foreach (var key in caller.Methods.Keys.Where(k => k.Parent == parent).ToArray()) caller.Methods.Remove(key);
                 foreach (var (key, method) in output.Methods.Where(k => k.Key.Parent == parent).ToArray())
                     caller.Methods[key] = method;

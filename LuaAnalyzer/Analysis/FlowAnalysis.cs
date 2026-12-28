@@ -90,7 +90,7 @@ public sealed partial class SemanticBuilder
                 foreach (var row in source ?? new LuaType[][] { [] })
                 {
                     var values=columns.Select((c,i)=>links[i] is { } link && ReferenceEquals(link.Rows,source)
-                        ? row.ElementAtOrDefault(link.Slot) ?? LuaType.Nil
+                        ? FunctionType.SlotAt(row, link.Slot)
                         : branch.GetValueOrDefault(c.Key,c.Key.Type)).ToArray();
                     if (!rows.Any(r=>r.SequenceEqual(values))) rows.Add(values);
                 }
@@ -211,10 +211,20 @@ public sealed partial class SemanticBuilder
 
     internal LuaType TableAt(int offset) => _flowReads.GetValueOrDefault(offset) as ObjectType;
 
+    private static bool SameFlowType(LuaType a, LuaType b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (!Equals(a, b)) return false;
+        var left = (a as ObjectType)?.ClearedKeys;
+        var right = (b as ObjectType)?.ClearedKeys;
+        return left == null ? right == null : right != null && left.SetEquals(right);
+    }
+
     private static LuaType JoinTableFields(LuaType[] types)
     {
         // Only merge known local shapes. Metatables and dynamic indexers have their own lookup rules.
-        if (types.All(t => t.Equals(types[0]))) return types[0];
+        // Equal display types may hide different literal values or declaration sites.
+        if (types.All(t => ReferenceEquals(t, types[0]))) return types[0];
         if (types.Any(t => !t.Equals(LuaType.Table) && (t is not ObjectType obj || obj.Metatable != null ||
             obj.NewIndex != null || obj.CallSignature != null || obj.Fields.Any(f => FieldKey(f) == null))))
             return LuaType.UnionOf(types);
@@ -226,12 +236,28 @@ public sealed partial class SemanticBuilder
             var values = entries.Select(f => f?.ValueType ?? LuaType.Nil).ToArray();
             var value = values.All(v => v is ObjectType || v.Equals(LuaType.Table)) ? JoinTableFields(values) : LuaType.UnionOf(values);
             var optional = entries.Any(f => f == null || f.Optional);
-            var definitions = entries.Select(f => f?.Definition).OfType<SyntaxToken>().DistinctBy(t => t.Start).ToArray();
-            fields.Add(key is string name && definitions.Length == 1
-                ? new ObjectField(name,value,optional) { Definition = definitions[0] }
-                : ExactField(key,value,optional));
+            var definitions = entries.Select(f => f?.Definition).OfType<SyntaxToken>()
+                .DistinctBy(t => (t.Green, t.Start)).ToArray();
+            var field = ExactField(key, value, optional);
+            var constant = entries[0]?.Constant;
+            fields.Add(new ObjectField(field.Name, value, optional, field.KeyType,
+                entries.Any(entry => entry?.ReadOnly == true))
+            {
+                Definition = definitions.Length == 1 ? definitions[0] : null,
+                Constant = !optional && constant != null && entries.All(entry => Equals(entry?.Constant, constant))
+                    ? constant : null
+            });
         }
-        return new ObjectType(fields);
+        // A deletion is definite only if every incoming shape records it.
+        var cleared = (types[0] as ObjectType)?.ClearedKeys?.ToHashSet();
+        if (cleared != null)
+            foreach (var other in types.Skip(1))
+            {
+                if (other is not ObjectType { ClearedKeys: { } keysRemoved }) { cleared = null; break; }
+                cleared.IntersectWith(keysRemoved);
+                if (cleared.Count == 0) { cleared = null; break; }
+            }
+        return new ObjectType(fields) { ClearedKeys = cleared };
     }
 
     private static State JoinPaths(IEnumerable<State> paths)
@@ -408,7 +434,7 @@ public sealed partial class SemanticBuilder
         if (current is NullableType optional) current = LuaType.UnionOf(optional.Inner,LuaType.Nil);
         bool Matches(LuaType t) => kind switch
         {
-            null => t != LuaType.Nil && t != LuaType.False,
+            null => !t.Equals(LuaType.Nil) && !t.Equals(LuaType.False),
             "number" => t == LuaType.Integer || t == LuaType.Number || t is LiteralType { Value: long or int or double },
             "string" => t == LuaType.String || t is LiteralType { Value: string },
             "boolean" => t == LuaType.True || t == LuaType.False || t == LuaType.Boolean || t is LiteralType { Value: bool },
@@ -433,12 +459,12 @@ public sealed partial class SemanticBuilder
                 kind=typeName;
                 exact=null;
             }
-            var rows = binding.Rows.Where(row=>Possible(row.ElementAtOrDefault(binding.Slot) ?? LuaType.Nil)).ToArray();
+            var rows = binding.Rows.Where(row=>Possible(FunctionType.SlotAt(row, binding.Slot))).ToArray();
             if (rows.Length > 0 && rows.Length < binding.Rows.Length)
                 foreach (var (target,link) in state.Rows.Where(k=>ReferenceEquals(k.Value.Rows,binding.Rows)).ToArray())
                 {
                     state.Rows[target]=link with { Rows=rows };
-                    if (!link.IsTypeName) state[target]=LuaType.UnionOf(rows.Select(row=>row.ElementAtOrDefault(link.Slot) ?? LuaType.Nil).ToArray());
+                    if (!link.IsTypeName) state[target]=LuaType.UnionOf(rows.Select(row=>FunctionType.SlotAt(row, link.Slot)).ToArray());
                 }
             if (binding.IsTypeName) return;
             current=state.GetValueOrDefault(symbol,current);
@@ -572,6 +598,7 @@ public sealed partial class SemanticBuilder
                 var separator = compound ?? stmt.FirstToken(TkAssign);
                 var rhs = compound == null ? CollectAssignValues(stmt) : Operands(stmt).Where(n => n.Start >= compound.End).ToList();
                 var lhs = Operands(stmt).TakeWhile(n => n.Start < separator?.Start).ToArray();
+                var sources = lhs.Length > rhs.Count ? rhs.ToArray() : null;
                 LuaType computed = null;
                 Func<LuaType,LuaType> compoundResult = null;
                 if (compound != null && lhs.Length == 1 && rhs.Count == 1)
@@ -605,7 +632,7 @@ public sealed partial class SemanticBuilder
                     if (lhs[i].SyntaxKind == IndexExpr && i < rhs.Count && Operands(lhs[i]).ToArray() is [var baseExpr,var subscript] &&
                         (ProxyChoiceWrite(baseExpr,subscript,rhs[i],state,input,compoundResult) ||
                          ChoiceWrite(baseExpr,subscript,rhs[i],state,input,compoundResult))) continue;
-                    if (lhs[i].SyntaxKind == IndexExpr && i < rhs.Count && IndexKey(lhs[i]) is { } key &&
+                    if (lhs[i].SyntaxKind == IndexExpr && IndexKey(lhs[i]) is { } key &&
                         Operands(lhs[i]).FirstOrDefault() is { } receiverNode &&
                         TableIdentity(receiverNode, input) is int table)
                     {
@@ -614,15 +641,45 @@ public sealed partial class SemanticBuilder
                         var current = Shape(state, table);
                         if (current is not ObjectType && !current.Equals(LuaType.Table)) continue;
                         var obj = current as ObjectType ?? LocalExport(receiverNode,stmt.Start) as ObjectType ?? new ObjectType([]);
+                        var fieldResult = computed;
+                        var tail = rhs.LastOrDefault();
+                        var extraSlot = i - rhs.Count + 1;
+                        int? extraChild = null;
+                        if (extraSlot > 0)
+                        {
+                            fieldResult = tail?.FirstToken(TkDots) != null ? LuaType.Unknown : LuaType.Nil;
+                            if (tail?.SyntaxKind == CallExpr)
+                            {
+                                if (_unpacked.TryGetValue(tail.Range, out var expandedFields))
+                                    (fieldResult, extraChild) = EvaluatedSlot(expandedFields, extraSlot);
+                                else if (Operands(tail).FirstOrDefault() is { } targetExpr)
+                                {
+                                    var tailScope = _root.InnermostAt(tail.Start);
+                                    if (CallTarget(InferExpr(targetExpr, tailScope), targetExpr) is { } targetFn)
+                                        fieldResult = FunctionType.SlotAt(Instantiate(targetFn, tail, tailScope).Returns, extraSlot);
+                                }
+                            }
+                        }
                         if (!(key is string name && obj.OwnKeys != null ? obj.OwnKeys.Contains(name) :
                             obj.Fields.Any(f => Equals(FieldKey(f), key))))
                         {
                             if (state.Methods.TryGetValue((table, MetaHook.Write), out var setter))
                             {
-                                InvokeSetter(setter, table, key, rhs[i], state, input, computed);
+                                InvokeSetter(setter, table, key, rhs.ElementAtOrDefault(i), state, input, fieldResult, extraChild);
                                 continue;
                             }
                             if (obj.NewIndex != null) continue;
+                        }
+                        if (extraSlot > 0)
+                        {
+                            state.Methods.Remove((table, key));
+                            state.Children.Remove((table, key));
+                            if (extraChild is int nestedId && !Reaches(state, nestedId, table)) state.Children[(table,key)] = nestedId;
+                            if (tail?.SyntaxKind == CallExpr && _returnedFunctions.TryGetValue(tail.Range, out var targets) &&
+                                targets.TryGetValue(extraSlot, out var method)) state.Methods[(table,key)] = method;
+                            SetShape(state, table, WriteField(obj, key, fieldResult));
+                            RefreshMeta(state, table, key);
+                            continue;
                         }
                         if (computed != null)
                         {
@@ -664,7 +721,15 @@ public sealed partial class SemanticBuilder
                         continue;
                     }
                     TrackTable(state,symbol,rhs.ElementAtOrDefault(i),input);
-                    state[symbol] = i >= rhs.Count ? LuaType.Unknown : rhs[i].SyntaxKind is TableObjectExpr or TableArrayExpr
+                    if (i >= rhs.Count)
+                    {
+                        // Lua pads a short assignment with nil. Only the final bare call
+                        // can supply additional values; evaluated results win over signatures.
+                        if (!BindExpandedArgument(state, symbol, sources, i))
+                            state[symbol] = rhs.LastOrDefault()?.FirstToken(TkDots) != null ? LuaType.Unknown : LuaType.Nil;
+                        continue;
+                    }
+                    state[symbol] = rhs[i].SyntaxKind is TableObjectExpr or TableArrayExpr
                         ? InitializeTable(rhs[i], state, input) : InferExpr(rhs[i],_root.InnermostAt(rhs[i].Start));
                 }
             }
@@ -686,7 +751,7 @@ public sealed partial class SemanticBuilder
                         {
                             var slot = callScope.Symbols.FirstOrDefault(s => s.Range.Start == localNames[n].Start);
                             if (slot == null) continue;
-                            state[slot] = expanded.ElementAtOrDefault(n-initializers.Count+1) ?? LuaType.Nil;
+                            state[slot] = FunctionType.SlotAt(expanded, n - initializers.Count + 1);
                             if (_context == 0) slot.Type = state[slot];
                         }
                     }
@@ -720,7 +785,7 @@ public sealed partial class SemanticBuilder
                     if (symbol != null)
                     {
                         // Snapshot scalar reads and table aliases before later calls or rebindings.
-                        if (value.SyntaxKind is NameExpr or IndexExpr) state[symbol] = inferred;
+                        if (value.SyntaxKind is NameExpr or IndexExpr || _context != 0) state[symbol] = inferred;
                         if (_context == 0) symbol.Type = inferred;
                     }
                 }
@@ -756,6 +821,10 @@ public sealed partial class SemanticBuilder
             case ParenExpr: return ConditionTruth(Operands(expr).FirstOrDefault(), state);
             case UnaryExpr when expr.FirstToken(TkNot)!=null: return !ConditionTruth(Operands(expr).FirstOrDefault(), state);
             case LiteralExpr: return TruthOf(InferLiteral(expr));
+            case NameExpr when state != null && VisibleDeclaration(expr) is { } local:
+                if (state.KnownConstants.TryGetValue(local, out var constant) && constant is bool flag) return flag;
+                if (state.TryGetValue(local, out var current) && current is LiteralType) return TruthOf(current);
+                break;
             case TableObjectExpr or TableEmptyExpr or TableArrayExpr or ClosureExpr: return true;
             case CallExpr when Operands(expr).FirstOrDefault() is { SyntaxKind:NameExpr } callee &&
                 state != null && VisibleDeclaration(callee) is { } symbol:
@@ -920,7 +989,7 @@ public sealed partial class SemanticBuilder
                 var old = target.Input;
                 var merged = old == null ? edge : JoinPaths([old,edge]);
                 if (old != null && old.Count == merged.Count && old.Tables.Count == merged.Tables.Count &&
-                    old.ChoiceShapes.Count == merged.ChoiceShapes.Count && old.ChoiceShapes.All(k => Equals(merged.ChoiceShapes.GetValueOrDefault(k.Key),k.Value)) &&
+                    old.ChoiceShapes.Count == merged.ChoiceShapes.Count && old.ChoiceShapes.All(k => SameFlowType(merged.ChoiceShapes.GetValueOrDefault(k.Key),k.Value)) &&
                     old.TableChoices.Count == merged.TableChoices.Count && old.TableChoices.All(k => merged.TableChoices.TryGetValue(k.Key,out var ids) && k.Value.SequenceEqual(ids)) &&
                     old.Functions.Count == merged.Functions.Count && old.Functions.All(k => merged.Functions.GetValueOrDefault(k.Key)?.Id == k.Value.Id) &&
                     old.Links.Count == merged.Links.Count && old.Links.All(k => merged.Links.TryGetValue(k.Key, out var to) && to == k.Value) &&
@@ -930,7 +999,7 @@ public sealed partial class SemanticBuilder
                     old.Protected.Count == merged.Protected.Count && old.Protected.All(k => merged.Protected.GetValueOrDefault(k.Key) == k.Value) &&
                     old.KnownConstants.Count == merged.KnownConstants.Count && old.KnownConstants.All(k => Equals(merged.KnownConstants.GetValueOrDefault(k.Key), k.Value)) &&
                     old.Tables.All(k => merged.Tables.TryGetValue(k.Key, out var id) && id == k.Value) &&
-                    old.All(k => Equals(merged.GetValueOrDefault(k.Key), k.Value))) continue;
+                    old.All(k => SameFlowType(merged.GetValueOrDefault(k.Key), k.Value))) continue;
                 target.Input = merged;
                 pending.Enqueue(target);
             }

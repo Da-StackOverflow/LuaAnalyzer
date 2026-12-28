@@ -287,7 +287,8 @@ public sealed class FunctionType : LuaType
 
     private IReadOnlyList<LuaType> ProjectRows()
     {
-        int width = Math.Max(DeclaredReturns.Count, ReturnRows.Max(row => row.Length));
+        static int FixedWidth(IReadOnlyList<LuaType> row) => row.Count - (row.LastOrDefault() is VariadicType ? 1 : 0);
+        int width = Math.Max(FixedWidth(DeclaredReturns), ReturnRows.Max(row => FixedWidth(row)));
         LuaType Column(int i)
         {
             var values = ReturnRows.Select(row => SlotAt(row, i));
@@ -367,6 +368,7 @@ public sealed class ObjectType : LuaType
     public bool IndexesSelf { get; init; }
     public LuaType Metatable { get; init; }
     public FunctionType NewIndex { get; init; }
+    internal IReadOnlySet<object> ClearedKeys { get; init; }
     public IReadOnlySet<string> OwnKeys { get; init; }
     public IReadOnlyList<ObjectField> Fields { get; }
 
@@ -374,7 +376,7 @@ public sealed class ObjectType : LuaType
 
     internal ObjectType WithExportFields(IReadOnlyList<ObjectField> fields) => new(fields)
     {
-        LibrarySites = LibrarySites, CallSignature = CallSignature, PrototypeFields = PrototypeFields,
+        LibrarySites = LibrarySites, ClearedKeys = ClearedKeys, CallSignature = CallSignature, PrototypeFields = PrototypeFields,
         IndexesSelf = IndexesSelf, Metatable = Metatable, NewIndex = NewIndex, OwnKeys = OwnKeys
     };
 

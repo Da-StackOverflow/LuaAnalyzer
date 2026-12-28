@@ -4,6 +4,45 @@ namespace LuaAnalyzer.Tests;
 
 public class DocParserTests
 {
+    [Theory]
+    [InlineData("---@type ExtendsHoverShape extends table", "and")]
+    [InlineData("---@type ExtendsHoverShape extends table and true", "or")]
+    public void IncompleteConditionalTypeReportsMissingBranchAtEof(string code, string keyword)
+    {
+        var tree = LuaParser.Parse(code);
+        var error = Assert.Single(tree.Errors);
+        Assert.Equal(LuaParseErrorKind.DocError, error.Kind);
+        Assert.Equal($"expected \"{keyword}\"", error.Message);
+        Assert.Equal(new SourceRange(code.Length, 0), error.Range);
+    }
+
+    [Fact]
+    public void GenericConstModifierRequiresIdentifier()
+    {
+        var tree = LuaParser.Parse("---@class A<const>\n");
+        Assert.Contains(tree.Errors, error => error.Kind == LuaParseErrorKind.DocError &&
+            error.Message == "Identifier expected. 'const' is a reserved word that cannot be used here.");
+    }
+
+    [Fact]
+    public void MappedTypeAllowsClosingWithoutSemicolon()
+    {
+        var tree = LuaParser.Parse("---@alias Copy<T> { [K in keyof T]: T[K] }");
+        Assert.Empty(tree.Errors);
+        Assert.Contains(tree.Root.Descendants(), node => node.SyntaxKind == LuaSyntaxKind.TypeMapped);
+    }
+
+    [Fact]
+    public void AliasNamesPreserveUnicodeScalars()
+    {
+        const string code = "---@alias \U00010400name² \U00010401type²\n";
+        var root = LuaParser.Parse(code).Root;
+        var alias = Assert.Single(root.Descendants(), node => node.SyntaxKind == LuaSyntaxKind.DocTagAlias);
+        Assert.Contains(alias.Descendants(), node =>
+            node.SyntaxKind == LuaSyntaxKind.TypeName && node.GetText() == "\U00010401type²");
+        Assert.Equal(code, root.GetText());
+    }
+
     private static string Dump(string code) => LuaParser.Parse(code).Root.Dump(0);
 
     [Fact]

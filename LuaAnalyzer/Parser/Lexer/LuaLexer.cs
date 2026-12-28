@@ -519,14 +519,15 @@ public sealed class LuaLexer
                     return LuaTokenKind.TkEof;
                 }
 
-                if (IsNameStart(_reader.CurrentChar))
+                if (IsNameStart(_reader.CurrentRune))
                 {
-                    _reader.Bump();
-                    _reader.EatWhile(IsNameContinue);
+                    _reader.BumpRune();
+                    while (!_reader.IsEof && IsNameContinue(_reader.CurrentRune))
+                        _reader.BumpRune();
                     return NameToKind(_reader.CurrentText);
                 }
 
-                _reader.Bump();
+                _reader.BumpRune();
                 return LuaTokenKind.TkUnknown;
         }
     }
@@ -793,7 +794,8 @@ public sealed class LuaLexer
         _errors?.Add(LuaParseError.Syntax(message, _reader.CurrentRange));
     }
 
-    private static bool IsNameStart(char ch) => char.IsLetter(ch) || ch == '_';
+    internal static bool IsNameStart(System.Text.Rune ch) => System.Text.Rune.IsLetter(ch) || ch.Value == '_';
 
-    private static bool IsNameContinue(char ch) => char.IsLetterOrDigit(ch) || ch == '_';
+    internal static bool IsNameContinue(System.Text.Rune ch) =>
+        IsNameStart(ch) || System.Text.Rune.IsNumber(ch);
 }

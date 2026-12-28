@@ -169,10 +169,10 @@ public sealed class LuaDocLexer
             return LuaTokenKind.TkWhitespace;
         }
 
-        if (IsNameStart(reader.CurrentChar))
+        if (LuaLexer.IsNameStart(reader.CurrentRune))
         {
-            reader.Bump();
-            reader.EatWhile(IsNameContinue);
+            reader.BumpRune();
+            while (!reader.IsEof && LuaLexer.IsNameContinue(reader.CurrentRune)) reader.BumpRune();
             return ToTag(reader.CurrentText);
         }
 
@@ -308,7 +308,7 @@ public sealed class LuaDocLexer
 
                 return LuaTokenKind.TkString;
             }
-            case var ch when IsNameStart(ch) || ch == '`':
+            case var ch when LuaLexer.IsNameStart(reader.CurrentRune) || ch == '`':
             {
                 var (text, strTpl) = ReadDocName(reader);
                 return strTpl ? LuaTokenKind.TkStringTemplateType : ToTokenOrName(text);
@@ -333,7 +333,7 @@ public sealed class LuaDocLexer
     private LuaTokenKind LexFieldStart()
     {
         var reader = CurrentReader!;
-        if (IsNameStart(reader.CurrentChar))
+        if (LuaLexer.IsNameStart(reader.CurrentRune))
         {
             var (text, _) = ReadDocName(reader);
             return ToModificationOrName(text);
@@ -455,7 +455,7 @@ public sealed class LuaDocLexer
             case var ch when char.IsAsciiDigit(ch):
                 reader.EatWhile(c => char.IsAsciiDigit(c) || c == '.');
                 return LuaTokenKind.TkDocVersionNumber;
-            case var ch when IsNameStart(ch):
+            case var ch when LuaLexer.IsNameStart(reader.CurrentRune):
             {
                 var (text, _) = ReadDocName(reader);
                 return text == "JIT" ? LuaTokenKind.TkDocVersionNumber : LuaTokenKind.TkName;
@@ -474,10 +474,10 @@ public sealed class LuaDocLexer
             return LuaTokenKind.TkWhitespace;
         }
 
-        if (IsNameStart(reader.CurrentChar))
+        if (LuaLexer.IsNameStart(reader.CurrentRune))
         {
-            reader.Bump();
-            reader.EatWhile(IsSourceContinue);
+            reader.BumpRune();
+            while (!reader.IsEof && (LuaLexer.IsNameContinue(reader.CurrentRune) || IsSourcePunctuation(reader.CurrentChar))) reader.BumpRune();
             return LuaTokenKind.TkDocPath;
         }
 
@@ -564,10 +564,10 @@ public sealed class LuaDocLexer
             return LuaTokenKind.TkDot;
         }
 
-        if (IsNameStart(reader.CurrentChar))
+        if (LuaLexer.IsNameStart(reader.CurrentRune))
         {
-            reader.Bump();
-            reader.EatWhile(IsNameContinue);
+            reader.BumpRune();
+            while (!reader.IsEof && LuaLexer.IsNameContinue(reader.CurrentRune)) reader.BumpRune();
             return LuaTokenKind.TkName;
         }
 
@@ -612,7 +612,7 @@ public sealed class LuaDocLexer
             case '.' when char.IsAsciiDigit(reader.PeekNextChar):
             case var ch when char.IsAsciiDigit(ch):
                 return LexNumber();
-            case var ch when IsNameStart(ch):
+            case var ch when LuaLexer.IsNameStart(reader.CurrentRune):
             {
                 var (text, _) = ReadDocName(reader);
                 return text switch
@@ -637,7 +637,7 @@ public sealed class LuaDocLexer
             return LuaTokenKind.TkWhitespace;
         }
 
-        if (IsNameStart(reader.CurrentChar))
+        if (LuaLexer.IsNameStart(reader.CurrentRune))
         {
             var (text, _) = ReadDocName(reader);
             return text == "readonly" ? LuaTokenKind.TkDocReadonly : LuaTokenKind.TkName;
@@ -655,7 +655,7 @@ public sealed class LuaDocLexer
             return LuaTokenKind.TkWhitespace;
         }
 
-        if (IsNameStart(reader.CurrentChar))
+        if (LuaLexer.IsNameStart(reader.CurrentRune))
         {
             var (text, _) = ReadDocName(reader);
             return text switch
@@ -848,23 +848,19 @@ public sealed class LuaDocLexer
 
     private static bool IsDocWhitespace(char ch) => ch is ' ' or '\t' or '\r' or '\n';
 
-    private static bool IsNameStart(char ch) => char.IsLetter(ch) || ch == '_';
-
-    private static bool IsNameContinue(char ch) => char.IsLetterOrDigit(ch) || ch == '_';
-
-    private static bool IsSourceContinue(char ch) =>
-        IsNameContinue(ch) || ch is '.' or '-' or '/' or ' ' or ':' or '#' or '\\';
+    private static bool IsSourcePunctuation(char ch) =>
+        ch is '.' or '-' or '/' or ' ' or ':' or '#' or '\\';
 
     private static (string Text, bool StrTpl) ReadDocName(Reader reader)
     {
-        reader.Bump();
+        reader.BumpRune();
         var strTpl = false;
         while (!reader.IsEof)
         {
             var ch = reader.CurrentChar;
-            if (IsNameContinue(ch))
+            if (LuaLexer.IsNameContinue(reader.CurrentRune))
             {
-                reader.Bump();
+                reader.BumpRune();
                 continue;
             }
 

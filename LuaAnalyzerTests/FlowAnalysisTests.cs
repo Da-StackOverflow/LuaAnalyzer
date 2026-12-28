@@ -4,6 +4,151 @@ namespace LuaAnalyzer.Tests;
 public class FlowAnalysisTests
 {
     [Theory]
+    [InlineData("local t={x=1} local a a,t.x=42 local alias=t local result=alias.x", "nil")]
+    [InlineData("local t={x=1} local alias=t local a a,t.x=42 local result=alias.x", "nil")]
+    [InlineData("---@type boolean\nlocal flag\nlocal t={x=1} local a if flag then a,t.x=42 else t.x=nil end local result=t.x", "nil")]
+    [InlineData("local t={x=1} local a a,t.x=42 t.x='s' local result=t.x", "string")]
+    [InlineData("local t=setmetatable({x=1},{__index={x='s'}}) local a a,t.x=42 local result=t.x", "string")]
+    [InlineData("local t=setmetatable({},{__call=function(self,x) return x end}) local result=t(42)", "integer")]
+    [InlineData("local mt={} mt.__call=function(self,x) return self.v end local t={v='s'} setmetatable(t,mt) local result=t(42)", "string")]
+    [InlineData("---@type table?\nlocal a\nlocal result=a or {}", "table")]
+    [InlineData("---@type integer?\nlocal a\nlocal result=a or 42", "integer")]
+    [InlineData("local result=false or 'fallback'", "string")]
+    public void CallAndFallbackFlow(string source, string expected)
+    {
+        Assert.Equal(expected, SemanticModel.Analyze(source).FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("pair()", "string")]
+    [InlineData("(pair())", "nil")]
+    [InlineData("42", "nil")]
+    [InlineData("many()", "string")]
+    public void ExtraAssignmentSlotWritesField(string rhs, string expected)
+    {
+        var source = "local function pair() return 42,'s' end\n---@return integer,string...\nlocal function many() end\n" +
+            $"local t={{x=false}} local a a,t.x={rhs} local result=t.x";
+        Assert.Equal(expected, SemanticModel.Analyze(source).FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("local x={v=42} return false,x", "t.x.v", "integer")]
+    [InlineData("local x='s' return false,function() return x end", "t.x()", "string")]
+    public void ExtraFieldPreservesIdentity(string body, string read, string expected)
+    {
+        var source = $"local function make() {body} end local t={{}} local a a,t.x=make() local result={read}";
+        Assert.Equal(expected, SemanticModel.Analyze(source).FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("true", "integer")]
+    [InlineData("false", "string")]
+    public void KnownBooleanEliminatesDeadAssignment(string flag, string expected)
+    {
+        var source = $"local flag={flag} local x if flag then x=1 else x='s' end local result=x";
+        Assert.Equal(expected, SemanticModel.Analyze(source).FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("if not ok then return end", "integer")]
+    [InlineData("if ok then return end", "string")]
+    [InlineData("local saved=ok; assert(saved)", "integer")]
+    public void InferredClosureRowsFollowDecision(string guard, string expected)
+    {
+        var code = "local function read(flag) if flag then return true,42 end return false,'error' end " +
+            "local ok,value=read(condition) " + guard + " local result=value";
+        Assert.Equal(expected, SemanticModel.Analyze(code).FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("many()", "string")]
+    [InlineData("forward()", "string")]
+    [InlineData("(forward())", "nil")]
+    public void VariadicTailSurvivesForwarding(string expression, string expected)
+    {
+        var code = "---@return integer,string...\nlocal function many() end\n" +
+            "local function forward() return many() end\nlocal a,b,c,d=" + expression;
+        Assert.Equal(expected, SemanticModel.Analyze(code).FindSymbol("d").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("a,b=pair()", "string")]
+    [InlineData("a,b=(pair())", "nil")]
+    [InlineData("a,b=42", "nil")]
+    [InlineData("a,b=pair(),false", "false")]
+    [InlineData("a,b=1,42", "integer")]
+    public void ExistingLocalAssignmentPadsOrExpands(string assignment, string expected)
+    {
+        var code = "---@return integer,string\nlocal function pair() end\nlocal a,b\n" + assignment + "\nlocal result=b";
+        Assert.Equal(expected, SemanticModel.Analyze(code).FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("local x=42", "integer")]
+    [InlineData("local x='text'", "string")]
+    public void ExpandedClosureRetainsCapturedValue(string declaration, string expected)
+    {
+        var source = $"local function make() {declaration} return false,function() return x end end " +
+            "local function invoke(_,cb) return cb() end local result=invoke(make())";
+        Assert.Equal(expected, SemanticModel.Analyze(source).FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("local x=42; local x=function() return x end; local result=x()", "integer")]
+    [InlineData("local x='old'; local function get() return x end; local x=42; local result=get()", "string")]
+    [InlineData("local x=1; local function put(v) x=v end; put('s'); local result=x", "string")]
+    public void ClosureUsesLexicalBinding(string code, string expected)
+    {
+        var model = SemanticModel.Analyze(code);
+        Assert.Equal(expected, model.FindSymbol("result").Type.DisplayName);
+        if (code.Contains("return x"))
+            Assert.Equal(code.IndexOf("x=", StringComparison.Ordinal), model.ResolveNameAt(code.IndexOf("return x", StringComparison.Ordinal) + 7).Range.Start);
+    }
+
+    [Theory]
+    [InlineData("value='changed'", "string")]
+    [InlineData("local value='shadow'", "integer")]
+    [InlineData("if flag then value='changed' end", "integer,string")]
+    [InlineData("value=false", "false")]
+    public void DirectClosureUpdatesCapturedBindings(string body, string expected)
+    {
+        var code = $"local value=1 local function update() {body} end update() local result=value";
+        var model = SemanticModel.Analyze(code);
+        Assert.Equal(expected.Split(','), model.FindSymbol("result").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    [Theory]
+    [InlineData("42", "integer")]
+    [InlineData("'text'", "string")]
+    public void FactoryRetainsMetatableCallTarget(string argument, string expected)
+    {
+        var code = "local function make() local mt={} mt.__call=function(self,x) return x end " +
+            "local obj={} setmetatable(obj,mt) return obj end local instance=make() local result=instance(" + argument + ")";
+        var model = SemanticModel.Analyze(code);
+        Assert.Equal(expected, model.FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("if not ok then return end", "integer")]
+    [InlineData("if ok then return end", "string")]
+    public void UnionCallsKeepCorrelatedReturnValues(string guard, string expected)
+    {
+        var source = "---@alias Success fun():true,integer\n---@alias Failure fun():false,string\n" +
+            "---@type Success | Failure\nlocal run\nlocal ok,value=run()\n" + guard + "\nlocal result=value";
+        Assert.Equal(expected, SemanticModel.Analyze(source).FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("if flag then t.x=1 else t.x='s' end", "integer,string")]
+    [InlineData("if flag then t.x=1 else return end", "integer")]
+    [InlineData("if flag then t.x=1 else t.x=2 end", "integer")]
+    public void JoinOnlyReachableFieldWrites(string branches, string expected)
+    {
+        var model = SemanticModel.Analyze("local t={} " + branches + " local value=t.x");
+        Assert.Equal(expected.Split(','), model.FindSymbol("value").Type.DisplayName.Split(" | ").Order().ToArray());
+    }
+
+    [Theory]
     [InlineData("tag==key", "integer")]
     [InlineData("key==tag", "integer")]
     [InlineData("key~=tag", "string")]

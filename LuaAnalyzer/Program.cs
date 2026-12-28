@@ -2,9 +2,22 @@
 using LuaAnalyzer.Lsp;
 using LuaAnalyzer.Parser;
 
+static async Task<int> RunLanguageServer()
+{
+    var server = new LspServer();
+    await server.RunAsync(Console.OpenStandardInput(), Console.OpenStandardOutput());
+    return server.ExitCode;
+}
+
 if (args.Length == 0)
 {
-    await new LspServer().RunAsync(Console.OpenStandardInput(), Console.OpenStandardOutput());
+    return await RunLanguageServer();
+}
+
+if (args[0] is not ("--schema-json-gen" or "--edit-version" or "--std-i18n") &&
+    args.Any(arg => arg is "--help" or "-h"))
+{
+    PrintHelp();
     return 0;
 }
 
@@ -13,9 +26,14 @@ if (args[0] is "--schema-json-gen" or "--edit-version" or "--std-i18n")
 
 if (args[0] is "--schema" or "--docs")
 {
-    bool html=args[0]=="--docs" && args.Length>=3 && args[1]=="--html";
+    bool html=args[0]=="--docs" && args.Length>=2 && args[1]=="--html";
     int first=html ? 2 : 1;
-    bool positional=args[0]=="--schema" && args.Length==3 && args[2]!="-o";
+    if (args.Length <= first || args[first].StartsWith('-') || args[^1].StartsWith('-'))
+    {
+        Console.Error.WriteLine($"{args[0]} requires an input path and a valid output path after -o");
+        return 2;
+    }
+    bool positional=args[0]=="--schema" && args.Length==3;
     bool toFile=positional || args.Length==first+3 && args[first+1]=="-o";
     if (!toFile && args.Length!=first+1) { PrintHelp(); return 2; }
     try
@@ -72,8 +90,7 @@ for (var i = 0; i < args.Length; i++)
     switch (args[i])
     {
         case "--lsp":
-            await new LspServer().RunAsync(Console.OpenStandardInput(), Console.OpenStandardOutput());
-            return 0;
+            return await RunLanguageServer();
         case "--help" or "-h":
             PrintHelp();
             return 0;
@@ -91,11 +108,12 @@ for (var i = 0; i < args.Length; i++)
             dumpSemantic = true;
             break;
         case "--workspace":
-            if (i + 1 < args.Length)
+            if (i + 1 >= args.Length || args[i + 1].StartsWith('-'))
             {
-                workspaceRoot = args[++i];
+                Console.Error.WriteLine("--workspace requires a directory");
+                return 2;
             }
-
+            workspaceRoot = args[++i];
             break;
         case "--lua51":
             level = LuaLanguageLevel.Lua51;
@@ -118,6 +136,11 @@ for (var i = 0; i < args.Length; i++)
                 Console.Error.WriteLine($"unknown option: {args[i]}");
                 return 1;
             }
+            if (path != null)
+            {
+                Console.Error.WriteLine("dump commands accept only one input file");
+                return 2;
+            }
             path = args[i];
             break;
     }
@@ -129,12 +152,30 @@ if (path is null && workspaceRoot is null)
     return 1;
 }
 
-var config = new ParserConfig(level);
-var text = path is not null && File.Exists(path) ? File.ReadAllText(path) : "";
-if (path is not null && !File.Exists(path) && workspaceRoot is null)
+if (workspaceRoot != null && !Directory.Exists(workspaceRoot))
 {
-    Console.Error.WriteLine($"file not found: {path}");
+    Console.Error.WriteLine($"workspace directory not found: {workspaceRoot}");
     return 1;
+}
+if (path == null && (dumpTokens || dumpTree))
+{
+    Console.Error.WriteLine("--dump-tokens and --dump-tree require a source file");
+    return 2;
+}
+if (path == null) dumpSemantic = true;
+var config = new ParserConfig(level);
+string text = "";
+if (path is not null)
+{
+    try
+    {
+        text = File.ReadAllText(path);
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+    {
+        Console.Error.WriteLine($"cannot read file '{path}': {error.Message}");
+        return 1;
+    }
 }
 
 if (path is not null && (dumpTokens || (!dumpTree && !dumpSemantic)))

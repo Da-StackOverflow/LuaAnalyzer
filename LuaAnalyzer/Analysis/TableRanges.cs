@@ -95,7 +95,7 @@ public sealed partial class SemanticBuilder
         int i = 0;
         foreach (var target in targets.Skip(rhs.Count - 1))
         {
-            var (type, child) = i < values.Length ? values[i] : (LuaType.Nil, (int?)null);
+            var (type, child) = EvaluatedSlot(values, i);
             ++i;
             var symbol = local ? _root.InnermostAt(target.Start).Symbols.FirstOrDefault(s => s.Range.Start == target.Start)
                 : target.SyntaxKind == NameExpr ? VisibleDeclaration(target) : null;

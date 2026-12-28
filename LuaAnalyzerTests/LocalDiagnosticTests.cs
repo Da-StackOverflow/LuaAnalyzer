@@ -4,6 +4,11 @@ namespace LuaAnalyzer.Tests;
 public class LocalDiagnosticTests
 {
     [Theory]
+    [InlineData("local x=function() return x end", "undefined-global", 1)]
+    [InlineData("local function x() return x end", "undefined-global", 0)]
+    [InlineData("local x=1;local x=function() return x end", "undefined-global", 0)]
+    [InlineData("repeat local x=1 until (function() return x end)()", "undefined-global", 0)]
+    [InlineData("local a=b;local b=42", "undefined-global", 1)]
     [InlineData("local x=1", "unused", 1)]
     [InlineData("local _x=1; global=1", "unused", 0)]
     [InlineData("local function f(a,b,...) return b end", "unused", 2)]

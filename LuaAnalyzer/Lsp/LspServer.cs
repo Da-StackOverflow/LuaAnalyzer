@@ -10,6 +10,7 @@ public sealed partial class LspServer
     private LanguageService _service;
     private readonly Dictionary<string, string> _openDocs = new(StringComparer.OrdinalIgnoreCase);
     private bool _shutdown;
+    public int ExitCode { get; private set; }
     private Stream _output;
 
     public static readonly string[] TokenTypes =

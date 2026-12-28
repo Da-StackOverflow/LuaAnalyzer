@@ -4,8 +4,31 @@ namespace LuaAnalyzer.Tests;
 public class SchemaReferenceTests
 {
     [Theory]
+    [InlineData("allOf", "true,{\"type\":\"string\"}", "string")]
+    [InlineData("allOf", "{\"type\":\"number\"},false", "never")]
+    [InlineData("allOf", "true,true", "any")]
+    [InlineData("anyOf", "false,{\"type\":\"integer\"}", "integer")]
+    [InlineData("anyOf", "true,{\"type\":\"string\"}", "any")]
+    [InlineData("oneOf", "false,false", "never")]
+    [InlineData("oneOf", "true,true", "never")]
+    [InlineData("oneOf", "false,{\"type\":\"boolean\"}", "boolean")]
+    public void BooleanBranches(string op, string options, string expected)
+    {
+        var result = SchemaAnnotations.Convert($"{{\"{op}\":[{options}]}}");
+        Assert.Contains("---@alias Root " + expected, result.ReplaceLineEndings("\n").Split('\n'));
+    }
+
+    [Fact]
+    public void TrueAllOfBranchKeepsObjectProperties()
+    {
+        var result = SchemaAnnotations.Convert("""{"allOf":[true,{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}]}""");
+        Assert.Contains("---@field name string", result);
+    }
+
+    [Theory]
     [InlineData("true","Root any")]
     [InlineData("false","Root never")]
+    [InlineData("{\"properties\":{\"x\":true},\"allOf\":[false]}","Root never")]
     [InlineData("{\"type\":[\"array\",\"null\"],\"items\":{\"type\":\"string\"}}","Root string[] | nil")]
     [InlineData("{\"allOf\":[{\"type\":[\"string\",\"null\"]},{\"type\":\"number\"}]}","Root (string | nil) & number")]
     [InlineData("{\"$ref\":\"#/$defs/a~1b~0c\",\"$defs\":{\"a/b~c\":{\"type\":\"integer\"}}}","Root a_b_c")]

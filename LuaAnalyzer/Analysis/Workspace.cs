@@ -99,7 +99,7 @@ public sealed class Workspace
     public LuaFile AddFile(string path, string text, string moduleName = null)
     {
         var full = NormalizePath(path);
-        var module = moduleName ?? InferModuleName(full);
+        var module = moduleName == null ? InferModuleName(full) : NormalizeModule(moduleName);
         var model = SemanticModel.Analyze(text, ParserConfig, Config);
         var file = new LuaFile
         {
@@ -167,6 +167,50 @@ public sealed class Workspace
     internal RequireIndex DynamicImports { get; private set; }
     public void Analyze() => AnalyzeCore(null);
 
+    private static IEnumerable<List<LuaFile>> AnalysisGroups(HashSet<LuaFile> dirty,
+        Dictionary<LuaFile, LuaFile[]> dependencies, Dictionary<LuaFile, List<LuaFile>> reverse)
+    {
+        // Iterative Kosaraju: finish on consumer edges, then collect components
+        // on import edges. Long chains never consume the CLR call stack.
+        var seen = new HashSet<LuaFile>();
+        var finish = new Stack<LuaFile>();
+        var walk = new Stack<(LuaFile File, int Next)>();
+        var meta = dirty.Where(f => f.Model.SyntaxTree.Root.Descendants()
+            .Any(n => n.SyntaxKind == LuaSyntaxKind.DocTagMeta)).ToHashSet();
+        foreach (var root in dirty.OrderBy(meta.Contains).ThenByDescending(f => f.Path, StringComparer.Ordinal))
+        {
+            if (!seen.Add(root)) continue;
+            walk.Push((root, 0));
+            while (walk.TryPop(out var frame))
+            {
+                var edges = reverse[frame.File];
+                if (frame.Next == edges.Count)
+                {
+                    finish.Push(frame.File);
+                    continue;
+                }
+                walk.Push((frame.File, frame.Next + 1));
+                var next = edges[frame.Next];
+                if (dirty.Contains(next) && seen.Add(next)) walk.Push((next, 0));
+            }
+        }
+        var pending = new Stack<LuaFile>();
+        while (finish.TryPop(out var root))
+        {
+            if (!seen.Remove(root)) continue;
+            var group = new List<LuaFile>();
+            pending.Push(root);
+            while (pending.TryPop(out var file))
+            {
+                group.Add(file);
+                foreach (var import in dependencies[file])
+                    if (seen.Remove(import)) pending.Push(import);
+            }
+            if (group.Count > 1) group.Sort((a, b) => StringComparer.Ordinal.Compare(a.Path, b.Path));
+            yield return group;
+        }
+    }
+
     private void AnalyzeCore(string changedPath)
     {
         var globals = new GlobalSymbolTable();
@@ -211,21 +255,25 @@ public sealed class Workspace
             if (dirty.Any(HasDeclarations)) dirty.UnionWith(_files);
         }
         foreach (var file in dirty) file.ExportType = LuaType.Unknown;
-        var pending = new Queue<LuaFile>(_files.Where(dirty.Contains).OrderBy(f => dependencies[f].Length));
-        var queued = pending.ToHashSet();
-        var passes = new Dictionary<LuaFile,int>();
-        while (pending.TryDequeue(out var file))
+        foreach (var group in AnalysisGroups(dirty, dependencies, reverse))
         {
-            queued.Remove(file);
-            // Bound recursive exports such as modules returning tables containing one another.
-            if (passes.GetValueOrDefault(file) >= _files.Count + 1) continue;
-            passes[file] = passes.GetValueOrDefault(file) + 1;
-            file.Model = new SemanticBuilder(file.Model.SyntaxTree, Config).Build(this, Symbols, file.Path);
-            var export = InferExportType(file.Model);
-            if (export is ModuleType module) export = module.ExportType;
-            if (file.ExportType.Equals(export)) continue;
-            file.ExportType = export;
-            foreach (var consumer in reverse[file]) if (queued.Add(consumer)) pending.Enqueue(consumer);
+            // Consumers outside this component run only after its exports settle.
+            // Recursive table expansion must not depend on unrelated workspace files.
+            var cyclic = group.Count > 1 || dependencies[group[0]].Contains(group[0]);
+            var limit = cyclic ? group.Count + 1 : 1;
+            for (var pass = 0; pass < limit; pass++)
+            {
+                var changed = false;
+                foreach (var file in group)
+                {
+                    file.Model = new SemanticBuilder(file.Model.SyntaxTree, Config).Build(this, Symbols, file.Path);
+                    var export = InferExportType(file.Model);
+                    if (export is ModuleType module) export = module.ExportType;
+                    changed |= !file.ExportType.Equals(export);
+                    file.ExportType = export;
+                }
+                if (!changed) break;
+            }
         }
         var allDiagnostics = new List<SemanticDiagnostic>();
         foreach (var file in _files)
@@ -244,31 +292,20 @@ public sealed class Workspace
 
     internal LuaFile FindModule(string modulePath,bool allowPathFallback)
     {
+        if (string.IsNullOrEmpty(modulePath)) return null;
         var key = NormalizeModule(modulePath);
-        if (_byModule.TryGetValue(key, out var file))
-        {
-            return file;
-        }
+        if (key.Length == 0) return null;
 
-        foreach (var candidate in ExpandModuleCandidates(key))
+        foreach (var candidate in ExpandModuleCandidates(key).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (_byModule.TryGetValue(candidate, out file))
+            if (_byModule.TryGetValue(candidate, out var file))
             {
                 return file;
             }
 
-            foreach (var existing in _files)
-            {
-                if (existing.ModuleName.Equals(candidate, StringComparison.OrdinalIgnoreCase))
-                {
-                    return existing;
-                }
-
-                if (allowPathFallback && MatchesPathPattern(existing.Path, candidate))
-                {
-                    return existing;
-                }
-            }
+            if (allowPathFallback && SelectModule(candidate,
+                _files.Where(existing => MatchesPathPattern(existing.Path, candidate))) is { } match)
+                return match;
         }
 
         return null;
@@ -333,6 +370,11 @@ public sealed class Workspace
         if (key.Length == 0) return;
         var candidates = _files.Where(f => key.Equals(f.ModuleName, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (candidates.Length == 0) { _byModule.Remove(key); return; }
+        _byModule[key] = SelectModule(key, candidates);
+    }
+
+    private LuaFile SelectModule(string key, IEnumerable<LuaFile> candidates)
+    {
         int Rank(string path, IEnumerable<string> suffixes, bool root)
         {
             int rank = 0;
@@ -344,8 +386,8 @@ public sealed class Workspace
             }
             return rank;
         }
-        _byModule[key] = candidates.OrderBy(f => Rank(f.Path, Roots, true))
-            .ThenBy(f => Rank(f.Path, Patterns, false)).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase).First();
+        return candidates.OrderBy(f => Rank(f.Path, Roots, true))
+            .ThenBy(f => Rank(f.Path, Patterns, false)).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
     }
 
     // Remove the in-memory entry only. AnalyzeFile refreshes dependent models after a batch of edits.

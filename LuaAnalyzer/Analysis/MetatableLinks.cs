@@ -58,7 +58,7 @@ public sealed partial class SemanticBuilder
         }
     }
 
-    private void InvokeSetter(ClosureTarget fn, int table, object key, SyntaxNode value, State caller, State input, LuaType computed = null)
+    private void InvokeSetter(ClosureTarget fn, int table, object key, SyntaxNode value, State caller, State input, LuaType computed = null, int? computedChild = null)
     {
         if (_remainingCalls <= 0 || _activeClosures.Count >= 24 || fn.Node.FirstChild(Block) is not { } body ||
             !_activeClosures.Add(fn.Node.Start)) return;
@@ -80,6 +80,7 @@ public sealed partial class SemanticBuilder
                         {
                             TrackTable(frame,p,null,input);
                             frame[p] = computed;
+                            if (computedChild is int childId) frame.Tables[p] = childId;
                             break;
                         }
                         frame[p] = InferExpr(value, _root.InnermostAt(value.Start));
@@ -115,7 +116,7 @@ public sealed partial class SemanticBuilder
             call.FirstChild(NameExpr) is not { } name || VisibleDeclaration(name) != null) return;
         state.Links.Remove((table,"metatable"));
         if (TableIdentity(meta,state) is int identity) state.Links[(table,"metatable")] = identity;
-        foreach (var op in OperatorHooks.Values.Concat(UnaryHooks.Values))
+        foreach (var op in OperatorHooks.Values.Concat(UnaryHooks.Values).Append("__call"))
         {
             var slot = (table,(object)("operator",op));
             state.Methods.Remove(slot);
@@ -178,7 +179,7 @@ public sealed partial class SemanticBuilder
                     fields.Add(field);
             table = next;
         }
-        return new ObjectType(fields) { OwnKeys = root.OwnKeys, Metatable = root.Metatable,
+        return new ObjectType(fields) { OwnKeys = root.OwnKeys, ClearedKeys = root.ClearedKeys, Metatable = root.Metatable,
             NewIndex = root.NewIndex, CallSignature = root.CallSignature, IndexesSelf = root.IndexesSelf,
             PrototypeFields = root.PrototypeFields };
     }

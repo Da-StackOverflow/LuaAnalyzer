@@ -4,6 +4,102 @@ namespace LuaAnalyzer.Tests;
 public class GenericInferenceTests
 {
     [Theory]
+    [InlineData("string...", "string")]
+    [InlineData("integer...", "integer")]
+    public void OpenPackSurvivesFixedParameter(string returns, string expected)
+    {
+        var source = $"---@return {returns}\nlocal function many() end\n" +
+            "---@generic T\n---@param first any\n---@param ... T...\n---@return T...\nlocal function drop(first,...) end\nlocal a,b,c=drop(many())";
+        var model = SemanticModel.Analyze(source);
+        foreach (var name in new[] { "a", "b", "c" }) Assert.Equal(expected, model.FindSymbol(name).Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("T=string", "string")]
+    [InlineData("T: string", "string")]
+    [InlineData("T=integer", "integer")]
+    public void VariadicGenericFallback(string parameter, string expected)
+    {
+        var model = SemanticModel.Analyze($"---@generic {parameter}\n---@return T...\nlocal function f() end\nlocal a,b,c=f()");
+        foreach (var name in new[] { "a", "b", "c" }) Assert.Equal(expected, model.FindSymbol(name).Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("many()", "integer,string,string")]
+    [InlineData("false,many()", "false,integer,string")]
+    [InlineData("(many())", "integer,nil,nil")]
+    [InlineData("identity(many())", "integer,string,string")]
+    [InlineData("42,'text',true", "integer,string,true")]
+    [InlineData("false,42", "false,integer,nil")]
+    [InlineData("pair()", "integer,string,nil")]
+    [InlineData("(pair())", "integer,nil,nil")]
+    public void IdentityPackPreservesSlots(string args, string expected)
+    {
+        var code = "---@return integer,string...\nlocal function many() end\n---@return integer,string\nlocal function pair() end\n" +
+            "---@generic T\n---@param ... T...\n---@return T...\nlocal function identity(...) end\n" +
+            $"local a,b,c=identity({args})";
+        var model = SemanticModel.Analyze(code);
+        Assert.Equal(expected.Split(','), new[] { "a", "b", "c" }.Select(key => model.FindSymbol(key).Type.DisplayName));
+    }
+
+    [Theory]
+    [InlineData("T=integer extends infer T and T or string", "integer")]
+    [InlineData("T=string[] extends infer T[] and T or boolean", "string")]
+    [InlineData("T=integer extends infer T[] and T or string", "string")]
+    public void InferBinderIsNotADefaultCycle(string declaration, string expected)
+    {
+        var code = $"---@alias Pick<{declaration}> T\n---@type Pick\nlocal result";
+        Assert.Equal(expected, SemanticModel.Analyze(code).FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("'one'", "1")]
+    [InlineData("'two'", "string")]
+    public void KeyBoundUsesLaterArgument(string key, string expected)
+    {
+        var source = "---@class A\n---@field one 1\n---@field two string\n\n" +
+            "---@generic K extends keyof T,T\n---@param object T\n---@param key K\n---@return T[K]\n" +
+            $"local function pick(object,key) end\n---@type A\nlocal a\nlocal result=pick(a,{key})";
+        var model = SemanticModel.Analyze(source);
+        Assert.Equal(expected, model.FindSymbol("result").Type.DisplayName);
+        Assert.DoesNotContain(model.Diagnostics, d => d.Code == "generic-constraint-mismatch");
+    }
+
+    [Theory]
+    [InlineData("first", "boolean")]
+    [InlineData("second", "integer")]
+    [InlineData("third", "string")]
+    public void CallbackRestArgumentsFollowFixedPrefix(string selected, string expected)
+    {
+        var source = "---@generic T,R\n---@param f fun(flag:boolean,...:T...):R\n---@param ... T...\n" +
+            "---@return R\nlocal function apply(f,...) end\n" +
+            $"local result=apply(function(first,second,third) return {selected} end,42,'s')";
+        Assert.Equal(expected, SemanticModel.Analyze(source).FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("fun<T>(x:T):T", "string")]
+    [InlineData("fun<U>(x:U):U", "string")]
+    [InlineData("fun<U>(x:U):T", "integer")]
+    public void ReturnedFunctionKeepsItsOwnGenericScope(string signature, string expected)
+    {
+        var source = $"---@generic T\n---@param seed T\n---@return {signature}\nlocal function factory(seed) end\nlocal callback = factory(42)\nlocal result = callback('text')";
+        var model = SemanticModel.Analyze(source);
+        Assert.Equal(expected, model.FindSymbol("result").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("T=U,U=string", "T", "string")]
+    [InlineData("T=U[],U=T", "T", "unknown")]
+    [InlineData("T=U[],U=T", "U", "unknown")]
+    public void CallDefaultsResolveDependencies(string parameters, string result, string expected)
+    {
+        var source = $"---@generic {parameters}\n---@return {result}\nlocal function make() end\nlocal value = make()";
+        var model = SemanticModel.Analyze(source);
+        Assert.Equal(expected, model.FindSymbol("value").Type.DisplayName);
+    }
+
+    [Theory]
     [InlineData("string|integer|boolean","T extends number and T or never","integer")]
     [InlineData("string|nil","T extends nil and never or T","string")]
     [InlineData("'a'|'b'","T extends 'a' and T or never","\"a\"")]

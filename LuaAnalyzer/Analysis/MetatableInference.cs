@@ -76,7 +76,7 @@ public sealed partial class SemanticBuilder
             if (lookup is FunctionType fn)
             {
                 var keyType = fn.Params.ElementAtOrDefault(1)?.Type ?? LuaType.Any;
-                var result = fn.Returns.FirstOrDefault();
+                var result = fn.Returns.Count == 0 ? null : FunctionType.SlotAt(fn.Returns, 0);
                 if (result == null && prototype?.SyntaxKind == ClosureExpr && prototype.FirstChild(Block) is { } body)
                 {
                     var values = OwnReturns(body).Select(r => Operands(r).FirstOrDefault()).ToArray();

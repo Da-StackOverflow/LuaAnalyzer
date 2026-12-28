@@ -100,7 +100,7 @@ public sealed partial class SemanticBuilder
                 }
                 var scope = _root.InnermostAt(expr.Start);
                 if (expr == expressions[^1] && Operands(expr).FirstOrDefault() is { } callee &&
-                    InferExpr(callee, scope) is FunctionType fn && Instantiate(fn, expr, scope).Returns is { Count: > 0 } returns)
+                    CallTarget(InferExpr(callee, scope), callee) is { } fn && Instantiate(fn, expr, scope).Returns is { Count: > 0 } returns)
                 {
                     foreach (var type in returns) result.Add((type, null));
                     continue;
@@ -116,17 +116,39 @@ public sealed partial class SemanticBuilder
         return result.ToArray();
     }
 
+    private readonly Dictionary<(int Context, SourceRange Range), LuaType[][]> _evaluatedRows = [];
+
+    private void SaveEvaluatedReturns(int context, SyntaxNode call, (LuaType Type, int? Child)[] results,
+        IEnumerable<(LuaType Type, int? Child)[]> paths)
+    {
+        _unpacked[call.Range] = results;
+        _sequenceResults[call.Range] = EvaluatedSlot(results, 0);
+        if (call.SyntaxKind != CallExpr || results.Length < 2) return;
+        var rows = paths.Select(path => path.Select(value => value.Type).ToArray()).ToArray();
+        if (rows.Length > 1) _evaluatedRows[(context, call.Range)] = rows;
+    }
+
+    private static (LuaType Type, int? Child) EvaluatedSlot((LuaType Type, int? Child)[] values, int slot)
+    {
+        if (slot >= values.Length)
+            return (values.LastOrDefault().Type is VariadicType tail ? tail.Inner : LuaType.Nil, null);
+        var item = values[slot];
+        return item.Type is VariadicType rest ? (rest.Inner, null) : item;
+    }
+
     private static (LuaType Type, int? Child)[] MergeReturns((LuaType Type, int? Child)[][] paths)
     {
-        var slots = new (LuaType Type, int? Child)[paths.Max(p => p.Length)];
+        var open = paths.Any(path => path.LastOrDefault().Type is VariadicType);
+        var width = paths.Max(path => path.Length - (path.LastOrDefault().Type is VariadicType ? 1 : 0));
+        var slots = new (LuaType Type, int? Child)[width + (open ? 1 : 0)];
         for (var i = 0; i < slots.Length; i++)
         {
-            var values = paths.Select(p => p.ElementAtOrDefault(i)).ToArray();
+            var values = paths.Select(p => EvaluatedSlot(p, i)).ToArray();
             var types = values.Select(v => v.Type ?? LuaType.Nil).ToArray();
             var type = types.All(t => t is ObjectType || t.Equals(LuaType.Table))
                 ? JoinTableFields(types) : LuaType.UnionOf(types);
             var id = values[0].Child;
-            slots[i] = (type, values.All(v => v.Child == id) ? id : null);
+            slots[i] = (open && i == width ? new VariadicType(type) : type, values.All(v => v.Child == id) ? id : null);
         }
         return slots;
     }

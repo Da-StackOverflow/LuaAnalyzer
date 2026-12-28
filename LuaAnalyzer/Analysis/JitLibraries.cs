@@ -64,14 +64,18 @@ public static partial class StdLib
         var dst = P("dst", any);
         var len = P("len", i);
         var ns = new ObjectType([new ObjectField(null, LuaType.Function, false, s)]);
+        FunctionType MustUse(FunctionType signature) => new(signature.Params, signature.DeclaredReturns, signature.Async)
+        {
+            NoDiscardMessage = "no discard"
+        };
         return Fields(Dict(("C", ns), ("os", s), ("arch", s),
-            ("cdef", Fn([P("def", s), rest], [])), ("load", Fn([P("name", s), P("global", b, true)], [ns])),
-            ("new", Fn([ct, rest], [data])), ("typeof", Fn([ct, rest], [type])),
-            ("cast", Fn([ct, P("init", any)], [data])), ("metatype", Fn([ct, P("metatable", LuaType.Table)], [type])),
+            ("cdef", Fn([P("def", s), rest], [])), ("load", MustUse(Fn([P("name", s), P("global", b, true)], [ns]))),
+            ("new", MustUse(Fn([ct, rest], [data]))), ("typeof", MustUse(Fn([ct, rest], [type]))),
+            ("cast", MustUse(Fn([ct, P("init", any)], [data]))), ("metatype", Fn([ct, P("metatable", LuaType.Table)], [type])),
             ("gc", Fn([P("cdata", data), P("finalizer", LuaType.Function, true)], [data])),
-            ("sizeof", Fn([ct, P("nelem", i, true)], [new NullableType(i)])),
-            ("alignof", Fn([ct], [i])), ("offsetof", Fn([ct, P("field", s)], [i, new NullableType(i), new NullableType(i)])),
-            ("istype", Fn([ct, P("obj", any)], [b])), ("errno", Fn([P("newerr", i, true)], [i])),
+            ("sizeof", MustUse(Fn([ct, P("nelem", i, true)], [new NullableType(i)]))),
+            ("alignof", MustUse(Fn([ct], [i]))), ("offsetof", MustUse(Fn([ct, P("field", s)], [i, new NullableType(i), new NullableType(i)]))),
+            ("istype", MustUse(Fn([ct, P("obj", any)], [b]))), ("errno", MustUse(Fn([P("newerr", i, true)], [i]))),
             ("string", Fn([P("ptr", any), P("len", i, true)], [s])),
             ("copy", new FunctionType([dst, P("src", any), len], []) { Overloads = [Fn([dst, P("str", s)], [])] }),
             ("fill", Fn([dst, len, P("c", i, true)], [])), ("abi", Fn([P("param", s)], [b]))));

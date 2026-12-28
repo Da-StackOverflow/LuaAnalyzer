@@ -29,7 +29,8 @@ public static class TypeCheck
             return true;
         }
 
-        if (target.Equals(source))
+        // Display names omit call signatures and overload sets.
+        if (target is not (ObjectType or FunctionType) && target.Equals(source))
         {
             return true;
         }
@@ -44,7 +45,8 @@ public static class TypeCheck
             return true;
         }
 
-        if (target.Equals(LuaType.Integer) && source is LiteralType { Value: long })
+        if (target.Equals(LuaType.Number) && source is LiteralType { Value: int or long or float or double }) return true;
+        if (target.Equals(LuaType.Integer) && source is LiteralType { Value: int or long })
         {
             return true;
         }
@@ -57,6 +59,13 @@ public static class TypeCheck
         if (source is UnionType alternatives)
             return alternatives.Types.All(t => IsAssignable(target, t));
         if (target.Equals(LuaType.Table) && source is ArrayType or GenericType or TupleType) return true;
+        if (target is IntersectionType required) return required.Types.All(part => IsAssignable(part, source));
+        if (source is IntersectionType combined && combined.Types.Any(part => IsAssignable(target, part))) return true;
+        if (target is TupleType tuple && source is TupleType supplied)
+            return tuple.Elements.Count == supplied.Elements.Count &&
+                tuple.Elements.Zip(supplied.Elements).All(pair => IsAssignable(pair.First, pair.Second));
+        if (target is ArrayType sequenceTarget && source is TupleType suppliedTuple)
+            return suppliedTuple.Elements.All(element => IsAssignable(sequenceTarget.Element, element));
         if (target is ArrayType array && source is ArrayType otherArray)
             return IsAssignable(array.Element, otherArray.Element);
         if (target is GenericType map && map.Base.Equals(LuaType.Table) && map.Args.Count == 2)
@@ -67,14 +76,15 @@ public static class TypeCheck
                 return IsAssignable(map.Args[0], other.Args[0]) && IsAssignable(map.Args[1], other.Args[1]);
         }
 
+        if (source is NullableType sn)
+        {
+            // Both possible values must fit; nil alone cannot accept a non-nil branch.
+            return IsAssignable(target, sn.Inner) && IsAssignable(target, LuaType.Nil);
+        }
+
         if (target is NullableType n)
         {
             return source.Equals(LuaType.Nil) || IsAssignable(n.Inner, source);
-        }
-
-        if (source is NullableType sn)
-        {
-            return IsAssignable(target, sn.Inner) || target.Equals(LuaType.Nil);
         }
 
         if (target is UnionType union)
@@ -93,6 +103,26 @@ public static class TypeCheck
 
         if (target.Equals(LuaType.Table) && (source is ObjectType or NamedType or ModuleType))
         {
+            return true;
+        }
+
+        if (target is ObjectType shape && source is ObjectType actual)
+        {
+            if (shape.CallSignature != null && (actual.CallSignature == null ||
+                !IsAssignable(shape.CallSignature, actual.CallSignature))) return false;
+            foreach (var field in shape.Fields)
+            {
+                var key = field.Name == null ? field.KeyType : new LiteralType(field.Name);
+                if (key == null) return false;
+                var matches = actual.Fields.Where(candidate =>
+                {
+                    var provided = candidate.Name == null ? candidate.KeyType : new LiteralType(candidate.Name);
+                    return provided != null && (key.Equals(provided) || key is not LiteralType && IsAssignable(key, provided));
+                }).ToArray();
+                if (matches.Length == 0 && !field.Optional && key is LiteralType) return false;
+                if (matches.Any(candidate => !field.Optional && candidate.Optional && key is LiteralType ||
+                    !IsAssignable(field.ValueType, candidate.ValueType))) return false;
+            }
             return true;
         }
 

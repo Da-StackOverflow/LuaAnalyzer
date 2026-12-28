@@ -5,6 +5,31 @@ namespace LuaAnalyzer.Tests;
 public class WorkspaceTests
 {
     [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("./")]
+    public void EmptyModuleQueriesDoNotResolve(string name)
+    {
+        var workspace = new Workspace();
+        workspace.AddFile("/p/implementation.lua", "return 42", "");
+        Assert.Null(workspace.FindModule(name));
+    }
+
+    [Theory]
+    [InlineData("vendor.module")]
+    [InlineData("vendor/module")]
+    [InlineData("vendor\\module")]
+    public void ExplicitModuleNamesUseTheSameKeyAsRequire(string name)
+    {
+        var workspace = new Workspace();
+        var file = workspace.AddFile("/p/implementation.lua", "return 42", name);
+        Assert.Same(file, workspace.FindModule("vendor.module"));
+        Assert.Same(file, workspace.FindModule("vendor/module"));
+        Assert.True(workspace.RemoveFile(file.Path));
+        Assert.Null(workspace.FindModule("vendor.module"));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void IncrementalDeepDependency(bool annotation)
@@ -28,6 +53,32 @@ public class WorkspaceTests
         ws.AnalyzeFile("/proj/m12.lua");
         Assert.Equal("integer", use.Model.FindSymbol("value").Type.DisplayName);
         Assert.Same(snapshot, stable.Model);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RecursiveExportsIgnoreUnrelatedFilesAndRegistrationOrder(bool reverse)
+    {
+        var ws = new Workspace(["/proj"]);
+        var names = new[] { "a", "b" };
+        if (reverse) Array.Reverse(names);
+        foreach (var name in names)
+            ws.AddFile($"/proj/{name}.lua", name == "a" ? "return {b=require('b'),x=1}" : "return {a=require('a')}");
+        var use = ws.AddFile("/proj/use.lua", "local b=require('b') local value=b.a.x");
+        ws.Analyze();
+        Assert.Equal("integer", use.Model.FindSymbol("value").Type.DisplayName);
+        var before = ws.FindModule("a").ExportType.DisplayName;
+        for (int i = 0; i < 8; i++) ws.AddFile($"/proj/extra{i}.lua", "return 1");
+        ws.Analyze();
+        Assert.Equal(before, ws.FindModule("a").ExportType.DisplayName);
+        ws.AddFile("/proj/a.lua", "return {b=require('b'),x='new'}");
+        ws.AnalyzeFile("/proj/a.lua");
+        var updated = ws.FindModule("b").ExportType.DisplayName;
+        Assert.Equal("string", use.Model.FindSymbol("value").Type.DisplayName);
+        ws.Analyze();
+        Assert.Equal(updated, ws.FindModule("b").ExportType.DisplayName);
+        Assert.Equal("string", use.Model.FindSymbol("value").Type.DisplayName);
     }
 
     [Fact]
@@ -74,6 +125,28 @@ public class WorkspaceTests
         ws.AnalyzeFile("/proj/types.lua");
         Assert.Null(ws.Symbols.FindClass("Entry"));
         Assert.NotEqual("string", use.Model.FindSymbol("x").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PathFallbackTracksRootPriorityAcrossEdits(bool reverse)
+    {
+        var ws = new Workspace(["/first", "/second"], patterns: ["?.lua", "?/init.lua"]);
+        var main = ws.AddFile("/first/use.lua", "local a=require('lib') local v=a.x");
+        void AddFirst() => ws.AddFile("/first/lib/init.lua", "return {x=1}", "firstAlias");
+        void AddSecond() => ws.AddFile("/second/lib.lua", "return {x='text'}", "secondAlias");
+        if (reverse) { AddSecond(); AddFirst(); } else { AddFirst(); AddSecond(); }
+        ws.Analyze();
+        Assert.Same(ws.FindFile("/first/lib/init.lua"), ws.FindModule("lib"));
+        Assert.True(ws.RemoveFile("/first/lib/init.lua"));
+        ws.AnalyzeFile("/first/lib/init.lua");
+        Assert.Same(ws.FindFile("/second/lib.lua"), ws.FindModule("lib"));
+        Assert.Equal("string", main.Model.FindSymbol("v").Type.DisplayName);
+        AddFirst();
+        ws.AnalyzeFile("/first/lib/init.lua");
+        Assert.Same(ws.FindFile("/first/lib/init.lua"), ws.FindModule("lib"));
+        Assert.Equal("integer", main.Model.FindSymbol("v").Type.DisplayName);
     }
 
     [Fact]

@@ -141,7 +141,14 @@ public sealed partial class LspServer
                 if(frame.Reply!=null) { await HandleClientReply(frame.Reply,output,token); continue; }
                 var msg=frame.Message;
                 if(msg.Error!=null) { await LspIo.WriteMessageAsync(output,msg,token); continue; }
-                if (msg.Id == null && msg.Method == "exit") { ClearWatchRequests(); _pendingEdits.Clear(); _tokenSnapshots.Clear(); break; }
+                if (msg.Id == null && msg.Method == "exit")
+                {
+                    ExitCode = _shutdown ? 0 : 1;
+                    ClearWatchRequests();
+                    _pendingEdits.Clear();
+                    _tokenSnapshots.Clear();
+                    break;
+                }
                 if (msg.Id == null && msg.Method == "$/cancelRequest")
                 {
                     if (msg.Params is JsonObject args && RequestKey(args["id"]) is string key &&

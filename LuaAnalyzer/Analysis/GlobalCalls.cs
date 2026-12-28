@@ -27,11 +27,21 @@ public sealed partial class SemanticBuilder
             t.SyntaxKind == LuaSyntaxKind.NameExpr ? VisibleDeclaration(t) : null).ToArray();
         if (names.Length < 2) return;
         var call = rhs[^1];
-        var scope = _root.InnermostAt(call.Start);
-        if (Operands(call).FirstOrDefault() is not { } callee || InferExpr(callee,scope) is not FunctionType fn) return;
-        if (fn.ReturnRows.Length > 0)
+        if (_evaluatedRows.TryGetValue((_context, call.Range), out var evaluated))
         {
-            var signature = Instantiate(fn,call,scope);
+            for (int i = 0; i < names.Length; i++)
+                if (names[i] is { } target && Array.LastIndexOf(names, target) == i)
+                    state.Rows[target] = new(call.Start, i, evaluated);
+            return;
+        }
+        var scope = _root.InnermostAt(call.Start);
+        if (Operands(call).FirstOrDefault() is not { } callee ||
+            CallTarget(InferExpr(callee, scope), callee) is not { } fn) return;
+        // Union and overload resolution may create rows absent from the outer signature.
+        var signature = fn.ReturnRows.Length > 0 || fn.UnionBranches.Count > 0 || fn.Overloads.Count > 0
+            ? Instantiate(fn, call, scope) : fn;
+        if (signature.ReturnRows.Length > 0)
+        {
             // Materialize only the requested slots; a decision belongs to one call, not its signature.
             var rows = signature.ReturnRows.Select(row => Enumerable.Range(0, names.Length)
                 .Select(i => FunctionType.SlotAt(row, i)).ToArray()).ToArray();
@@ -49,13 +59,22 @@ public sealed partial class SemanticBuilder
         var slots = ArgumentSlots(call, scope, out var open);
         int prefix = extended ? 2 : 1;
         if (ProtectedCallback(slots,prefix,open,false) is not { } callback) return;
-        var error = extended ? (slots[1].Type as FunctionType)?.Returns.FirstOrDefault() ?? LuaType.Any : LuaType.String;
-        for (int i = 1; i < names.Length && i <= callback.Returns.Count; ++i)
+        var error = extended ? (slots[1].Type is FunctionType { Returns.Count: > 0 } handler ? FunctionType.SlotAt(handler.Returns, 0) : LuaType.Any) : LuaType.String;
+        if (Array.LastIndexOf(names, names[0]) != 0) return;
+        // Give aliases of the status/result the same per-call decision, without
+        // changing the public nullable projection of an unguarded pcall.
+        var successRows = callback.ReturnRows.Length == 0 ? new[] { callback.Returns.ToArray() } : callback.ReturnRows;
+        var decisions = successRows.Select(row => Enumerable.Range(0, names.Length)
+            .Select(i => i == 0 ? LuaType.True : FunctionType.SlotAt(row, i - 1)).ToArray())
+            .Append(Enumerable.Range(0, names.Length).Select(i => i == 0 ? LuaType.False : i == 1 ? error : LuaType.Nil).ToArray())
+            .ToArray();
+        state.Rows[names[0]] = new(call.Start, 0, decisions);
+        for (int i = 1; i < names.Length; ++i)
         {
-            var value = callback.Returns[i - 1];
-            if (value is VariadicType) break;
-            if (names[i] is not { } result || result == names[0]) continue;
+            var value = FunctionType.SlotAt(callback.Returns, i - 1);
+            if (names[i] is not { } result || Array.LastIndexOf(names, result) != i) continue;
             var failure = i == 1 ? error : LuaType.Nil;
+            state.Rows[result] = new(call.Start, i, decisions);
             state.Protected[result] = new(names[0], value, failure);
             if (!local) state[result] = LuaType.UnionOf(value, failure);
         }
@@ -90,12 +109,17 @@ public sealed partial class SemanticBuilder
         if (ProtectedCallback(slots,prefix,open,report) is not { } callback) return fn;
         List<LuaType> returns = [LuaType.Boolean];
         // A failed call supplies an error in slot two and no later values.
-        LuaType error = extended ? (slots[1].Type as FunctionType)?.Returns.FirstOrDefault() ?? LuaType.Any : LuaType.String;
+        LuaType error = extended ? (slots[1].Type is FunctionType { Returns.Count: > 0 } handler ? FunctionType.SlotAt(handler.Returns, 0) : LuaType.Any) : LuaType.String;
         if (callback.Returns.Count == 0) returns.Add(new NullableType(error));
         for (int i = 0; i < callback.Returns.Count; i++)
         {
             var value = callback.Returns[i];
-            if (value is VariadicType) { returns.Add(value); break; }
+            if (value is VariadicType rest)
+            {
+                if (i == 0) returns.Add(LuaType.UnionOf(rest.Inner, error));
+                returns.Add(new VariadicType(new NullableType(rest.Inner)));
+                break;
+            }
             if (i == 0) returns.Add(value.Equals(error) ? value : LuaType.UnionOf(value, error));
             else returns.Add(value is NullableType || value.Equals(LuaType.Nil) ? value : new NullableType(value));
         }

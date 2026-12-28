@@ -63,11 +63,7 @@ internal static class ClassMembers
             var map = new Dictionary<string,LuaType>();
             if (type is GenericType g)
                 foreach (var (key,arg) in parameters.Zip(g.Args)) map[key] = arg;
-            foreach (var key in parameters.Skip(map.Count))
-            {
-                if (!defaults.TryGetValue(key,out var fallback)) break;
-                map[key] = Replace(fallback,map);
-            }
+            FillGenericDefaults(parameters, defaults, map);
             if (name == target && cls != null)
             {
                 if (map.Count == parameters.Count && map.Count > 0)
@@ -120,22 +116,14 @@ internal static class ClassMembers
                 var slots = new Dictionary<string,LuaType>();
                 if (type is GenericType instance)
                     foreach (var (slot,arg) in alias.Generics.Zip(instance.Args)) slots[slot]=arg;
-                foreach (var slot in alias.Generics.Skip(slots.Count))
-                {
-                    if (!alias.GenericDefaults.TryGetValue(slot,out var fallback)) break;
-                    slots[slot]=Replace(fallback,slots);
-                }
+                FillGenericDefaults(alias.Generics, alias.GenericDefaults, slots);
                 if (slots.Count == alias.Generics.Count) queue.Enqueue(Replace(alias.Type,slots));
                 continue;
             }
             var map = new Dictionary<string, LuaType>();
             if (type is GenericType g)
                 foreach (var (key, value) in cls.Generics.Zip(g.Args)) map[key] = value;
-            foreach (var key in cls.Generics.Skip(map.Count))
-            {
-                if (!cls.GenericDefaults.TryGetValue(key, out var fallback)) break;
-                map[key] = Replace(fallback, map);
-            }
+            FillGenericDefaults(cls.Generics, cls.GenericDefaults, map);
             foreach (var field in cls.Fields)
             {
                 if (!names.Add(field.Name)) continue;
@@ -151,6 +139,83 @@ internal static class ClassMembers
         }
     }
 
+    internal static void FillGenericDefaults(IReadOnlyList<string> parameters,
+        IReadOnlyDictionary<string, LuaType> defaults, Dictionary<string, LuaType> bindings)
+    {
+        var visiting = new List<string>();
+        var cyclic = new HashSet<string>(StringComparer.Ordinal);
+        var slots = parameters.ToHashSet(StringComparer.Ordinal);
+
+        LuaType Resolve(string name)
+        {
+            if (bindings.TryGetValue(name, out var supplied)) return supplied;
+            if (!defaults.TryGetValue(name, out var fallback)) return new NamedType(name);
+            var cycleStart = visiting.IndexOf(name);
+            if (cycleStart >= 0)
+            {
+                cyclic.UnionWith(visiting.Skip(cycleStart));
+                return LuaType.Unknown;
+            }
+            visiting.Add(name);
+
+            var dependencies = new Dictionary<string, LuaType>(StringComparer.Ordinal);
+            LuaType Collect(LuaType part, HashSet<string> visible)
+            {
+                if (part is NamedType named && visible.Contains(named.Name))
+                    dependencies[named.Name] = Resolve(named.Name);
+                if (part is ConditionalType condition)
+                {
+                    Collect(condition.Subject, visible);
+                    Collect(condition.Pattern, visible);
+                    var success = new HashSet<string>(visible, StringComparer.Ordinal);
+                    VisitInferSlots(condition.Pattern, name => success.Remove(name));
+                    Collect(condition.Yes, success);
+                    Collect(condition.No, visible);
+                }
+                else if (part is MappedType mapped)
+                {
+                    Collect(mapped.Keys, visible);
+                    var inner = new HashSet<string>(visible, StringComparer.Ordinal);
+                    inner.Remove(mapped.Slot);
+                    Collect(mapped.Value, inner);
+                    if (mapped.Rename != null) Collect(mapped.Rename, inner);
+                }
+                else
+                {
+                    var inner = visible;
+                    if (part is FunctionType function && function.TypeParameters.Count > 0)
+                    {
+                        inner = new HashSet<string>(visible, StringComparer.Ordinal);
+                        inner.ExceptWith(function.TypeParameters.Keys);
+                        foreach (var bound in function.TypeParameters.Values) Collect(bound, inner);
+                        foreach (var value in function.GenericDefaults.Values) Collect(value, inner);
+                    }
+                    MapChildren(part, child => Collect(child, inner));
+                }
+                return part;
+            }
+
+            Collect(fallback, slots);
+            visiting.Remove(name);
+            return bindings[name] = cyclic.Contains(name) ? LuaType.Unknown : Replace(fallback, dependencies);
+        }
+
+        foreach (var parameter in parameters)
+            if (defaults.ContainsKey(parameter)) Resolve(parameter);
+    }
+
+    private static void VisitInferSlots(LuaType pattern, Action<string> visit)
+    {
+        LuaType Walk(LuaType part)
+        {
+            if (part is InferSlot slot) visit(slot.Name);
+            // A nested condition introduces its own infer scope.
+            if (part is not ConditionalType) MapChildren(part, Walk);
+            return part;
+        }
+        Walk(pattern);
+    }
+
     internal static LuaType Replace(LuaType type, Dictionary<string, LuaType> map)
     {
         if (type is NamedType n) return map.GetValueOrDefault(n.Name, n);
@@ -160,11 +225,13 @@ internal static class ClassMembers
             foreach (var slot in fn.TypeParameters.Keys) visible.Remove(slot);
             LuaType Substitute(LuaType t) => Replace(t,visible);
             return new FunctionType(fn.Params.Select(p=>new FunctionParam(p.Name,Substitute(p.Type),p.Optional,p.Vararg)
-                { TypeNameSlot=p.TypeNameSlot }).ToArray(),fn.Returns.Select(Substitute).ToArray(),fn.Async)
+                { TypeNameSlot=p.TypeNameSlot }).ToArray(),fn.DeclaredReturns.Select(Substitute).ToArray(),fn.Async)
             {
+                ReturnRows=fn.ReturnRows.Select(row=>row.Select(Substitute).ToArray()).ToArray(),
                 TypeParameters=fn.TypeParameters.ToDictionary(p=>p.Key,p=>Substitute(p.Value)),
                 GenericDefaults=fn.GenericDefaults.ToDictionary(p=>p.Key,p=>Substitute(p.Value)),
                 Overloads=fn.Overloads.Select(o=>(FunctionType)Substitute(o)).ToArray(),
+                UnionBranches=fn.UnionBranches.Select(o=>(FunctionType)Substitute(o)).ToArray(),
                 ReceiverResult=fn.ReceiverResult,NoDiscardMessage=fn.NoDiscardMessage
             };
         }
@@ -187,12 +254,7 @@ internal static class ClassMembers
             }
             // Pattern variables shadow outer parameters only in the successful branch.
             var visible = new Dictionary<string,LuaType>(map);
-            LuaType Visit(LuaType part)
-            {
-                if (part is InferSlot slot) visible.Remove(slot.Name);
-                return part is ConditionalType ? part : MapChildren(part,Visit);
-            }
-            Visit(c.Pattern);
+            VisitInferSlots(c.Pattern, name => visible.Remove(name));
             return new ConditionalType(Replace(c.Subject,map),Replace(c.Pattern,map),
                 Replace(c.Yes,visible),Replace(c.No,map));
         }
@@ -216,9 +278,11 @@ internal static class ClassMembers
             UnionType u => LuaType.UnionOf(u.Types.Select(Apply).ToArray()),
             ObjectType o => new ObjectType(o.Fields.Select(f => new ObjectField(f.Name, Apply(f.ValueType), f.Optional, Apply(f.KeyType), f.ReadOnly) { Definition=f.Definition, Constant=f.Constant }).ToArray())
                 { LibrarySites = o.LibrarySites, CallSignature = o.CallSignature == null ? null : (FunctionType)Apply(o.CallSignature),
-                  NewIndex = o.NewIndex == null ? null : (FunctionType)Apply(o.NewIndex), OwnKeys = o.OwnKeys, Metatable = o.Metatable, IndexesSelf = o.IndexesSelf, PrototypeFields = o.PrototypeFields },
+                  NewIndex = o.NewIndex == null ? null : (FunctionType)Apply(o.NewIndex), OwnKeys = o.OwnKeys, ClearedKeys = o.ClearedKeys, Metatable = o.Metatable, IndexesSelf = o.IndexesSelf, PrototypeFields = o.PrototypeFields },
             FunctionType f => new FunctionType(f.Params.Select(p => new FunctionParam(p.Name, Apply(p.Type), p.Optional, p.Vararg) { TypeNameSlot=p.TypeNameSlot }).ToArray(), f.DeclaredReturns.Select(Apply).ToArray(), f.Async)
-                { ReturnRows = f.ReturnRows.Select(row=>row.Select(Apply).ToArray()).ToArray(), ReceiverResult = f.ReceiverResult, TypeParameters = f.TypeParameters, GenericDefaults = f.GenericDefaults, NoDiscardMessage = f.NoDiscardMessage, Overloads = f.Overloads.Select(o => (FunctionType)Apply(o)).ToArray() },
+                { ReturnRows = f.ReturnRows.Select(row=>row.Select(Apply).ToArray()).ToArray(), ReceiverResult = f.ReceiverResult, TypeParameters = f.TypeParameters, GenericDefaults = f.GenericDefaults, NoDiscardMessage = f.NoDiscardMessage,
+                  UnionBranches = f.UnionBranches.Select(o => (FunctionType)Apply(o)).ToArray(),
+                  Overloads = f.Overloads.Select(o => (FunctionType)Apply(o)).ToArray() },
             _ => type
         };
     }

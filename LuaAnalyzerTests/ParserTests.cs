@@ -112,6 +112,30 @@ public class ParserTests
         Assert.Contains("IfStat", dump);
     }
 
+    [Theory]
+    [InlineData("do a(): end")]
+    [InlineData("if true then a(): else end")]
+    [InlineData("if true then a(): elseif false then end")]
+    [InlineData("repeat a(): until true")]
+    [InlineData("if a(): then end")]
+    [InlineData("while a(): do end")]
+    [InlineData("for i = a():, 10 do end")]
+    [InlineData("for i = 1, a(): do end")]
+    [InlineData("for _, v in a(): do end")]
+    [InlineData("local x = (a():)")]
+    [InlineData("local x = { a(): }")]
+    [InlineData("local x = t[a():]")]
+    public void IncompleteColonIndexEndsAtColon(string code)
+    {
+        var root = LuaParser.Parse(code).Root;
+        var colon = code.IndexOf(':');
+        Assert.Contains(root.Descendants(), node =>
+            node.SyntaxKind == LuaSyntaxKind.IndexExpr &&
+            node.Range.Start <= colon &&
+            node.Range.Start + node.Range.Length == colon + 1);
+        Assert.Equal(code, root.GetText());
+    }
+
     [Fact]
     public void LocalConstAttributeLua54()
     {

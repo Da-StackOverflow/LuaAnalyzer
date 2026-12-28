@@ -166,7 +166,10 @@ public static class SchemaAnnotations
             }
             if(schema["allOf"] is JsonArray branches)
                 foreach(var branch in branches)
+                {
+                    if(branch is JsonValue flag && flag.TryGetValue<bool>(out var allowed) && allowed) continue;
                     if(branch is not JsonObject obj || !ObjectParts(obj,parts,visited)) return false;
+                }
             parts.Add(schema);
             return true;
         }
@@ -204,9 +207,13 @@ public static class SchemaAnnotations
             var union=elements.Distinct().ToArray();
             return union.Length switch {0=>"never[]",1 when !union[0].Contains(' ')=>union[0]+"[]",_=>"("+string.Join(" | ",union)+")[]"};
         }
+        static bool ImpossibleIntersection(JsonObject schema) => schema["allOf"] is JsonArray branches &&
+            branches.Any(branch => branch is JsonValue flag && flag.TryGetValue<bool>(out var value) && !value);
+
         string Describe(JsonNode n,string hint,bool declaration=false)
         {
             if(n is not JsonObject s) return n is JsonValue v && v.TryGetValue<bool>(out var allow) && !allow ? "never" : "any";
+            if (ImpossibleIntersection(s)) return "never";
             if(!declaration && Combined(s)!=null) return Register(hint,s);
             if(s["$ref"] is JsonValue reference)
             {
@@ -219,9 +226,26 @@ public static class SchemaAnnotations
                 if(s[op] is JsonArray options)
                 {
                     if(options.Count==0) return op=="allOf" ? "any" : "never";
-                    var parts=options.Select((o,i)=>Describe(o,hint+"_"+i)).Distinct();
-                    if(op=="allOf") parts=parts.Select(p=>p.Contains(" | ") ? "("+p+")" : p);
-                    return string.Join(op=="allOf"?" & ":" | ",parts);
+                    var parts = new List<string>();
+                    var unconditional = 0;
+                    for (var i = 0; i < options.Count; i++)
+                    {
+                        if (options[i] is JsonValue flag && flag.TryGetValue<bool>(out var accepted))
+                        {
+                            if (accepted) unconditional++;
+                            else if (op == "allOf") return "never";
+                            continue;
+                        }
+                        parts.Add(Describe(options[i], hint + "_" + i));
+                    }
+                    if (op == "oneOf" && unconditional > 1) return "never";
+                    // A single true oneOf branch needs a complement type, which EmmyLua
+                    // cannot express in general. Use a conservative upper bound.
+                    if (op != "allOf" && unconditional > 0) return "any";
+                    if (parts.Count == 0) return op == "allOf" ? "any" : "never";
+                    if (op == "allOf" && parts.Count > 1)
+                        return string.Join(" & ", parts.Distinct().Select(p => p.Contains(" | ") ? "(" + p + ")" : p));
+                    return string.Join(" | ", parts.Distinct());
                 }
             if(s["type"] is JsonArray types)
             {
@@ -258,7 +282,7 @@ public static class SchemaAnnotations
             if(schema is JsonObject obj && obj["description"] is JsonValue desc)
                 foreach(var line in desc.ToString().ReplaceLineEndings("\n").Split('\n')) output.AppendLine("--- "+line);
             var combined=schema is JsonObject candidate ? Combined(candidate) : null;
-            if(schema is JsonObject s && (combined!=null || s["properties"] is JsonObject && (s["type"] is not JsonArray || shapes.Contains(name)) && s["$ref"]==null))
+            if(schema is JsonObject s && !ImpossibleIntersection(s) && (combined!=null || s["properties"] is JsonObject && (s["type"] is not JsonArray || shapes.Contains(name)) && s["$ref"]==null))
             {
                 output.AppendLine("---@class "+name);
                 var parts=combined ?? [s];

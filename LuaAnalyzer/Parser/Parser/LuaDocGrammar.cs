@@ -938,7 +938,7 @@ public static class LuaDocGrammar
         cm = p.Complete(condition);
         if (p.CurrentToken != LuaTokenKind.TkAnd)
         {
-            throw new DocParseException("expected and", p.CurrentTokenRange);
+            throw new DocParseException("expected \"and\"", p.CurrentTokenRange);
         }
 
         var m = p.Precede(cm, LuaSyntaxKind.TypeConditional);
@@ -946,7 +946,7 @@ public static class LuaDocGrammar
         ParseType(p);
         if (p.CurrentToken != LuaTokenKind.TkOr)
         {
-            throw new DocParseException("expected or", p.CurrentTokenRange);
+            throw new DocParseException("expected \"or\"", p.CurrentTokenRange);
         }
 
         p.Bump();

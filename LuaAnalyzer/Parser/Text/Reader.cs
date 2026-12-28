@@ -55,6 +55,16 @@ public sealed class Reader
 
     public char PeekNextChar => _next;
 
+    internal System.Text.Rune CurrentRune =>
+        System.Text.Rune.TryCreate(_current, _next, out var pair) ? pair :
+        System.Text.Rune.TryCreate(_current, out var single) ? single : System.Text.Rune.ReplacementChar;
+
+    internal void BumpRune()
+    {
+        if (char.IsSurrogatePair(_current, _next)) Bump();
+        Bump();
+    }
+
     public SourceRange CurrentRange => new(_validRange.Start + _bufferStart, _bufferLength);
 
     public SourceRange TailRange => _validRange.Moved(_bufferStart + _bufferLength);

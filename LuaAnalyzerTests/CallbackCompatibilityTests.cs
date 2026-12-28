@@ -2,6 +2,49 @@ using LuaAnalyzer.Analysis;
 namespace LuaAnalyzer.Tests;
 public class CallbackCompatibilityTests
 {
+    [Fact]
+    public void IdenticalDisplaysDoNotHideCallableRequirements()
+    {
+        var required = new FunctionType([], [LuaType.Integer]) { Overloads = [new FunctionType([], [LuaType.String])] };
+        var supplied = new FunctionType([], [LuaType.Integer]);
+        Assert.False(TypeCheck.IsAssignable(required, supplied));
+        Assert.False(TypeCheck.IsAssignable(new ObjectType([]) { CallSignature = required }, new ObjectType([])));
+        Assert.True(TypeCheck.IsAssignable(supplied, required));
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    public void StructuralFieldOptionality(bool expectedOptional, bool actualOptional, bool valid)
+    {
+        var target = new ObjectType([new ObjectField("x", LuaType.Number, expectedOptional)]);
+        var source = new ObjectType([new ObjectField("x", LuaType.Integer, actualOptional), new ObjectField("extra", LuaType.String)]);
+        Assert.Equal(valid, TypeCheck.IsAssignable(target, source));
+    }
+
+    [Fact]
+    public void NullableSourcesRequireBothBranches()
+    {
+        var source = new NullableType(LuaType.Integer);
+        Assert.False(TypeCheck.IsAssignable(LuaType.Nil, source));
+        Assert.False(TypeCheck.IsAssignable(LuaType.Number, source));
+        Assert.True(TypeCheck.IsAssignable(new NullableType(LuaType.Number), source));
+        Assert.True(TypeCheck.IsAssignable(LuaType.UnionOf(LuaType.Number, LuaType.Nil), source));
+    }
+
+    [Fact]
+    public void StructuralCompatibilityChecksAllSlots()
+    {
+        var pair = new TupleType([LuaType.Integer, new LiteralType(2L)]);
+        Assert.True(TypeCheck.IsAssignable(new ArrayType(LuaType.Number), pair));
+        Assert.True(TypeCheck.IsAssignable(new TupleType([LuaType.Number, LuaType.Integer]), pair));
+        Assert.False(TypeCheck.IsAssignable(new TupleType([LuaType.Integer]), pair));
+        Assert.False(TypeCheck.IsAssignable(new ArrayType(LuaType.String), pair));
+        Assert.False(TypeCheck.IsAssignable(new ObjectType([new ObjectField("x", LuaType.Number)]), new ObjectType([])));
+    }
+
     [Theory]
     [InlineData("fun(x:number):integer", true)]
     [InlineData("fun(x:string):integer", false)]
