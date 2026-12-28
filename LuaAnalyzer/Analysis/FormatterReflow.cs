@@ -42,6 +42,10 @@ public static partial class LuaFormatter
             if(left==right || !text.AsSpan(n.Start,n.End-n.Start).ContainsAny('\r','\n')) continue;
             if(!eligible) { blocked[left]=Math.Min(right,blocked.GetValueOrDefault(left,int.MaxValue)); continue; }
             if(table && tokens[right].Kind!=TkRightBrace) continue;
+            if(table && layout.TableExpand==Expansion.Auto && n.Parent is { } statement &&
+                statement.SyntaxKind is AssignStat or LocalStat or ReturnStat &&
+                statement.ChildTokens().Any(t=>t.TokenKind==TkComma && t.Start>=n.End))
+            { blocked[left]=right; continue; }
             if(table && layout.TableExpand==Expansion.Auto && (n.Parent?.SyntaxKind is TableFieldAssign or CallArgList ||
                 n.ChildNodes().Any(f=>f.ChildNodes().Any(child=>child.SyntaxKind is TableObjectExpr or TableArrayExpr && text.AsSpan(child.Start,child.End-child.Start).ContainsAny('\r','\n')))) && layout.AlignFields)
             { blocked[left]=right; continue; }
@@ -103,6 +107,22 @@ public static partial class LuaFormatter
             if(tailEnd<0) tailEnd=text.Length;
             if(rhs.End>tailEnd || limit>0 && Columns(text.AsSpan(closeLine,tokens[i-1].Range.End-closeLine))+1+Columns(text.AsSpan(op.Start,tailEnd-op.Start))>limit) continue;
             replacements[i]=" ";
+        }
+        // Keep the call delimiter attached to its final expanded table payload.
+        // The payload itself remains multiline; only the whitespace between closers changes.
+        foreach(var args in tree.Root.DescendantsAndSelf().Where(n=>n.SyntaxKind==CallArgList))
+        {
+            if(layout.CallArgsExpand!=Expansion.Auto || layout.PreferCallArgsLayoutFromSource ||
+                args.Start<first || args.End>last || Protected(args.Start,args.End) ||
+                args.FirstToken(TkLeftParen) is not { } open || args.FirstToken(TkRightParen) is not { } close ||
+                args.ChildNodes().LastOrDefault(n=>n.SyntaxKind!=Comment) is not { SyntaxKind: TableObjectExpr or TableArrayExpr } table ||
+                !offsets.TryGetValue(close.Start,out int i) || i==0 || tokens[i-1].Kind!=TkRightBrace ||
+                tokens[i-1].Range.End!=table.End) continue;
+            if(text.AsSpan(open.End,table.Start-open.End).ContainsAny('\r','\n') ||
+                !text.AsSpan(table.Start,table.End-table.Start).ContainsAny('\r','\n')) continue;
+            var gap=text.AsSpan(table.End,close.Start-table.End);
+            if(gap.Trim().IsEmpty && gap.ContainsAny('\r','\n') && gap.Count('\n')<=1 && gap.Count('\r')<=1)
+                replacements[i]=layout.Spacing.Parens ? " " : "";
         }
         if(replacements.Count==0) return Fallback();
         var edits=replacements.OrderBy(p=>p.Key).Select(p=>new Change(SourceRange.FromStartEnd(tokens[p.Key-1].Range.End,tokens[p.Key].Range.Start),p.Value)).ToArray();

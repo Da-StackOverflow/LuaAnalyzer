@@ -189,6 +189,9 @@ public static partial class LuaFormatter
                     foreach(var item in n.ChildNodes())
                         if(positions.TryGetValue(item.Start,out int i) && i>left && i<right && gaps[i].Token.Kind is not (TkShortComment or TkLongComment)) NewLineAt(i);
                     NewLineAt(right);
+                    if(table && n.Parent?.SyntaxKind==TableFieldAssign && right+1<gaps.Count &&
+                        gaps[right+1].Token.Kind==TkRightBrace && gaps[right+1].Token.Range.Start>=n.End)
+                        NewLineAt(right+1);
                 }
                 if(!layout.PreferChainBreakOnStatementTail || n.SyntaxKind is not (CallExprStat or ReturnStat or LocalStat or AssignStat or TableFieldAssign)) continue;
                 var tail=n.ChildNodes().LastOrDefault(x=>x.SyntaxKind!=Comment);
@@ -204,6 +207,12 @@ public static partial class LuaFormatter
                     var separator=member.ChildTokens().FirstOrDefault(t=>t.TokenKind is TkColon or TkDot);
                     if(separator==null || !positions.TryGetValue(separator.Start,out int i)) break;
                     NewLineAt(i,extra);
+                    if(upstream && n.SyntaxKind==TableFieldAssign && n.Parent is { } enclosing &&
+                        (enclosing.SyntaxKind is TableObjectExpr or TableArrayExpr) && Editable(enclosing.Start,enclosing.End))
+                    {
+                        if(positions.TryGetValue(n.Start,out int fieldStart)) NewLineAt(fieldStart);
+                        if(enclosing.FirstToken(TkRightBrace) is { } brace && positions.TryGetValue(brace.Start,out int braceIndex)) NewLineAt(braceIndex);
+                    }
                     call=receiver;
                 }
             }
@@ -336,7 +345,7 @@ public static partial class LuaFormatter
                     !attachedComparisons.Contains(gaps[i].Token.Range.Start)).ToArray();
                 if(ops.Length>=2 && ops.All(i=>gaps[i].Token.Kind==gaps[ops[0]].Token.Kind))
                 {
-                    var parts=BalancedCuts(new[]{a}.Concat(ops).ToArray(),b,limit,tabSize,gaps,Size,1).ToArray();
+                    var parts=BalancedCuts(new[]{a}.Concat(ops).ToArray(),b,limit,tabSize,gaps,Size,1,preferPackedHead:ops.Length>=3 && gaps[a].Token.Kind!=TkIf).ToArray();
                     if(parts.Length>0) { foreach(int cut in parts) Break(cut,1); a=b; continue; }
                 }
             }

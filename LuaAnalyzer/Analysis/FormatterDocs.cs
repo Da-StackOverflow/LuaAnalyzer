@@ -138,7 +138,17 @@ public static partial class LuaFormatter
         if(result==source) return [];
         var parsed=LuaParser.Parse(result,config);
         if(parsed.Errors.Count>tree.Errors.Count || !Shape(tree.Root).SequenceEqual(Shape(parsed.Root))) return basic;
-        static IEnumerable<(LuaTokenKind,string)> Significant(SyntaxNode root)=>root.DescendantsAndSelf().SelectMany(n=>n.ChildTokens()).Where(t=>t.TokenKind is not (TkWhitespace or TkEndOfLine or TkDocStart or TkDocContinueOr or TkDocTriviaStart)).Select(t=>(t.TokenKind,t.Text.Trim()));
+        static IEnumerable<(LuaTokenKind,string)> Significant(SyntaxNode root)=>root.DescendantsAndSelf().SelectMany(n=>n.ChildTokens()).Where(t=>t.TokenKind is not (TkWhitespace or TkEndOfLine or TkDocStart or TkDocContinueOr or TkDocTriviaStart)).Select(t=>(t.TokenKind,NormalizeDetail(t.TokenKind,t.Text)));
+        static string NormalizeDetail(LuaTokenKind kind,string text)
+        {
+            var trimmed=text.Trim();
+            if(kind!=TkDocDetail) return trimmed;
+            var span=trimmed.AsSpan();
+            if(span.StartsWith("---")) span=span[3..].TrimStart();
+            if(span.IsEmpty || span[0]!='|') return trimmed;
+            int marker=span.Length>1 && span[1] is '+' or '>' ? 2 : 1;
+            return span[..marker].ToString()+" "+span[marker..].TrimStart().ToString();
+        }
         if(!Significant(tree.Root).SequenceEqual(Significant(parsed.Root))) return basic;
         if(basic.Count==0) return edits.Where(e=>source[e.Range.Start..e.Range.End]!=e.Text).ToArray();
         if(selection is { } selected) return [new(selected,result[selected.Start..(result.Length-source.Length+selected.End)])];

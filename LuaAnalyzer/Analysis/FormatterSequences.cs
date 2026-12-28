@@ -46,6 +46,18 @@ public static partial class LuaFormatter
                 if(anchor==null || first+1>=stop || gaps[first+1].First) continue;
                 cuts=cuts.Where(i=>gaps[i-1].Token.Range.Start>=anchor.End).ToArray();
                 if(cuts.Length==0) continue;
+                var tailTable=n.ChildNodes().FirstOrDefault(x=>x.Start>=anchor.End &&
+                    (x.SyntaxKind is TableObjectExpr or TableArrayExpr) &&
+                    source.AsSpan(x.Start,x.End-x.Start).ContainsAny('\r','\n'));
+                if(anchor.SyntaxKind==ClosureExpr && tailTable!=null && positions.TryGetValue(tailTable.Start,out int tableStart))
+                {
+                    int extraIndent=gaps[tableStart].Depth==gaps[first].Depth ? 1 : 0;
+                    line(tableStart,extraIndent);
+                    if(extraIndent>0)
+                        for(int i=tableStart+1;i<stop && gaps[i].Token.Range.Start<tailTable.End;i++)
+                            if(gaps[i].First) line(i,extraIndent);
+                    continue;
+                }
             }
             int extra=call && gaps[cuts[0]].Depth>gaps[first].Depth ? 0 : 1;
             foreach(int cut in cuts) if(gaps[cut].First) line(cut,extra);
@@ -81,7 +93,7 @@ public static partial class LuaFormatter
 
     // Lexicographic cost: avoid overflow, then minimize lines, then raggedness.
     // Cap the search window to keep large generated lists linear in their length.
-    private static IEnumerable<int> BalancedCuts(int[] starts,int stop,int limit,int tab,List<LayoutGap> gaps,Func<int,int> size,int extra)
+    private static IEnumerable<int> BalancedCuts(int[] starts,int stop,int limit,int tab,List<LayoutGap> gaps,Func<int,int> size,int extra,bool preferPackedHead=false)
     {
         int count=starts.Length;
         var prefix=new long[count+1];
@@ -110,7 +122,11 @@ public static partial class LuaFormatter
                 long max=Math.Max(length,widest[j]), min=Math.Min(length,narrowest[j]);
                 var cost=(score[j].excess+Math.Max(0,length-limit),score[j].lines+1,max-min,Math.Max(0,limit-max));
                 // Keep the first candidate on ties, as in the upstream sequence scorer.
-                if(cost.CompareTo(score[i])<0)
+                bool packedHead=preferPackedHead && i==0 && j>next[i] && length<=limit &&
+                    cost.Item1==score[i].excess && cost.Item2==score[i].lines;
+                bool shortHead=preferPackedHead && i==0 && j<next[i] &&
+                    cost.Item1==score[i].excess && cost.Item2==score[i].lines;
+                if(packedHead || !shortHead && cost.CompareTo(score[i])<0)
                 {
                     score[i]=cost; next[i]=j;
                     widest[i]=max; narrowest[i]=min;

@@ -76,7 +76,9 @@ public static partial class LuaFormatter
             return StructuralEdits(source,config,width,spaces,maxLineWidth,layout);
         var unit = spaces ? new string(' ', Math.Clamp(width,1,32)) : "\t";
         var changes = new List<Change>();
-        var root = LuaParser.Parse(source,config).Root;
+        var parsedSource=LuaParser.Parse(source,config);
+        if(parsedSource.HasSyntaxErrors && (layout.RequireFieldSignal || layout.ReflowMultiline)) return [];
+        var root=parsedSource.Root;
         if(layout.RequireFieldSignal || layout.ReflowMultiline)
         {
             // The upstream formatter leaves a parenthesized tail containing a
@@ -121,6 +123,16 @@ public static partial class LuaFormatter
                     layout.ExpandLambdaCalls && argument.SyntaxKind==LuaSyntaxKind.ClosureExpr) continue;
                 sharedCalls.Add(open.Start); sharedCalls.Add(close.Start);
             }
+        var preserveLambdaGap=new HashSet<int>();
+        if(layout.RequireFieldSignal || layout.ReflowMultiline)
+            foreach(var closure in root.DescendantsAndSelf().Where(n=>n.SyntaxKind==LuaSyntaxKind.ClosureExpr))
+            {
+                var owner=closure.Parent;
+                if(owner?.SyntaxKind is not (LuaSyntaxKind.ReturnStat or LuaSyntaxKind.LocalStat or LuaSyntaxKind.AssignStat) ||
+                    !owner.ChildTokens().Any(t=>t.TokenKind==TkComma && t.Start>=closure.End) ||
+                    !source.AsSpan(closure.Start,closure.End-closure.Start).ContainsAny('\r','\n')) continue;
+                if(closure.FirstChild(LuaSyntaxKind.ParamList)?.FirstToken(TkLeftParen) is { } paren) preserveLambdaGap.Add(paren.Start);
+            }
         var parameters=root.DescendantsAndSelf().Where(n=>n.SyntaxKind==LuaSyntaxKind.ParamList)
             .Select(n=>n.FirstToken(TkLeftParen)).Where(t=>t!=null).Select(t=>t.Start).ToHashSet();
         var ternaryColons=new HashSet<int>();
@@ -150,6 +162,19 @@ public static partial class LuaFormatter
             TkPlus or TkMinus or TkMul or TkDiv or TkIDiv or TkPow or TkMod => !spacing.Math && operators.Contains(offset),
             _=>false
         };
+        // Empty lines between consecutive block terminators are not statement separators.
+        var adjacentEnds=new HashSet<int>();
+        if(layout.RequireFieldSignal || layout.ReflowMultiline)
+        {
+            LuaTokenData? previous=null;
+            foreach(var item in tokens)
+            {
+                if(item.Kind is TkWhitespace or TkEndOfLine) continue;
+                if(item.Kind==TkEnd && previous is { Kind: TkEnd } precedingEnd)
+                    adjacentEnds.Add(precedingEnd.Range.Start);
+                previous=item;
+            }
+        }
         int depth=0, end=0, blankLines=0;
         bool prefix=false;
         LuaTokenKind prev=LuaTokenKind.None;
@@ -187,7 +212,7 @@ public static partial class LuaFormatter
             }
             if (kind is TkEndOfLine)
             {
-                bool excess=prev==LuaTokenKind.None && ++blankLines > Math.Max(0,layout.MaxBlankLines);
+                bool excess=prev==LuaTokenKind.None && ++blankLines > (adjacentEnds.Contains(previousStart) ? 0 : Math.Max(0,layout.MaxBlankLines));
                 if (excess) Replace(end,token.Range.End,"");
                 else
                 {
@@ -211,16 +236,22 @@ public static partial class LuaFormatter
                 spacing.Parens && (prev==TkLeftParen || kind==TkRightParen) ||
                 spacing.Braces && (prev==TkLeftBrace || kind==TkRightBrace) ||
                 spacing.Brackets && (prev==TkLeftBracket || kind==TkRightBracket) ? " " :
+                prev==TkFunction && preserveLambdaGap.Contains(start) ? gap :
                 parameters.Contains(start) ? ((prev==TkFunction ? spacing.Lambda : spacing.Function) ? " " : "") :
                 calls.Contains(start) ? (spacing.Call ? " " : "") :
                 tightAfter.Contains(previousStart) || tightBefore.Contains(start) ? "" :
                 ternaryColons.Contains(start) || ternaryColons.Contains(previousStart) ? " " :
                 shortArrows.Contains(start) || shortArrows.Contains(previousStart) ? " " :
+                prev==TkMinus && unary.Contains(previousStart) && gap.Length>0 &&
+                    (layout.RequireFieldSignal || layout.ReflowMultiline) && (kind is TkInt or TkFloat) ? " " :
                 Compact(prev,previousStart) || Compact(kind,start) ? "" :
                 prefix || prev is TkLeftParen or TkLeftBrace or TkLeftBracket or TkDot or TkColon or TkSafeNavigation ||
                 kind is TkComma or TkSemicolon or TkRightParen or TkRightBrace or TkRightBracket or TkDot or TkColon or TkSafeNavigation ? "" :
                 kind is TkLeftParen or TkLeftBracket && prev is TkName or TkFunction or TkRightParen or TkRightBracket ? "" : " ";
-            if (prev == LuaTokenKind.None && operators.Contains(start)) desired += unit;
+            bool afterStandaloneComment=prev==LuaTokenKind.None && (layout.RequireFieldSignal || layout.ReflowMultiline) &&
+                previousStart>=0 && source.AsSpan(previousStart).StartsWith("--",StringComparison.Ordinal) &&
+                source.AsSpan(source.LastIndexOfAny(['\r','\n'],previousStart)+1,previousStart-source.LastIndexOfAny(['\r','\n'],previousStart)-1).Trim().IsEmpty;
+            if (prev == LuaTokenKind.None && operators.Contains(start) && !afterStandaloneComment) desired += unit;
             if (gap.All(c=>c is ' ' or '\t')) gaps.Add(new(end,token,depth,desired,prev == LuaTokenKind.None));
             if (!sharedCalls.Contains(start) && (kind is TkThen or TkDo or TkRepeat or TkElse or TkLeftBrace or TkLeftParen or TkLeftBracket || functionBodies.Contains(start))) depth++;
             prefix=unary.Contains(start);

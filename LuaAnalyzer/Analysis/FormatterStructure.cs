@@ -73,7 +73,7 @@ public static partial class LuaFormatter
             var anchors=new List<(int Pos,int Parent,bool Field)>();
             foreach(var n in tree.Root.DescendantsAndSelf())
             {
-                if(stage==0 && !layout.PreserveSemicolon && (layout.RequireFieldSignal || layout.ReflowMultiline) && n.SyntaxKind==EmptyStat &&
+                if(stage==0 && (layout.RequireFieldSignal || layout.ReflowMultiline) && n.SyntaxKind==EmptyStat &&
                     n.FirstToken(TkSemicolon) is { } empty && index.TryGetValue(empty.Start,out int e) && e+1<tokens.Length &&
                     tokens[e+1].Kind is TkEnd or TkElse or TkElseIf or TkUntil) Remove(e);
                 if(stage==0 && !layout.PreserveSemicolon && n.Parent?.SyntaxKind==Block && n.SyntaxKind!=EmptyStat && n.FirstToken(TkSemicolon) is { } semi && index.TryGetValue(semi.Start,out int si))
@@ -110,6 +110,12 @@ public static partial class LuaFormatter
                     int i=index[right.Start]-1;
                     while(i>=0 && Comment(i)) i--;
                     if(i<0 || Start(i)<=open.Start) continue;
+                    // Preserve an explicit terminal separator on an expanded value
+                    // followed by another value in a statement list.
+                    if((layout.RequireFieldSignal || layout.ReflowMultiline) && layout.TableSeparator==null && n.Parent is { } statement &&
+                        statement.SyntaxKind is AssignStat or LocalStat or ReturnStat &&
+                        statement.ChildTokens().Any(t=>t.TokenKind==TkComma && t.Start>=n.End) &&
+                        text.AsSpan(open.End,right.Start-open.End).ContainsAny('\r','\n')) continue;
                     bool wanted=mode==Separator.Always || mode==Separator.Multiline && text.AsSpan(open.Start,right.Start-open.Start).ContainsAny('\n','\r');
                     if(tokens[i].Kind is TkComma or TkSemicolon)
                     {
