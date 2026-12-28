@@ -13,6 +13,9 @@ public class LayoutInteractionTests
     [InlineData("run(function ()\n    work()\nend)\n","run(function ()\n    work()\nend)\n")]
     [InlineData("local n = value--[[note]] + 3\n","local n = value--[[note]] + 3\n")]
     [InlineData("-- fmt: off\nif x then a() else b() end\n-- fmt: on\n","-- fmt: off\nif x then a() else b() end\n-- fmt: on\n")]
+    [InlineData("-- fmt: off\n---@type table < string, number >\nlocal x=1 --keep\n-- fmt: on\n---@type table < string, number >\nlocal y=2\n","-- fmt: off\n---@type table < string, number >\nlocal x=1 --keep\n-- fmt: on\n---@type table<string, number>\nlocal y = 2\n")]
+    [InlineData("-- fmt: off\nlocal a={\n    1,\n    2\n}\n-- fmt: on\nlocal b = {\n    3,\n    4\n}\n","-- fmt: off\nlocal a={\n    1,\n    2\n}\n-- fmt: on\nlocal b = { 3, 4 }\n")]
+    [InlineData("local marker = \"fmt: off\"\nlocal a = { 1, }\n","local marker = \"fmt: off\"\nlocal a = { 1 }\n")]
     public void PreserveSemantics(string source,string expected) => NestedArguments(120,source,expected);
 
     [Theory]

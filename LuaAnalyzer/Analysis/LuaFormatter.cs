@@ -34,6 +34,32 @@ public static partial class LuaFormatter
         internal bool AcrossComments { get; init; }
         public SpacingOptions Spacing { get; init; } = new();
     }
+    private static (List<(int Start,int End)> Ranges,bool Unclosed) FormattingDisabledRanges(string source,IEnumerable<LuaTokenData> tokens)
+    {
+        var ranges=new List<(int Start,int End)>();
+        var disabled=new Dictionary<int,int>();
+        int level=0;
+        foreach(var token in tokens)
+        {
+            if(level>0 && token.Kind is TkEnd or TkUntil or TkElse or TkElseIf or TkRightBrace)
+            {
+                if(disabled.Remove(level,out int start)) ranges.Add((start,token.Range.Start));
+                level--;
+            }
+            if(token.Kind is TkThen or TkElse or TkDo or TkFunction or TkRepeat or TkLeftBrace) level++;
+            if(token.Kind!=TkShortComment || token.Range.Length<2) continue;
+            var body=source.AsSpan(token.Range.Start+2,token.Range.Length-2).TrimStart();
+            if(!body.StartsWith("fmt:",StringComparison.Ordinal)) continue;
+            body=body[4..].TrimStart();
+            int boundary=body.IndexOfAny(' ','\t');
+            if(boundary>=0) body=body[..boundary];
+            if(body.SequenceEqual("off")) disabled.TryAdd(level,token.Range.Start);
+            else if(body.SequenceEqual("on") && disabled.Remove(level,out int begin)) ranges.Add((begin,token.Range.End));
+        }
+        foreach(int begin in disabled.Values) ranges.Add((begin,source.Length));
+        return (ranges,disabled.Count>0);
+    }
+
     public static IReadOnlyList<Change> Edits(string source, ParserConfig config = null, int width = 4, bool spaces = true, SourceRange? selection = null, int maxLineWidth = 120, Layout layout = null)
     {
         config ??= ParserConfig.Default;
@@ -44,39 +70,13 @@ public static partial class LuaFormatter
             return CommentEdits(source,config,width,spaces,selection,maxLineWidth,layout);
         if(layout.ReflowMultiline && source.AsSpan().ContainsAny('\r','\n'))
             return ReflowEdits(source,config,width,spaces,selection,maxLineWidth,layout);
-        if (selection == null && layout != null && NeedsStructure(layout) && !source.Contains("fmt:", StringComparison.Ordinal))
+        var tokens = new LuaLexer(source,config.LexerConfig).Tokenize();
+        var (protectedRanges,unclosed)=FormattingDisabledRanges(source,tokens);
+        if(selection==null && NeedsStructure(layout) && protectedRanges.Count==0)
             return StructuralEdits(source,config,width,spaces,maxLineWidth,layout);
         var unit = spaces ? new string(' ', Math.Clamp(width,1,32)) : "\t";
-        var tokens = new LuaLexer(source,config.LexerConfig).Tokenize();
         var changes = new List<Change>();
         var root = LuaParser.Parse(source,config).Root;
-        var protectedRanges = new List<(int Start,int End)>();
-        var disabled = new Dictionary<int,int>();
-        int level = 0;
-        foreach (var comment in tokens)
-        {
-            if (comment.Kind is TkEnd or TkUntil or TkElse or TkElseIf)
-            {
-                if (level > 0 && disabled.Remove(level,out int first)) protectedRanges.Add((first,comment.Range.Start));
-                level = Math.Max(0,level-1);
-            }
-            if (comment.Kind is TkThen or TkElse or TkDo or TkFunction or TkRepeat or TkLeftBrace) level++;
-            if (comment.Kind == TkRightBrace && level > 0)
-            {
-                if (disabled.Remove(level,out int first)) protectedRanges.Add((first,comment.Range.Start));
-                level--;
-            }
-            if (comment.Kind != TkShortComment || comment.Range.Length < 2) continue;
-            var body = source.AsSpan(comment.Range.Start+2,comment.Range.Length-2).TrimStart();
-            if (!body.StartsWith("fmt:")) continue;
-            body = body[4..].TrimStart();
-            int boundary = body.IndexOfAny(' ','\t');
-            if (boundary >= 0) body = body[..boundary];
-            if (body is not ("off" or "on")) continue;
-            if (body.SequenceEqual("off")) disabled.TryAdd(level,comment.Range.Start);
-            else if (disabled.Remove(level,out int begin)) protectedRanges.Add((begin,comment.Range.End));
-        }
-        foreach (var begin in disabled.Values) protectedRanges.Add((begin,source.Length));
         if(layout.RequireFieldSignal || layout.ReflowMultiline)
         {
             // The upstream formatter leaves a parenthesized tail containing a
@@ -132,7 +132,7 @@ public static partial class LuaFormatter
         var calls=root.DescendantsAndSelf().Where(n=>n.SyntaxKind==LuaSyntaxKind.CallArgList)
             .Select(n=>n.FirstToken(TkLeftParen)).Where(t=>t!=null).Select(t=>t.Start).ToHashSet();
         var newline=layout.Newline ?? (source.Contains("\r\n") ? "\r\n" : source.Contains('\n') ? "\n" : source.Contains('\r') ? "\r" : Environment.NewLine);
-        bool manageTail=layout.FinalNewline.HasValue && selection==null && disabled.Count==0;
+        bool manageTail=layout.FinalNewline.HasValue && selection==null && !unclosed;
         bool Compact(LuaTokenKind k,int offset) => k switch
         {
             TkAssign => !spacing.Assign,

@@ -30,6 +30,20 @@ public class AutoReflowTests
         Assert.Equal(expected,LuaFormatter.Format(input,maxLineWidth:limit,layout:settings.Layout));
         Assert.Empty(LuaFormatter.Edits(expected,maxLineWidth:limit,layout:settings.Layout));
     }
+    [Theory]
+    [InlineData("x=1\r\n", "\r\ny=2")]
+    [InlineData("-- 😀\n", "\n-- 尾部")]
+    public void SelectedNestedCallKeepsSurroundingText(string prefix,string suffix)
+    {
+        const string call="outer(inner(\n    a,\n    b\n))";
+        var layout=new LuaFormatter.Layout { ReflowMultiline=true };
+        var input=prefix+call+suffix;
+        var range=new SourceRange(prefix.Length,call.Length);
+        var edits=LuaFormatter.Edits(input,selection:range,layout:layout);
+        Assert.All(edits,e=>Assert.True(e.Range.Start>=range.Start && e.Range.End<=range.End));
+        Assert.Equal(prefix+"outer(inner(a, b))"+suffix,LuaFormatter.Format(input,selection:range,layout:layout));
+    }
+
     [Fact] public void SelectedCall()
     {
         const string call="f(\n    a,\n    b\n)";

@@ -20,38 +20,27 @@ public static partial class LuaFormatter
         var pipes=nodes.Where(n=>n.SyntaxKind==TypeBinary).SelectMany(n=>n.ChildTokens()).Where(t=>t.Text=="|").Select(t=>t.Start).ToHashSet();
         var rows=new List<DocRow>();
         var changed=new Dictionary<int,string>();
-        var off=new HashSet<int>();
-        int depth=0,group=0,prior=-1,alias=-1;
+        int group=0,prior=-1,alias=-1;
         bool fence=false;
         var tokens=new LuaLexer(text,config.LexerConfig).Tokenize();
+        var (off,_)=FormattingDisabledRanges(text,tokens);
         var original=new LuaLexer(source,config.LexerConfig).Tokenize().Where(t=>t.Kind==TkShortComment).ToArray();
         int ordinal=0;
         foreach(var token in tokens)
         {
-            if(token.Kind is TkEnd or TkUntil or TkElse or TkElseIf or TkRightBrace) {if(depth>0) off.Remove(depth--);}
-            if(token.Kind is TkThen or TkElse or TkDo or TkRepeat or TkLeftBrace or TkFunction) depth++;
             if(token.Kind!=TkShortComment) continue;
             if(ordinal>=original.Length) return basic;
             var span=original[ordinal++].Range;
             int a=token.Range.Start,b=token.Range.End;
             var raw=text[a..b];
-            if(!raw.StartsWith("---",StringComparison.Ordinal))
-            {
-                if(raw.StartsWith("--",StringComparison.Ordinal) && raw[2..].TrimStart().StartsWith("fmt:",StringComparison.Ordinal))
-                {
-                    var command=raw[2..].TrimStart()[4..].TrimStart().Split([' ','\t'])[0];
-                    if(command=="off") off.Add(depth);
-                    if(command=="on") off.Remove(depth);
-                }
-                continue;
-            }
+            if(!raw.StartsWith("---",StringComparison.Ordinal)) continue;
             int line=text.LastIndexOfAny(['\n','\r'],a)+1;
             if(!text.AsSpan(line,a-line).Trim().IsEmpty) continue;
             if(prior<0 || text[prior..line].ReplaceLineEndings("\n")!="\n") {group++; alias=-1; fence=false;}
             prior=b;
             var body=raw[3..].TrimStart(' ','\t');
             if(body.StartsWith("```",StringComparison.Ordinal) || body.StartsWith("~~~",StringComparison.Ordinal)) {fence=!fence;continue;}
-            if(fence || off.Count!=0 || selection is { } range && (span.Start<range.Start || span.End>range.End)) continue;
+            if(fence || off.Any(r=>a<r.End && b>r.Start) || selection is { } range && (span.Start<range.Start || span.End>range.End)) continue;
             if(body.StartsWith('|') && alias>=0 && (settings.Aliases || layout.Comments.DescriptionSpace.HasValue))
             {
                 int hash=DescriptionHash(body);
@@ -98,7 +87,14 @@ public static partial class LuaFormatter
                 var type=node.ChildNodes().LastOrDefault(n=>n.SyntaxKind.ToString().StartsWith("Type",StringComparison.Ordinal));
                 if(type==null || type.Start<=start || type.Start>=split) continue;
                 int boundary=type.Start;
-                while(boundary>start && text[boundary-1]=='(') boundary--;
+                // Some grouped types start at their inner node; recover the
+                // opening parentheses even when the source pads their interior.
+                for(int i=boundary-1;i>=start;i--)
+                {
+                    if(text[i] is ' ' or '\t') continue;
+                    if(text[i]!='(') break;
+                    boundary=i;
+                }
                 name=text[start..boundary].Trim();
                 if(name.EndsWith('?')) name=name[..^1].TrimEnd()+"?";
                 start=boundary;

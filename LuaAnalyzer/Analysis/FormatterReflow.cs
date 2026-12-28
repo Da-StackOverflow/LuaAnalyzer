@@ -22,8 +22,8 @@ public static partial class LuaFormatter
         var blocked=new Dictionary<int,int>();
         var replacements=new Dictionary<int,string>();
         var candidates=new List<(int Left,int Right)>();
-        // A directive can span multiple expressions. Keep the whole document on the normal path in this case.
-        if(tokens.Any(t=>t.Kind==TkShortComment && text.AsSpan(t.Range.Start+2,t.Range.Length-2).TrimStart().StartsWith("fmt:"))) return Fallback();
+        var (disabled,_)=FormattingDisabledRanges(text,tokens);
+        bool Protected(int start,int end)=>disabled.Any(r=>start<r.End && end>r.Start);
         foreach(var n in tree.Root.DescendantsAndSelf())
         {
             bool table=n.SyntaxKind is TableObjectExpr or TableArrayExpr;
@@ -57,6 +57,7 @@ public static partial class LuaFormatter
             while(a>0 && (!Multiline(a) || replacements.ContainsKey(a))) a--;
             while(b+1<tokens.Length && (!Multiline(b+1) || replacements.ContainsKey(b+1))) b++;
             int start=tokens[a].Range.Start;
+            if(Protected(start,tokens[b].Range.End)) continue;
             int line=text.LastIndexOfAny(['\r','\n'],start)+1;
             int columns=Columns(text.AsSpan(line,start-line));
             var pending=new List<(int Index,string Gap)>();
@@ -72,7 +73,7 @@ public static partial class LuaFormatter
                 var prev=tokens[i-1];
                 var gap=text.AsSpan(prev.Range.End,t.Range.Start-prev.Range.End);
                 if(!gap.ContainsAny('\r','\n')) { columns+=Columns(gap); continue; }
-                if(gap.Count('\n')>1 || gap.Count('\r')>1) { safe=false; break; }
+                if(prev.Range.End<first || t.Range.Start>last || gap.Count('\n')>1 || gap.Count('\r')>1) { safe=false; break; }
                 string join=(prev.Kind,t.Kind) switch {
                     (TkLeftParen,TkRightParen) or (TkLeftBrace,TkRightBrace)=>"",
                     (TkLeftParen,_) or (_,TkRightParen)=>layout.Spacing.Parens ? " " : "",
@@ -90,7 +91,7 @@ public static partial class LuaFormatter
         foreach(var n in tree.Root.DescendantsAndSelf().Where(n=>n.SyntaxKind==BinaryExpr))
         {
             if(!layout.PreferBinaryChainOperandPerLine && LegacyBooleanComparison(n) ||
-                n.Start<first || n.End>last || n.ChildNodes().Where(x=>x.SyntaxKind!=Comment).ToArray() is not [var lhs,var rhs] ||
+                n.Start<first || n.End>last || Protected(n.Start,n.End) || n.ChildNodes().Where(x=>x.SyntaxKind!=Comment).ToArray() is not [var lhs,var rhs] ||
                 lhs.SyntaxKind!=CallExpr || rhs.SyntaxKind is not (LiteralExpr or NameExpr) ||
                 !text.AsSpan(lhs.Start,lhs.End-lhs.Start).ContainsAny('\r','\n')) continue;
             var op=n.ChildTokens().FirstOrDefault(t=>t.TokenKind is TkEq or TkNe or TkLt or TkLe or TkGt or TkGe);
@@ -113,6 +114,9 @@ public static partial class LuaFormatter
         int suffix=text.Length-last;
         var range=selection ?? new SourceRange(0,source.Length);
         var final=Format(packed,config,width,spaces,selection.HasValue ? SourceRange.FromStartEnd(first,packed.Length-suffix) : null,limit,plain);
+        if(selection.HasValue && (final.Length<first+suffix ||
+            !final.AsSpan(0,first).SequenceEqual(source.AsSpan(0,first)) ||
+            !final.AsSpan(final.Length-suffix).SequenceEqual(source.AsSpan(source.Length-suffix)))) return Fallback();
         if(final==source) return [];
         return [new(range,final[first..(final.Length-suffix)])];
     }

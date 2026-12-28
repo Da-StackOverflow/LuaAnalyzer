@@ -43,15 +43,9 @@ public static partial class LuaFormatter
                 foreach(var row in group.Where(r=>r.column<column)) edits.Add(new(new SourceRange(row.start,0),new string(' ',column-row.column)));
             group.Clear();
         }
-        var disabled=new HashSet<int>();
-        int level=0;
+        var (disabled,_)=FormattingDisabledRanges(text,tokens);
         foreach(var token in tokens)
         {
-            if(token.Kind is TkEnd or TkUntil or TkElse or TkElseIf or TkRightBrace)
-            {
-                if(level>0) disabled.Remove(level--);
-            }
-            if(token.Kind is TkThen or TkElse or TkDo or TkFunction or TkRepeat or TkLeftBrace) level++;
             if(token.Kind!=TkShortComment) continue;
             int start=token.Range.Start,end=token.Range.End;
             var original=originals[ordinal++].Range;
@@ -60,12 +54,9 @@ public static partial class LuaFormatter
             var body=raw[2..].TrimStart();
             if(body.StartsWith("fmt:",StringComparison.Ordinal))
             {
-                string directive=body[4..].TrimStart().Split([' ','\t'])[0];
-                if(directive=="off") disabled.Add(level);
-                if(directive=="on") disabled.Remove(level);
                 Flush(); continue;
             }
-            if(disabled.Count>0 || selection is { } range && (original.Start<range.Start || original.End>range.End)) {Flush();continue;}
+            if(disabled.Any(r=>start<r.End && end>r.Start) || selection is { } range && (original.Start<range.Start || original.End>range.End)) {Flush();continue;}
             int begin=text.LastIndexOfAny(['\r','\n'],start)+1;
             int number=LineNumber(begin);
             if(number!=line+1) Flush();
