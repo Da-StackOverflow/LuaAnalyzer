@@ -85,7 +85,9 @@ public static partial class LuaFormatter
         }
         for(int i=count-1;i>=0;i--)
         {
-            int adjust=i==0 ? 0 : (gaps[starts[i]].Depth+extra)*tab-gaps[starts[i]].Space.Length;
+            var leading=gaps[starts[i]].Space;
+            int leadingWidth=leading.Count(c=>c is not ('\r' or '\n'))+leading.Count(c=>c=='\t')*(tab-1);
+            int adjust=i==0 ? 0 : Math.Min(256,gaps[starts[i]].Depth+extra)*tab-leadingWidth;
             score[i]=(long.MaxValue,int.MaxValue,long.MaxValue,long.MaxValue);
             for(int j=i+1;j<=Math.Min(count,i+128);j++)
             {

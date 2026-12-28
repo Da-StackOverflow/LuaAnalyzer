@@ -85,6 +85,24 @@ public static partial class LuaFormatter
             if(!safe || limit>0 && columns>limit) continue;
             foreach(var (i,gap) in pending) replacements[i]=gap;
         }
+        // A multiline operand need not be flattened to join a short comparison
+        // tail: only the closing line and the operator's whitespace are involved.
+        foreach(var n in tree.Root.DescendantsAndSelf().Where(n=>n.SyntaxKind==BinaryExpr))
+        {
+            if(!layout.PreferBinaryChainOperandPerLine && LegacyBooleanComparison(n) ||
+                n.Start<first || n.End>last || n.ChildNodes().Where(x=>x.SyntaxKind!=Comment).ToArray() is not [var lhs,var rhs] ||
+                lhs.SyntaxKind!=CallExpr || rhs.SyntaxKind is not (LiteralExpr or NameExpr) ||
+                !text.AsSpan(lhs.Start,lhs.End-lhs.Start).ContainsAny('\r','\n')) continue;
+            var op=n.ChildTokens().FirstOrDefault(t=>t.TokenKind is TkEq or TkNe or TkLt or TkLe or TkGt or TkGe);
+            if(op==null || !offsets.TryGetValue(op.Start,out int i) || i==0 || tokens[i-1].Kind!=TkRightParen) continue;
+            var gap=text.AsSpan(tokens[i-1].Range.End,op.Start-tokens[i-1].Range.End);
+            if(!gap.Trim().IsEmpty || !Multiline(i) || gap.Count('\n')>1 || gap.Count('\r')>1) continue;
+            int closeLine=text.LastIndexOfAny(['\r','\n'],tokens[i-1].Range.Start)+1;
+            int tailEnd=text.IndexOfAny(['\r','\n'],op.Start);
+            if(tailEnd<0) tailEnd=text.Length;
+            if(rhs.End>tailEnd || limit>0 && Columns(text.AsSpan(closeLine,tokens[i-1].Range.End-closeLine))+1+Columns(text.AsSpan(op.Start,tailEnd-op.Start))>limit) continue;
+            replacements[i]=" ";
+        }
         if(replacements.Count==0) return Fallback();
         var edits=replacements.OrderBy(p=>p.Key).Select(p=>new Change(SourceRange.FromStartEnd(tokens[p.Key-1].Range.End,tokens[p.Key].Range.Start),p.Value)).ToArray();
         var packed=Apply(text,edits);

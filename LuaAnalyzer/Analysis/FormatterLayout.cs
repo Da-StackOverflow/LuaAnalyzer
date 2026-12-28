@@ -46,6 +46,11 @@ public static partial class LuaFormatter
         }
     }
 
+    private static bool LegacyBooleanComparison(SyntaxNode n) => n.SyntaxKind==BinaryExpr &&
+        n.Parent is { SyntaxKind: BinaryExpr } parent && parent.ChildTokens().Any(t=>t.TokenKind is TkAnd or TkOr) &&
+        parent.ChildNodes().FirstOrDefault(c=>c.SyntaxKind!=Comment)?.Start<n.Start &&
+        n.ChildTokens().Any(t=>t.TokenKind is TkEq or TkNe or TkLt or TkLe or TkGt or TkGe);
+
     private static void WrapLines(string source,SyntaxNode root,List<LayoutGap> gaps,HashSet<int> operators,
         string unit,int width,int limit,SourceRange? selection,List<(int Start,int End)> disabled,Layout layout)
     {
@@ -72,6 +77,18 @@ public static partial class LuaFormatter
             gaps[i].First=true;
         }
         bool upstream=layout.ReflowMultiline || layout.RequireFieldSignal;
+        var attachedComparisons=new HashSet<int>();
+        if(upstream)
+            foreach(var expression in root.DescendantsAndSelf().Where(n=>n.SyntaxKind==BinaryExpr))
+            {
+                if(expression.ChildNodes().Where(n=>n.SyntaxKind!=Comment).ToArray() is not [var left,var right] ||
+                    left.SyntaxKind!=CallExpr || right.SyntaxKind is not (LiteralExpr or NameExpr) ||
+                    !source.AsSpan(left.Start,left.End-left.Start).ContainsAny('\r','\n') ||
+                    right.Start<left.End || source.AsSpan(left.End,right.End-left.End).ContainsAny('\r','\n') || right.End-right.Start>16) continue;
+                var op=expression.ChildTokens().FirstOrDefault(t=>t.TokenKind is TkEq or TkNe or TkLt or TkLe or TkGt or TkGe);
+                if(op!=null) attachedComparisons.Add(op.Start);
+            }
+        var legacyBooleanTails=new Dictionary<int,int>();
         if(upstream || layout.PreferCallArgsLayoutFromSource || layout.PreferTableLayoutFromSource || layout.PreferChainBreakOnStatementTail)
         {
             var positions=gaps.Select((g,i)=>(g.Token.Range.Start,i)).ToDictionary(x=>x.Start,x=>x.i);
@@ -86,6 +103,25 @@ public static partial class LuaFormatter
                     gaps[i].Space=prefix+string.Concat(Enumerable.Repeat(unit,Math.Min(256,gaps[i].Depth+extra)));
                 }
             }
+            if(upstream && !layout.PreferBinaryChainOperandPerLine)
+                foreach(var expr in root.DescendantsAndSelf().Where(LegacyBooleanComparison))
+                {
+                    var lhs=expr.ChildNodes().FirstOrDefault(n=>n.SyntaxKind!=Comment);
+                    if(lhs?.SyntaxKind!=CallExpr || !Editable(expr.Parent.Start,expr.Parent.End) ||
+                        lhs.FirstChild(CallArgList) is not { } args || args.FirstToken(TkLeftParen) is not { } open ||
+                        args.FirstToken(TkRightParen) is not { } close || !positions.TryGetValue(open.Start,out int start) ||
+                        !positions.TryGetValue(close.Start,out int stop) || stop<=start+1) continue;
+                    var op=expr.ChildTokens().FirstOrDefault(t=>operators.Contains(t.Start));
+                    if(op==null || !positions.TryGetValue(op.Start,out int comparison) || comparison<=stop) continue;
+                    legacyBooleanTails[open.Start]=comparison;
+                    if(!Enumerable.Range(start+1,stop-start).Any(i=>gaps[i].First)) continue;
+                    for(int i=start+1;i<=stop;i++)
+                    {
+                        gaps[i].Depth++;
+                        if(gaps[i].First) gaps[i].Space+=unit;
+                    }
+                    NewLineAt(comparison,2);
+                }
             if(upstream && !layout.PreferChainBreakOnStatementTail)
                 RestoreExplicitChainIndent(root,gaps,positions,unit,Editable);
             if(upstream) PlanSequences(root,gaps,positions,limit,tabSize,Size,NewLineAt,Editable,source);
@@ -121,7 +157,8 @@ public static partial class LuaFormatter
                     n.DescendantsAndSelf().Any(x=>x.SyntaxKind==Comment && x.Parent?.Start==n.Start)) forced=true;
                 if(upstream && n.SyntaxKind==CallArgList && n.FirstChild(ClosureExpr) is { } callback)
                 {
-                    if(layout.SimpleLambda==LambdaStyle.Never) forced=true;
+                    if(layout.SimpleLambda==LambdaStyle.Never || layout.ExpandLambdaCalls &&
+                        source.AsSpan(callback.Start,callback.End-callback.Start).ContainsAny('\r','\n')) forced=true;
                     if(n.FirstToken(TkRightParen) is { } closeCall && positions.TryGetValue(closeCall.Start,out int closePos) &&
                         positions.TryGetValue(callback.Start,out int fnPos) && n.ChildNodes().FirstOrDefault()?.Start!=callback.Start &&
                         source.AsSpan(callback.Start,callback.End-callback.Start).ContainsAny('\r','\n') && Editable(n.Start,n.End))
@@ -264,8 +301,10 @@ public static partial class LuaFormatter
                 while(close<b && gaps[close].Token.Range.Start<group.End) close++;
                 if(close>=b || close==i+1 || gaps[close].Token.Range.Start!=group.End) continue;
                 if(group.Mode == Expansion.Never || group.Mode == Expansion.Auto && (!overflow || Length(a,close+1)<=limit && close+1<b)) continue;
-                Break(i+1);
-                Break(close);
+                bool legacy=legacyBooleanTails.TryGetValue(gaps[i].Token.Range.Start,out int comparison) && comparison<b;
+                Break(i+1,legacy ? 1 : 0);
+                Break(close,legacy ? 1 : 0);
+                if(legacy) Break(comparison,2);
                 bool packArray=group.Table && (layout.RequireFieldSignal || layout.ReflowMultiline) && !layout.AlignFields &&
                     !Enumerable.Range(i+1,close-i-1).Any(k=>gaps[k].Token.Kind==TkAssign);
                 int line=i+1, field=line;
@@ -285,7 +324,8 @@ public static partial class LuaFormatter
             if(split) continue;
             if(upstream && overflow)
             {
-                var ops=Enumerable.Range(a+1,b-a-1).Where(i=>gaps[i].Depth==gaps[a].Depth && operators.Contains(gaps[i].Token.Range.Start)).ToArray();
+                var ops=Enumerable.Range(a+1,b-a-1).Where(i=>gaps[i].Depth==gaps[a].Depth && operators.Contains(gaps[i].Token.Range.Start) &&
+                    !attachedComparisons.Contains(gaps[i].Token.Range.Start)).ToArray();
                 if(ops.Length>=2 && ops.All(i=>gaps[i].Token.Kind==gaps[ops[0]].Token.Kind))
                 {
                     var parts=BalancedCuts(new[]{a}.Concat(ops).ToArray(),b,limit,tabSize,gaps,Size,1).ToArray();
@@ -297,7 +337,7 @@ public static partial class LuaFormatter
             (int Depth,int Priority) rank=(int.MaxValue,int.MaxValue);
             for(int i=a;i<b;i++)
             {
-                if(i>a && operators.Contains(gaps[i].Token.Range.Start))
+                if(i>a && operators.Contains(gaps[i].Token.Range.Start) && !attachedComparisons.Contains(gaps[i].Token.Range.Start))
                 {
                     var candidate=(gaps[i].Depth,LuaOperators.ToBinaryOperator(gaps[i].Token.Kind).GetPriority().Left);
                     if(candidate.CompareTo(rank)<=0) { rank=candidate; best=i; }

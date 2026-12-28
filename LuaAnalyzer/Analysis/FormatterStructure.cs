@@ -14,7 +14,8 @@ public static partial class LuaFormatter
     private static IReadOnlyList<Change> StructuralEdits(string source,ParserConfig config,int width,bool spaces,int limit,Layout layout)
     {
         var plain=layout with {TrailingComma=null,TableSeparator=null,CallParens=default,SimpleLambda=default,
-            PreserveSemicolon=true,AlignAssignments=false,AlignFields=false};
+            PreserveSemicolon=true,AlignAssignments=false,AlignFields=false,
+            ExpandLambdaCalls=layout.ExpandLambdaCalls || layout.SimpleLambda==LambdaStyle.Never && (layout.RequireFieldSignal || layout.ReflowMultiline)};
         string Normalize(string s)=>Format(s,config,width,spaces,null,limit,plain);
         IEnumerable<(LuaSyntaxKind,int)> Structure(SyntaxNode root) => layout.RequireFieldSignal || layout.ReflowMultiline
             ? root.DescendantsAndSelf().Where(n=>n.SyntaxKind!=EmptyStat).Select(n=>(n.SyntaxKind,n.ChildNodes().Count(c=>c.SyntaxKind!=EmptyStat))) : Shape(root);

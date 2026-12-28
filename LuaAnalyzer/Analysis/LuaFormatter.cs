@@ -29,6 +29,7 @@ public static partial class LuaFormatter
         public int CommentSpaces { get; init; } = 1;
         public CommentOptions Comments { get; init; } = new();
         public DocOptions Docs { get; init; } = new();
+        internal bool ExpandLambdaCalls { get; init; }
         internal bool SkipDocs { get; init; }
         internal bool AcrossComments { get; init; }
         public SpacingOptions Spacing { get; init; } = new();
@@ -106,7 +107,8 @@ public static partial class LuaFormatter
             foreach(var args in root.DescendantsAndSelf().Where(n=>n.SyntaxKind==LuaSyntaxKind.CallArgList))
             {
                 if(args.FirstToken(TkLeftParen) is not { } open || args.FirstToken(TkRightParen) is not { } close ||
-                    InlineMultilineArgument(args,source)==null) continue;
+                    InlineMultilineArgument(args,source) is not { } argument ||
+                    layout.ExpandLambdaCalls && argument.SyntaxKind==LuaSyntaxKind.ClosureExpr) continue;
                 sharedCalls.Add(open.Start); sharedCalls.Add(close.Start);
             }
         var parameters=root.DescendantsAndSelf().Where(n=>n.SyntaxKind==LuaSyntaxKind.ParamList)
@@ -143,7 +145,7 @@ public static partial class LuaFormatter
         LuaTokenKind prev=LuaTokenKind.None;
         void Replace(int start,int stop,string value)
         {
-            if (protectedRanges.Any(r => stop >= r.Start && (stop < r.End || stop == source.Length && r.End == stop))) return;
+            if (protectedRanges.Any(r => stop>=r.Start && (start<r.End || start==source.Length && r.End==start))) return;
             if (selection is { } range && (start < range.Start || stop > range.End || start >= range.End)) return;
             if (!source.AsSpan(start,stop-start).SequenceEqual(value)) changes.Add(new(new SourceRange(start,stop-start),value));
         }

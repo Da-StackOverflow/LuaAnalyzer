@@ -16,7 +16,7 @@ public static partial class LuaFormatter
         var basic=Edits(source,config,width,spaces,selection,limit,layout with {Comments=new(),AcrossComments=c.Across==true});
         var text=Apply(source,basic);
         var tree=LuaParser.Parse(text,config);
-        var owners=tree.Root.DescendantsAndSelf().Where(n=>n.SyntaxKind is Block or TableArrayExpr or TableObjectExpr or CallArgList or ParamList).ToArray();
+        var owners=tree.Root.DescendantsAndSelf().Where(n=>n.SyntaxKind is Block or TableArrayExpr or TableObjectExpr or TableEmptyExpr or CallArgList or ParamList).ToArray();
         LuaTokenData[] Lex(string s)=>new LuaLexer(s,config.LexerConfig).Tokenize().Where(t=>t.Kind is not (TkWhitespace or TkEndOfLine or TkEof)).ToArray();
         var originals=Lex(source).Where(t=>t.Kind==TkShortComment).ToArray();
         var tokens=Lex(text);
@@ -77,7 +77,7 @@ public static partial class LuaFormatter
             if((doc ? c.DescriptionSpace : c.Space) is bool space && content.Length>0 && content[0] is not ('-' or '@' or '|' or '[') && !content.StartsWith("fmt:",StringComparison.Ordinal))
                 formatted=space && raw.Length>count && raw[count] is ' ' or '\t' ? raw : raw[..count]+(space ? " " : "")+content;
             if(!doc && text.AsSpan(begin,start-begin).Trim().IsEmpty &&
-                owners.LastOrDefault(n=>n.Start<=start && start<n.End)?.SyntaxKind is TableObjectExpr or TableArrayExpr) formatted=raw;
+                owners.LastOrDefault(n=>n.Start<=start && start<n.End)?.SyntaxKind is TableObjectExpr or TableArrayExpr or TableEmptyExpr) formatted=raw;
             if(formatted!=raw)
             {
                 replacements[start]=formatted;
