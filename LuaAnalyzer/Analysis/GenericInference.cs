@@ -235,7 +235,7 @@ public sealed partial class SemanticBuilder
 
     private FunctionType BindCandidate(FunctionType fn, SyntaxNode call, Scope scope, bool report, Action onMismatch = null)
     {
-        if (fn.TypeParameters.Count == 0) return fn;
+        if (fn.TypeParameters.Count == 0 && !HasPackOperator(fn)) return fn;
         var args = call.FirstChild(LuaSyntaxKind.CallArgList);
         var callee = Operands(call).FirstOrDefault();
         // Only the comment between this callee and its own argument list applies.
@@ -260,9 +260,36 @@ public sealed partial class SemanticBuilder
             Hierarchy(ClassMembers.Name(value)).Any(c=>c.Name==parent.Name);
     }
 
+    private static bool HasPackOperator(FunctionType fn) => fn.DeclaredReturns.Concat(fn.ReturnRows.SelectMany(row=>row))
+        .Any(t=>t is GenericType { Base:NamedType { Name:"std.Select" or "std.Unpack" } });
+
+    private static IEnumerable<LuaType> UnpackResult(LuaType source, long start)
+    {
+        switch (source)
+        {
+            case TupleType tuple:
+                if (start > tuple.Elements.Count + 1L) return [LuaType.Unknown];
+                // The upstream operator keeps the original tuple at exactly length + 1.
+                return start > 1 && start <= tuple.Elements.Count ? tuple.Elements.Skip((int)start-1) : tuple.Elements;
+            case ArrayType array: return [new VariadicType(LuaType.UnionOf(array.Element,LuaType.Nil))];
+            case GenericType table when table.Base.DisplayName=="table" && table.Args.Count==2:
+                return [new VariadicType(LuaType.UnionOf(table.Args[1],LuaType.Nil))];
+            case ObjectType obj:
+                var result=new List<LuaType>();
+                for(long i=1;i<10;i++)
+                {
+                    var fields=obj.Fields.Where(f=>Equals(FieldKey(f),i)).Select(f=>f.Constant is {} c ? new LiteralType(c) : f.ValueType).ToArray();
+                    if(fields.Length==0) break;
+                    result.Add(LuaType.UnionOf(fields));
+                }
+                return result;
+            default: return [LuaType.Unknown];
+        }
+    }
+
     private FunctionType BindSlots(FunctionType fn, CallSlot[] args, bool report, SyntaxNode[] explicitTypes = null, Action onMismatch = null)
     {
-        if (fn.TypeParameters.Count == 0) return fn;
+        if (fn.TypeParameters.Count == 0 && !HasPackOperator(fn)) return fn;
         var bindings = new Dictionary<string, LuaType>();
         var sites = new Dictionary<string, SyntaxNode>();
         var fixedSlots = new HashSet<string>();
@@ -446,8 +473,53 @@ public sealed partial class SemanticBuilder
             try { return Apply(fn.GenericDefaults.GetValueOrDefault(name,bound)); }
             finally { resolving.Remove(name); }
         }
-        IEnumerable<LuaType> ExpandReturn(LuaType t) => t is VariadicType { Inner: NamedType n } &&
-            returnPacks.TryGetValue(n.Name,out var pack) ? pack : new[] { Apply(t) };
+        object OperandValue(LuaType type)
+        {
+            if (type is NamedType n && !fixedSlots.Contains(n.Name) && sites.TryGetValue(n.Name,out var site) && site!=null && LiteralKey(site) is {} value)
+                return value;
+            return (Apply(type) as LiteralType)?.Value;
+        }
+        IEnumerable<LuaType> ExpandReturn(LuaType t)
+        {
+            if(t is VariadicType { Inner:NamedType n } && returnPacks.TryGetValue(n.Name,out var pack)) return pack;
+            if(t is GenericType { Base:NamedType { Name:"std.Unpack" }, Args.Count:>0 } unpack)
+            {
+                var source=ResolveAlias(Apply(unpack.Args[0]));
+                if (fn.Params.FirstOrDefault() is { Name:"self" } receiver && source is TupleType)
+                {
+                    var instance=args.FirstOrDefault().Type;
+                    if (instance is not (NamedType or GenericType)) instance=Apply(receiver.Type);
+                    source=ClassMembers.Replace(source,new Dictionary<string,LuaType> { ["self"]=instance });
+                }
+                if(unpack.Args[0] is NamedType input && !fixedSlots.Contains(input.Name) && sites.TryGetValue(input.Name,out var table) &&
+                    table?.SyntaxKind is LuaSyntaxKind.TableArrayExpr or LuaSyntaxKind.TableObjectExpr)
+                {
+                    var scratch=new State();
+                    source=InitializeTable(table,scratch,scratch);
+                    if(table.SyntaxKind==LuaSyntaxKind.TableArrayExpr && source is ObjectType obj)
+                        source=new TupleType(obj.Fields.Select(f=>f.Constant is {} c ? new LiteralType(c) : f.ValueType).ToArray());
+                }
+                var start=unpack.Args.Count>1 ? OperandValue(unpack.Args[1]) : null;
+                return UnpackResult(source,start is long i ? i : start is int j ? j : 1);
+            }
+            if(t is GenericType { Base:NamedType { Name:"std.Select" }, Args.Count:2 } select)
+            {
+                LuaType[] values=null;
+                if(select.Args[0] is VariadicType { Inner:NamedType slot } && !fixedSlots.Contains(slot.Name))
+                {
+                    if(!returnPacks.TryGetValue(slot.Name,out values) && fn.Params.LastOrDefault()?.Type is VariadicType { Inner:NamedType rest } && rest.Name==slot.Name)
+                        values=args.Skip(fn.Params.Count-1).Select(a=>a.Type).ToArray();
+                }
+                var key=OperandValue(select.Args[1]);
+                if(key is string text) return [text=="#" && values!=null && values.LastOrDefault() is not VariadicType ? new LiteralType((long)values.Length) : LuaType.Integer];
+                long index=key is long number ? number : key is int small ? small : 0;
+                if(index==0) return [LuaType.Unknown];
+                if(values==null) return [Apply(select.Args[0]) is VariadicType tail ? tail : new VariadicType(Apply(select.Args[0]))];
+                long offset=index<0 ? values.Length+index : index-1;
+                return offset>=0 && offset<values.Length ? values.Skip((int)offset) : values;
+            }
+            return [Apply(t)];
+        }
         LuaType Apply(LuaType t) => t switch
         {
             NamedType n when fn.TypeParameters.TryGetValue(n.Name, out var bound) => ResolveSlot(n.Name,bound),

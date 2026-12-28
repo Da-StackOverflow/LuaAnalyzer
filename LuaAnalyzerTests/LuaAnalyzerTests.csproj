@@ -21,6 +21,7 @@
     <Using Include="Xunit" />
     <None Update="FormatterUpstream.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="DiagnosticCases.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="PackOperators.lua" CopyToOutputDirectory="PreserveNewest" />
     <None Update="CastProbe.lua" CopyToOutputDirectory="PreserveNewest" />
     <None Update="SemanticUpstream.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="ParserSnapshots.json" CopyToOutputDirectory="PreserveNewest" />
