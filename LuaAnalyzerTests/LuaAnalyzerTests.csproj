@@ -19,6 +19,7 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <None Update="FormatterUpstream.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="DiagnosticCases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="ParserSnapshots.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

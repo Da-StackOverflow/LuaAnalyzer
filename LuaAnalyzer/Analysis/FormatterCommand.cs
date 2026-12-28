@@ -23,7 +23,8 @@ public static class FormatterCommand
         string filename=null,destination=null,configFile=null,init=null,explain=null;
         bool dump=false;
         int? width=null,limit=null;
-        var level=LuaLanguageLevel.Lua53;
+        LuaLanguageLevel? level=null;
+        bool rustDefaults=false;
         for(int i=0;i<args.Length;i++)
         {
             string flag=args[i];
@@ -32,6 +33,8 @@ public static class FormatterCommand
             switch(flag)
             {
                 case "--format": break;
+                case "--rust-defaults": rustDefaults=true; break;
+                case "--luajit3": level=LuaLanguageLevel.LuaJit3; break;
                 case "--dump-default-config": dump=true; break;
                 case "--init": init=i+1<args.Length && !args[i+1].StartsWith('-') ? Value() : "luafmt.toml"; break;
                 case "--explain-config": explain=Value(); break;
@@ -44,8 +47,9 @@ public static class FormatterCommand
                 case "--exclude": collector.Exclude.Add(Value()); break;
                 case "--level":
                     var version=Value().Replace("-","");
-                    if(!version.StartsWith("lua",StringComparison.OrdinalIgnoreCase) || !Enum.TryParse(version,true,out level) || !Enum.IsDefined(level))
+                    if(!Enum.GetNames<LuaLanguageLevel>().Contains(version,StringComparer.OrdinalIgnoreCase))
                         throw new FormatException("Invalid Lua level: "+version);
+                    level=Enum.Parse<LuaLanguageLevel>(version,true);
                     break;
                 case "--stdin": stdin=true; break;
                 case "--stdin-filename": filename=Value(); break;
@@ -70,10 +74,11 @@ public static class FormatterCommand
                     files.Add(flag); break;
             }
         }
+        var defaults=rustDefaults ? FormatterSettings.RustDefaults : new FormatterSettings();
         FormatterSettings Effective(string path)
         {
-            var s=configFile==null ? FormatterSettings.ForFile(path) : FormatterSettings.Load(configFile);
-            return s with {Width=width ?? s.Width,Spaces=width!=null || !tab && s.Spaces,MaxLineWidth=limit ?? s.MaxLineWidth};
+            var s=configFile==null ? FormatterSettings.ForFile(path,defaults) : FormatterSettings.Load(configFile,defaults);
+            return s with {SyntaxLevel=level ?? s.SyntaxLevel,Width=width ?? s.Width,Spaces=width!=null || !tab && s.Spaces,MaxLineWidth=limit ?? s.MaxLineWidth};
         }
         if(dump || init!=null || explain!=null)
         {
@@ -85,12 +90,12 @@ public static class FormatterCommand
                 output.WriteLine("# source: "+(settings.SourcePath ?? "defaults"));
                 output.Write(settings.ToToml());
             }
-            else if(dump) output.Write(new FormatterSettings().ToToml());
+            else if(dump) output.Write(defaults.ToToml());
             else
             {
                 using var file=new FileStream(init,FileMode.CreateNew,FileAccess.Write,FileShare.None);
                 using var writer=new StreamWriter(file,new UTF8Encoding(false));
-                writer.Write(new FormatterSettings().ToToml());
+                writer.Write(defaults.ToToml());
             }
             return 0;
         }
@@ -101,13 +106,14 @@ public static class FormatterCommand
         if(stdin) files.Add(filename ?? "stdin.lua");
         else files=collector.Collect(files);
         if(destination!=null && files.Count!=1) throw new FormatException("--output requires one selected input");
-        var parser=new ParserConfig(level);
+        // Resolve syntax per input file, after applying CLI overrides.
         var changed=new List<string>();
         var details=new List<object>();
         var pending=new List<(string Path,string Text,Encoding Encoding)>();
         foreach(var path in files)
         {
             var settings=Effective(path);
+            var parser=settings.ResolveParser();
             string Format(string value)=>LuaFormatter.Format(value,parser,settings.Width,settings.Spaces,
                 maxLineWidth:settings.MaxLineWidth,layout:settings.Layout);
             string original;

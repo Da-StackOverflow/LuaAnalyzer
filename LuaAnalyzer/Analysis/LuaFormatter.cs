@@ -18,6 +18,8 @@ public static partial class LuaFormatter
         public bool PreserveSemicolon { get; init; } = true;
         public bool AlignAssignments { get; init; }
         public bool AlignFields { get; init; }
+        public bool ReflowMultiline { get; init; }
+        internal bool RequireFieldSignal { get; init; }
         public bool PreferCallArgsLayoutFromSource { get; init; }
         public bool PreferTableLayoutFromSource { get; init; }
         public bool PreferChainBreakOnStatementTail { get; init; }
@@ -39,6 +41,8 @@ public static partial class LuaFormatter
             return DocEdits(source,config,width,spaces,selection,maxLineWidth,layout);
         if(layout.Comments is { } options && options!=new CommentOptions() && source.Contains("--",StringComparison.Ordinal))
             return CommentEdits(source,config,width,spaces,selection,maxLineWidth,layout);
+        if(layout.ReflowMultiline && source.AsSpan().ContainsAny('\r','\n'))
+            return ReflowEdits(source,config,width,spaces,selection,maxLineWidth,layout);
         if (selection == null && layout != null && NeedsStructure(layout) && !source.Contains("fmt:", StringComparison.Ordinal))
             return StructuralEdits(source,config,width,spaces,maxLineWidth,layout);
         var unit = spaces ? new string(' ', Math.Clamp(width,1,32)) : "\t";
@@ -72,6 +76,23 @@ public static partial class LuaFormatter
             else if (disabled.Remove(level,out int begin)) protectedRanges.Add((begin,comment.Range.End));
         }
         foreach (var begin in disabled.Values) protectedRanges.Add((begin,source.Length));
+        if(layout.RequireFieldSignal || layout.ReflowMultiline)
+        {
+            // The upstream formatter leaves a parenthesized tail containing a
+            // trailing comma and standalone short comment in its original layout.
+            var significant=tokens.Where(t=>t.Kind is not (TkWhitespace or TkEndOfLine or TkEof)).ToArray();
+            var indices=significant.Select((t,i)=>(t.Range.Start,i)).ToDictionary(p=>p.Start,p=>p.i);
+            foreach(var list in root.DescendantsAndSelf().Where(n=>n.SyntaxKind is LuaSyntaxKind.ParamList or LuaSyntaxKind.CallArgList))
+            {
+                if(list.FirstToken(TkLeftParen) is not { } open || list.FirstToken(TkRightParen) is not { } close ||
+                    !indices.TryGetValue(close.Start,out int i)) continue;
+                int j=i-1;
+                while(j>=0 && significant[j].Kind==TkShortComment) j--;
+                if(j<0 || j==i-1 || significant[j].Kind!=TkComma || significant[j].Range.Start<=open.Start ||
+                    !source.AsSpan(significant[j].Range.End,significant[j+1].Range.Start-significant[j].Range.End).ContainsAny('\r','\n')) continue;
+                protectedRanges.Add((open.Start,close.End));
+            }
+        }
         var unary = root.DescendantsAndSelf().Where(n => n.SyntaxKind == LuaSyntaxKind.UnaryExpr)
             .SelectMany(n => n.ChildTokens()).Where(t => t.TokenKind is TkMinus or TkLen or TkBitXor).Select(t => t.Start).ToHashSet();
         var gaps = new List<LayoutGap>();
@@ -79,8 +100,29 @@ public static partial class LuaFormatter
             .SelectMany(n => n.ChildTokens()).Where(t => LuaOperators.ToBinaryOperator(t.TokenKind) != BinaryOperator.OpNop).Select(t => t.Start).ToHashSet();
         var functionBodies = root.DescendantsAndSelf().Where(n => n.SyntaxKind == LuaSyntaxKind.ParamList)
             .Select(n => n.FirstToken(TkRightParen)).Where(t => t != null).Select(t => t.Start).ToHashSet();
+        // A callback opened on the call's own line shares its anchor with the call.
+        var sharedCalls=new HashSet<int>();
+        if(layout.RequireFieldSignal || layout.ReflowMultiline)
+            foreach(var args in root.DescendantsAndSelf().Where(n=>n.SyntaxKind==LuaSyntaxKind.CallArgList))
+            {
+                if(args.FirstToken(TkLeftParen) is not { } open || args.FirstToken(TkRightParen) is not { } close ||
+                    InlineMultilineArgument(args,source)==null) continue;
+                sharedCalls.Add(open.Start); sharedCalls.Add(close.Start);
+            }
         var parameters=root.DescendantsAndSelf().Where(n=>n.SyntaxKind==LuaSyntaxKind.ParamList)
             .Select(n=>n.FirstToken(TkLeftParen)).Where(t=>t!=null).Select(t=>t.Start).ToHashSet();
+        var ternaryColons=new HashSet<int>();
+        var shortArrows=new HashSet<int>();
+        var tightAfter=new HashSet<int>();
+        var tightBefore=new HashSet<int>();
+        foreach(var node in root.DescendantsAndSelf())
+        {
+            if(node.SyntaxKind==LuaSyntaxKind.ClosureExpr && node.FirstToken(TkArrow) is { } arrow) shortArrows.Add(arrow.Start);
+            if(node.SyntaxKind==LuaSyntaxKind.TernaryExpr && node.FirstToken(TkColon) is { } colon) ternaryColons.Add(colon.Start);
+            if(node.SyntaxKind is not (LuaSyntaxKind.Attribute or LuaSyntaxKind.LabelStat or LuaSyntaxKind.ParamList)) continue;
+            var delimiters=node.ChildTokens().Where(t=>t.TokenKind is TkLt or TkGt or TkDbColon or TkBitOr).ToArray();
+            if(delimiters.Length==2) { tightAfter.Add(delimiters[0].Start); tightBefore.Add(delimiters[1].Start); }
+        }
         var spacing=layout.Spacing;
         var rewrites=new Dictionary<int,string>();
         int previousStart=-1;
@@ -117,7 +159,15 @@ public static partial class LuaFormatter
                 char target=layout.QuoteStyle=="single" ? '\'' : '"';
                 if (CanRequote(raw,target))
                 {
-                    var replacement=target+raw[1..^1]+target;
+                    var quoted=new System.Text.StringBuilder(raw.Length).Append(target);
+                    for(int j=1;j<raw.Length-1;j++)
+                    {
+                        if(raw[j]!='\\') { quoted.Append(raw[j]); continue; }
+                        // Consume escapes in pairs; only the old delimiter loses its escape.
+                        if(raw[++j]!=raw[0]) quoted.Append('\\');
+                        quoted.Append(raw[j]);
+                    }
+                    var replacement=quoted.Append(target).ToString();
                     int count=changes.Count;
                     Replace(start,token.Range.End,replacement);
                     if(changes.Count!=count) rewrites[start]=replacement;
@@ -137,11 +187,12 @@ public static partial class LuaFormatter
                 prefix=false;
                 continue;
             }
-            if (kind is TkEnd or TkUntil or TkElse or TkElseIf or TkRightBrace or TkRightParen or TkRightBracket) depth=Math.Max(0,depth-1);
+            if (!sharedCalls.Contains(start) && kind is TkEnd or TkUntil or TkElse or TkElseIf or TkRightBrace or TkRightParen or TkRightBracket) depth=Math.Max(0,depth-1);
             blankLines=0;
             var gap=source[end..start];
             var desired=prev==LuaTokenKind.None ? string.Concat(Enumerable.Repeat(unit,Math.Min(depth,256))) :
                 kind==TkShortComment ? new string(' ',Math.Max(prev==TkMinus ? 1 : 0,layout.CommentSpaces)) :
+                kind==TkLongComment && gap.Length==0 && prev!=TkMinus ? "" :
                 kind==TkLongComment || prev==TkMinus && kind==TkMinus ? " " :
                 prev is TkInt or TkFloat && kind==TkConcat || prev==TkConcat && source[start]=='.' ? " " :
                 (prev,kind) is (TkLeftParen,TkRightParen) or (TkLeftBrace,TkRightBrace) or (TkLeftBracket,TkRightBracket) ? "" :
@@ -150,13 +201,16 @@ public static partial class LuaFormatter
                 spacing.Brackets && (prev==TkLeftBracket || kind==TkRightBracket) ? " " :
                 parameters.Contains(start) ? ((prev==TkFunction ? spacing.Lambda : spacing.Function) ? " " : "") :
                 calls.Contains(start) ? (spacing.Call ? " " : "") :
+                tightAfter.Contains(previousStart) || tightBefore.Contains(start) ? "" :
+                ternaryColons.Contains(start) || ternaryColons.Contains(previousStart) ? " " :
+                shortArrows.Contains(start) || shortArrows.Contains(previousStart) ? " " :
                 Compact(prev,previousStart) || Compact(kind,start) ? "" :
                 prefix || prev is TkLeftParen or TkLeftBrace or TkLeftBracket or TkDot or TkColon or TkSafeNavigation ||
                 kind is TkComma or TkSemicolon or TkRightParen or TkRightBrace or TkRightBracket or TkDot or TkColon or TkSafeNavigation ? "" :
                 kind is TkLeftParen or TkLeftBracket && prev is TkName or TkFunction or TkRightParen or TkRightBracket ? "" : " ";
             if (prev == LuaTokenKind.None && operators.Contains(start)) desired += unit;
             if (gap.All(c=>c is ' ' or '\t')) gaps.Add(new(end,token,depth,desired,prev == LuaTokenKind.None));
-            if (kind is TkThen or TkDo or TkRepeat or TkElse or TkLeftBrace or TkLeftParen or TkLeftBracket || functionBodies.Contains(start)) depth++;
+            if (!sharedCalls.Contains(start) && (kind is TkThen or TkDo or TkRepeat or TkElse or TkLeftBrace or TkLeftParen or TkLeftBracket || functionBodies.Contains(start))) depth++;
             prefix=unary.Contains(start);
             prev=kind;
             previousStart=start;

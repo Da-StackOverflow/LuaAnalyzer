@@ -232,6 +232,7 @@ static void PrintHelp()
           --write | -o FILE    update inputs explicitly or write one output
           --config FILE        read formatter TOML/JSON/YAML settings
           --dump-default-config | --init [PATH] | --explain-config PATH
+          --rust-defaults  use upstream formatter defaults before file and CLI overrides
           --include GLOB | --exclude GLOB   filter Lua and Luau paths
           --include-hidden --no-ignore --follow-symlinks --no-recursive
           --level VERSION      formatter syntax level, e.g. lua55 or lua-jit3

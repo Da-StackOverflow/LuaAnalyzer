@@ -75,7 +75,9 @@ public static partial class LuaFormatter
             var content=raw[count..].TrimStart(' ','\t');
             string formatted=raw;
             if((doc ? c.DescriptionSpace : c.Space) is bool space && content.Length>0 && content[0] is not ('-' or '@' or '|' or '[') && !content.StartsWith("fmt:",StringComparison.Ordinal))
-                formatted=raw[..count]+(space ? " " : "")+content;
+                formatted=space && raw.Length>count && raw[count] is ' ' or '\t' ? raw : raw[..count]+(space ? " " : "")+content;
+            if(!doc && text.AsSpan(begin,start-begin).Trim().IsEmpty &&
+                owners.LastOrDefault(n=>n.Start<=start && start<n.End)?.SyntaxKind is TableObjectExpr or TableArrayExpr) formatted=raw;
             if(formatted!=raw)
             {
                 replacements[start]=formatted;

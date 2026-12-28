@@ -45,6 +45,7 @@ public sealed partial class LspServer
         bool Flag(string key,bool fallback) => options?[key] is JsonValue value && value.TryGetValue<bool>(out var result) ? result : fallback;
         var defaults=settings.Layout;
         var layout = defaults with {
+            ReflowMultiline=Flag("reflowMultiline",defaults.ReflowMultiline),
             PreferCallArgsLayoutFromSource=Flag("preferCallArgsLayoutFromSource",defaults.PreferCallArgsLayoutFromSource),
             PreferTableLayoutFromSource=Flag("preferTableLayoutFromSource",defaults.PreferTableLayoutFromSource),
             PreferChainBreakOnStatementTail=Flag("preferChainBreakOnStatementTail",defaults.PreferChainBreakOnStatementTail),
@@ -52,7 +53,7 @@ public sealed partial class LspServer
             PreferBinaryChainOperandPerLine=options?["preferBinaryChainOperandPerLine"] is JsonValue flag && flag.TryGetValue<bool>(out var enabled) ? enabled : defaults.PreferBinaryChainOperandPerLine,
             TableExpand=Mode("tableExpand",defaults.TableExpand),CallArgsExpand=Mode("callArgsExpand",defaults.CallArgsExpand),
             FuncParamsExpand=Mode("funcParamsExpand",defaults.FuncParamsExpand) };
-        var edits = LuaFormatter.Edits(text,ServiceFor(uri)?.Workspace.ParserConfig,Number("tabSize",settings.Width),
+        var edits = LuaFormatter.Edits(text,settings.ResolveParser(ServiceFor(uri)?.Workspace.ParserConfig),Number("tabSize",settings.Width),
             options?["insertSpaces"]?.GetValue<bool>() ?? settings.Spaces,selection,Number("maxLineWidth",settings.MaxLineWidth),layout);
         return JsonSerializer.SerializeToNode(edits.Select(e => new { range=ToRange(text,e.Range),newText=e.Text }),LspJson.Options);
     }

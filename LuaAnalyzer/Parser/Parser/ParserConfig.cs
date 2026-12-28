@@ -13,6 +13,7 @@ public enum SpecialFunction
 public sealed class ParserConfig
 {
     public LuaLanguageLevel Level { get; }
+    public LuaFeaturesSet ExtraFeatures { get; }
     public LexerConfig LexerConfig { get; }
     public bool EnableEmmyLuaDoc { get; }
     public IReadOnlyDictionary<string, SpecialFunction> SpecialLike { get; }
@@ -23,6 +24,7 @@ public sealed class ParserConfig
         bool enableEmmyLuaDoc = true,
         IReadOnlyDictionary<string, SpecialFunction> specialLike = null)
     {
+        ExtraFeatures    = extraFeatures;
         Level            = level;
         LexerConfig      = new(level, extraFeatures);
         EnableEmmyLuaDoc = enableEmmyLuaDoc;

@@ -52,11 +52,13 @@ public static partial class LuaFormatter
             var body=raw[3..].TrimStart(' ','\t');
             if(body.StartsWith("```",StringComparison.Ordinal) || body.StartsWith("~~~",StringComparison.Ordinal)) {fence=!fence;continue;}
             if(fence || off.Count!=0 || selection is { } range && (span.Start<range.Start || span.End>range.End)) continue;
-            if(body.StartsWith('|') && alias>=0 && settings.Aliases)
+            if(body.StartsWith('|') && alias>=0 && (settings.Aliases || layout.Comments.DescriptionSpace.HasValue))
             {
                 int hash=DescriptionHash(body);
-                string value=(hash<0 ? body[1..] : body[1..hash]).Trim();
-                if(value.Length>0) rows.Add(new(alias,"|",a,b,"--- | ","",value,hash<0 ? "" : body[hash..]));
+                int marker=body.Length>1 && body[1] is '+' or '>' ? 2 : 1;
+                string value=(hash<0 ? body[marker..] : body[marker..hash]).Trim();
+                var continuation=(layout.Comments.DescriptionSpace==false ? "---" : "--- ")+body[..marker]+" ";
+                if(value.Length>0) rows.Add(new(settings.Aliases ? alias : a,"|",a,b,continuation,"",value,hash<0 ? "" : body[hash..]));
                 continue;
             }
             if(!body.StartsWith('@')) continue;
@@ -67,7 +69,7 @@ public static partial class LuaFormatter
             if(end==at+1) continue;
             string tag=text[(at+1)..end];
             string prefix=(settings.Spaced ? "--- @" : "---@")+tag;
-            if(tag=="alias") alias=a;
+            if(tag=="alias" || layout.Comments.DescriptionSpace.HasValue && tag is "param" or "return" or "field" or "type") alias=a;
             if(prefix!=text[a..end]) changed[a]=prefix+text[end..b];
             if(!tags.TryGetValue(at+1,out var node) && !tags.TryGetValue(at,out node)) continue;
             bool reference=tag is "param" or "field" or "return" or "return_overload";
@@ -95,8 +97,11 @@ public static partial class LuaFormatter
             {
                 var type=node.ChildNodes().LastOrDefault(n=>n.SyntaxKind.ToString().StartsWith("Type",StringComparison.Ordinal));
                 if(type==null || type.Start<=start || type.Start>=split) continue;
-                name=text[start..type.Start].Trim();
-                start=type.Start;
+                int boundary=type.Start;
+                while(boundary>start && text[boundary-1]=='(') boundary--;
+                name=text[start..boundary].Trim();
+                if(name.EndsWith('?')) name=name[..^1].TrimEnd()+"?";
+                start=boundary;
             }
             string part=text[start..split].TrimEnd();
             if(part.Length==0) continue;
@@ -111,6 +116,7 @@ public static partial class LuaFormatter
                     part=part[..left]+(settings.Compact ? "|" : " | ")+part[right..];
                 }
             }
+            if(tag is "type" or "generic" or "param" or "field" or "return") part=TypeSpacing(part);
             if(!align)
             {
                 if(part!=text[start..split].TrimEnd()) changed[a]=prefix+text[end..start]+part+text[(start+text[start..split].TrimEnd().Length)..b];
@@ -139,6 +145,35 @@ public static partial class LuaFormatter
         if(basic.Count==0) return edits.Where(e=>source[e.Range.Start..e.Range.End]!=e.Text).ToArray();
         if(selection is { } selected) return [new(selected,result[selected.Start..(result.Length-source.Length+selected.End)])];
         return [new(new SourceRange(0,source.Length),result)];
+    }
+
+    private static string TypeSpacing(string value)
+    {
+        var output=new System.Text.StringBuilder(value.Length);
+        char previous='\0';
+        bool gap=false;
+        for(int i=0;i<value.Length;i++)
+        {
+            char ch=value[i];
+            if(ch is ' ' or '\t') { gap=true; continue; }
+            if(ch=='#') { if(gap) output.Append(' '); output.Append(value.AsSpan(i)); break; }
+            bool pad=ch is ')' or ']' or '>' or ',' or ':' or '?' or '<' || previous is '(' or '[' or '<' ? false :
+                previous=='{' ? ch!='}' : previous is ',' or ':' || ch=='}' || gap;
+            if(pad && output.Length>0) output.Append(' ');
+            gap=false;
+            output.Append(ch);
+            if(ch is '\'' or '"' or '`')
+            {
+                while(++i<value.Length)
+                {
+                    output.Append(value[i]);
+                    if(value[i]==ch) break;
+                    if(value[i]=='\\' && i+1<value.Length) output.Append(value[++i]);
+                }
+            }
+            previous=ch;
+        }
+        return output.ToString();
     }
 
     private static int DescriptionHash(string body)

@@ -1,0 +1,3506 @@
+[
+  {
+    "Id": "breaking_tests.test_long_binary_expr_breaking",
+    "Line": 9,
+    "Kind": "Exact",
+    "Input": "local result = very_long_variable_name_aaa + another_long_variable_name_bbb + yet_another_variable_name_ccc + final_variable_name_ddd\n",
+    "Expected": "local result = very_long_variable_name_aaa + another_long_variable_name_bbb\n    + yet_another_variable_name_ccc + final_variable_name_ddd\n",
+    "Options": "layout.max_line_width=80"
+  },
+  {
+    "Id": "breaking_tests.test_long_call_args_breaking",
+    "Line": 29,
+    "Kind": "Exact",
+    "Input": "some_function(very_long_argument_one, very_long_argument_two, very_long_argument_three, very_long_argument_four)\n",
+    "Expected": "some_function(\n    very_long_argument_one, very_long_argument_two,\n    very_long_argument_three, very_long_argument_four\n)\n",
+    "Options": "layout.max_line_width=60"
+  },
+  {
+    "Id": "breaking_tests.test_long_table_breaking",
+    "Line": 51,
+    "Kind": "Exact",
+    "Input": "local t = { first_key = 1, second_key = 2, third_key = 3, fourth_key = 4, fifth_key = 5 }\n",
+    "Expected": "local t = {\n    first_key = 1,\n    second_key = 2,\n    third_key = 3,\n    fourth_key = 4,\n    fifth_key = 5\n}\n",
+    "Options": "layout.max_line_width=60"
+  },
+  {
+    "Id": "breaking_tests.test_multiline_table_input_reflows_in_auto_mode_when_width_allows",
+    "Line": 76,
+    "Kind": "Exact",
+    "Input": "local t = {\n    a = 1,\n    b = 2,\n}\n",
+    "Expected": "local t = { a = 1, b = 2 }\n",
+    "Options": "layout.max_line_width=120"
+  },
+  {
+    "Id": "breaking_tests.test_table_with_nested_values_stays_inline_when_width_allows",
+    "Line": 97,
+    "Kind": "Exact",
+    "Input": "local t = { user = { name = \"a\", age = 1 }, enabled = true }\n",
+    "Expected": "local t = { user = { name = \"a\", age = 1 }, enabled = true }\n",
+    "Options": "layout.max_line_width=120"
+  },
+  {
+    "Id": "breaking_tests.test_binary_chain_operand_per_line_fixes_nested_call_breaking",
+    "Line": 115,
+    "Kind": "Exact",
+    "Input": "if player:getStorageValue(Storage.ExplorerSociety.TheIceMusic) >= 62 and player:getStorageValue(Storage.ExplorerSociety.QuestLine) >= 62 and player:removeItem(5022, 1) then\n\tplayer:getPosition():sendMagicEffect(CONST_ME_TELEPORT)\n\tplayer:teleportTo(carvingTP.position)\nend\n",
+    "Expected": "if player:getStorageValue(Storage.ExplorerSociety.TheIceMusic) >= 62\n    and player:getStorageValue(Storage.ExplorerSociety.QuestLine) >= 62\n    and player:removeItem(5022, 1) then\n    player:getPosition():sendMagicEffect(CONST_ME_TELEPORT)\n    player:teleportTo(carvingTP.position)\nend\n",
+    "Options": "layout.max_line_width=120\nlayout.prefer_binary_chain_operand_per_line=true"
+  },
+  {
+    "Id": "breaking_tests.test_binary_chain_operand_per_line_disabled_keeps_legacy_behavior",
+    "Line": 146,
+    "Kind": "Exact",
+    "Input": "if player:getStorageValue(Storage.ExplorerSociety.TheIceMusic) >= 62 and player:getStorageValue(Storage.ExplorerSociety.QuestLine) >= 62 and player:removeItem(5022, 1) then\n\tplayer:getPosition():sendMagicEffect(CONST_ME_TELEPORT)\n\tplayer:teleportTo(carvingTP.position)\nend\n",
+    "Expected": "if player:getStorageValue(Storage.ExplorerSociety.TheIceMusic) >= 62 and player:getStorageValue(\n        Storage.ExplorerSociety.QuestLine\n    )\n        >= 62 and player:removeItem(5022, 1) then\n    player:getPosition():sendMagicEffect(CONST_ME_TELEPORT)\n    player:teleportTo(carvingTP.position)\nend\n",
+    "Options": "layout.max_line_width=120"
+  },
+  {
+    "Id": "breaking_tests.test_binary_chain_operand_per_line_keeps_short_chain_flat",
+    "Line": 177,
+    "Kind": "Exact",
+    "Input": "if a and b and c then\n\twork()\nend\n",
+    "Expected": "if a and b and c then\n    work()\nend\n",
+    "Options": "layout.max_line_width=120\nlayout.prefer_binary_chain_operand_per_line=true"
+  },
+  {
+    "Id": "breaking_tests.test_binary_chain_operand_per_line_does_not_override_shorter_fill_layout",
+    "Line": 203,
+    "Kind": "Exact",
+    "Input": "if get_value(namespace_alpha_beta) >= threshold_value and get_value(namespace_gamma_delta) >= threshold_value and remove_item(item_id_number, item_count) then\n\tdo_something()\nend\n",
+    "Expected": "if get_value(namespace_alpha_beta) >= threshold_value and get_value(namespace_gamma_delta)\n        >= threshold_value and remove_item(item_id_number, item_count) then\n    do_something()\nend\n",
+    "Options": "layout.max_line_width=100\nlayout.prefer_binary_chain_operand_per_line=true"
+  },
+  {
+    "Id": "breaking_tests.test_binary_chain_operand_per_line_works_for_or_operator",
+    "Line": 231,
+    "Kind": "Exact",
+    "Input": "if player:getStorageValue(Storage.QuestSystem.FirstPartCompleted) == 1 or player:getStorageValue(Storage.QuestSystem.SecondPartCompleted) == 1 or player:getStorageValue(Storage.QuestSystem.ThirdPartCompleted) == 1 then\n\twork()\nend\n",
+    "Expected": "if player:getStorageValue(Storage.QuestSystem.FirstPartCompleted) == 1\n    or player:getStorageValue(Storage.QuestSystem.SecondPartCompleted) == 1\n    or player:getStorageValue(Storage.QuestSystem.ThirdPartCompleted) == 1 then\n    work()\nend\n",
+    "Options": "layout.max_line_width=120\nlayout.prefer_binary_chain_operand_per_line=true"
+  },
+  {
+    "Id": "comment_tests.test_leading_comment",
+    "Line": 6,
+    "Kind": "Exact",
+    "Input": "-- this is a comment\nlocal a = 1\n",
+    "Expected": "-- this is a comment\nlocal a = 1\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_trailing_comment",
+    "Line": 20,
+    "Kind": "Exact",
+    "Input": "local a = 1 -- trailing\n",
+    "Expected": "local a = 1 -- trailing\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_normal_comment_inserts_space_after_dash_by_default",
+    "Line": 30,
+    "Kind": "Exact",
+    "Input": "--comment\nlocal a = 1\n",
+    "Expected": "-- comment\nlocal a = 1\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_normal_comment_can_keep_no_space_after_dash",
+    "Line": 42,
+    "Kind": "Exact",
+    "Input": "--comment\nlocal a = 1\n",
+    "Expected": "--comment\nlocal a = 1\n",
+    "Options": "comments.space_after_comment_dash=false"
+  },
+  {
+    "Id": "comment_tests.test_single_line_normal_comment_uses_spacing_normalization",
+    "Line": 65,
+    "Kind": "Exact",
+    "Input": "--hello\n",
+    "Expected": "-- hello\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_single_line_normal_comment_preserves_body_tokens",
+    "Line": 75,
+    "Kind": "Exact",
+    "Input": "-- ffi.cdata* ptr # an uint8_t * pointer\n",
+    "Expected": "-- ffi.cdata* ptr # an uint8_t * pointer\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_multiline_normal_comment_preserves_explicit_dash_indentation",
+    "Line": 85,
+    "Kind": "Exact",
+    "Input": "-- - There are other places in the codebase that could benefit from this\n--   (e.g. LSP), but might require other changes to accommodate.\n-- - I don't think the story around `hash` is completely thought out. We\n--   may be able to have a good default hash by hashing each argument,\n--   so basically a better 'concat'.\n-- - Need to support multi level caches. Can be done by allow `hash` to\n--   return multiple values.\n",
+    "Expected": "-- - There are other places in the codebase that could benefit from this\n--   (e.g. LSP), but might require other changes to accommodate.\n-- - I don't think the story around `hash` is completely thought out. We\n--   may be able to have a good default hash by hashing each argument,\n--   so basically a better 'concat'.\n-- - Need to support multi level caches. Can be done by allow `hash` to\n--   return multiple values.\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_multiple_comments",
+    "Line": 107,
+    "Kind": "Exact",
+    "Input": "-- comment 1\n-- comment 2\nlocal x = 1\n",
+    "Expected": "-- comment 1\n-- comment 2\nlocal x = 1\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_table_field_trailing_comment",
+    "Line": 125,
+    "Kind": "Exact",
+    "Input": "local t = {\n    a = 1, -- first\n    b = 2, -- second\n    c = 3\n}\n",
+    "Expected": "local t = {\n    a = 1, -- first\n    b = 2, -- second\n    c = 3\n}\n",
+    "Options": "layout.table_expand=\"Always\""
+  },
+  {
+    "Id": "comment_tests.test_table_field_trailing_comment_alignment",
+    "Line": 158,
+    "Kind": "Exact",
+    "Input": "local dd = {\n    aaa = 123, -- hihi\n    cc = 123, -- ookko\n}\n",
+    "Expected": "local dd = {\n    aaa = 123, -- hihi\n    cc = 123   -- ookko\n}\n",
+    "Options": "layout.table_expand=\"Always\""
+  },
+  {
+    "Id": "comment_tests.test_table_field_trailing_comment_alignment_with_multiline_trailing_comma",
+    "Line": 189,
+    "Kind": "Exact",
+    "Input": "local dd = {\n    aaa = 123, -- hihi\n    cc = 123,   -- ookko\n}\n",
+    "Expected": "local dd = {\n    aaa = 123, -- hihi\n    cc = 123,  -- ookko\n}\n",
+    "Options": "layout.table_expand=\"Always\"\noutput.trailing_table_separator=\"Multiline\""
+  },
+  {
+    "Id": "comment_tests.test_table_field_comment_forces_expand",
+    "Line": 224,
+    "Kind": "Exact",
+    "Input": "local t = {a = 1, -- comment\nb = 2}\n",
+    "Expected": "local t = {\n    a = 1, -- comment\n    b = 2\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_table_standalone_comment",
+    "Line": 242,
+    "Kind": "Exact",
+    "Input": "local t = {\n    a = 1,\n    -- separator\n    b = 2,\n}\n",
+    "Expected": "local t = {\n    a = 1,\n    -- separator\n    b = 2\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_empty_table_standalone_comment_is_preserved",
+    "Line": 262,
+    "Kind": "Exact",
+    "Input": "local t = {\n    --123\n}\n",
+    "Expected": "local t = {\n    --123\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_comment_only_block",
+    "Line": 278,
+    "Kind": "Exact",
+    "Input": "if x then\n    -- only comment\nend\n",
+    "Expected": "if x then\n    -- only comment\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_comment_only_while_block",
+    "Line": 294,
+    "Kind": "Exact",
+    "Input": "while true do\n    -- todo\nend\n",
+    "Expected": "while true do\n    -- todo\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_comment_only_do_block",
+    "Line": 310,
+    "Kind": "Exact",
+    "Input": "do\n    -- scoped comment\nend\n",
+    "Expected": "do\n    -- scoped comment\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_comment_only_function_block",
+    "Line": 326,
+    "Kind": "Exact",
+    "Input": "function foo()\n    -- stub\nend\n",
+    "Expected": "function foo()\n    -- stub\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_multiline_normal_comment_in_block",
+    "Line": 342,
+    "Kind": "Exact",
+    "Input": "if ok then\n    -- hihihi\n    --     hello\n    --yyyy\nend\n",
+    "Expected": "if ok then\n    -- hihihi\n    --     hello\n    -- yyyy\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_multiline_normal_comment_keeps_line_structure_from_comment_node",
+    "Line": 362,
+    "Kind": "Exact",
+    "Input": "-- alpha\n--   beta gamma\n--delta\nlocal value = 1\n",
+    "Expected": "-- alpha\n--   beta gamma\n-- delta\nlocal value = 1\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_multiline_normal_comment_preserves_code_block_like_indentation",
+    "Line": 380,
+    "Kind": "Exact",
+    "Input": "-- a\n-- \tb\n--     c\n\n-- function test()\n--     print(\"Hello world\")\n-- end\n",
+    "Expected": "-- a\n-- \tb\n--     c\n\n-- function test()\n--     print(\"Hello world\")\n-- end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_function_param_comments",
+    "Line": 404,
+    "Kind": "Exact",
+    "Input": "function foo(\n    a, -- first\n    b, -- second\n    c\n)\n    return a + b + c\nend\n",
+    "Expected": "function foo(\n    a, -- first\n    b, -- second\n    c\n)\n    return a + b + c\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_local_function_param_comments",
+    "Line": 428,
+    "Kind": "Exact",
+    "Input": "local function bar(\n    x, -- coord x\n    y  -- coord y\n)\n    return x + y\nend\n",
+    "Expected": "local function bar(\n    x, -- coord x\n    y  -- coord y\n)\n    return x + y\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_function_param_standalone_comment_preserved",
+    "Line": 450,
+    "Kind": "Exact",
+    "Input": "function foo(\n    a,\n    -- separator\n    b\n)\n    return a + b\nend\n",
+    "Expected": "function foo(\n    a,\n    -- separator\n    b\n)\n    return a + b\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_call_arg_standalone_comment_preserved",
+    "Line": 474,
+    "Kind": "Exact",
+    "Input": "foo(\n    a,\n    -- separator\n    b\n)\n",
+    "Expected": "foo(\n    a,\n    -- separator\n    b\n)\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_call_arg_comments_stay_unaligned_without_alignment_signal",
+    "Line": 494,
+    "Kind": "Exact",
+    "Input": "foo(\n    a, -- first\n    long_name -- second\n)\n",
+    "Expected": "foo(\n    a, -- first\n    long_name -- second\n)\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_call_arg_comments_align_when_input_has_alignment_signal",
+    "Line": 512,
+    "Kind": "Exact",
+    "Input": "foo(\n    a,  -- first\n    long_name -- second\n)\n",
+    "Expected": "foo(\n    a,        -- first\n    long_name -- second\n)\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_closure_param_comments",
+    "Line": 530,
+    "Kind": "Exact",
+    "Input": "local f = function(\n    a, -- first\n    b  -- second\n)\n    return a + b\nend\n",
+    "Expected": "local f = function (\n    a, -- first\n    b  -- second\n)\n    return a + b\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_function_param_comments_stay_unaligned_without_alignment_signal",
+    "Line": 552,
+    "Kind": "Exact",
+    "Input": "function foo(\n    a, -- first\n    long_name -- second\n)\n    return a\nend\n",
+    "Expected": "function foo(\n    a, -- first\n    long_name -- second\n)\n    return a\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_trailing_comment_alignment",
+    "Line": 576,
+    "Kind": "Exact",
+    "Input": "local a = 1 -- short\nlocal bbb = 2 -- long var\nlocal cc = 3 -- medium\n",
+    "Expected": "local a   = 1 -- short\nlocal bbb = 2 -- long var\nlocal cc  = 3 -- medium\n",
+    "Options": "comments.align_in_statements=true\ncomments.align_across_standalone_comments=true\nalign.continuous_assign_statement=true"
+  },
+  {
+    "Id": "comment_tests.test_assign_alignment",
+    "Line": 608,
+    "Kind": "Exact",
+    "Input": "local x = 1\nlocal yy = 2\nlocal zzz = 3\n",
+    "Expected": "local x   = 1\nlocal yy  = 2\nlocal zzz = 3\n",
+    "Options": "align.continuous_assign_statement=true"
+  },
+  {
+    "Id": "comment_tests.test_table_field_alignment",
+    "Line": 635,
+    "Kind": "Exact",
+    "Input": "local t = {\n    x = 1,\n    long_name  = 2,\n    yy = 3,\n}\n",
+    "Expected": "local t = {\n    x         = 1,\n    long_name = 2,\n    yy        = 3\n}\n",
+    "Options": "layout.table_expand=\"Always\""
+  },
+  {
+    "Id": "comment_tests.test_table_field_alignment_in_auto_mode_when_width_exceeded",
+    "Line": 668,
+    "Kind": "Exact",
+    "Input": "local t = { x = 1, long_name  = 2, yy = 3 }\n",
+    "Expected": "local t = {\n    x         = 1,\n    long_name = 2,\n    yy        = 3\n}\n",
+    "Options": "layout.max_line_width=28\nlayout.table_expand=\"Auto\""
+  },
+  {
+    "Id": "comment_tests.test_table_field_extra_space_after_equal_does_not_trigger_alignment",
+    "Line": 698,
+    "Kind": "Exact",
+    "Input": "local t = {\n    x = 1,\n    long_name =  2,\n    yy = 3,\n}\n",
+    "Expected": "local t = {\n    x = 1,\n    long_name = 2,\n    yy = 3\n}\n",
+    "Options": "layout.table_expand=\"Always\""
+  },
+  {
+    "Id": "comment_tests.test_alignment_disabled",
+    "Line": 732,
+    "Kind": "Exact",
+    "Input": "local a = 1 -- x\nlocal bbb = 2 -- y\n",
+    "Expected": "local a = 1 -- x\nlocal bbb = 2 -- y\n",
+    "Options": "comments.align_line_comments=false\nalign.continuous_assign_statement=false\nalign.table_field=false"
+  },
+  {
+    "Id": "comment_tests.test_statement_comment_alignment_can_be_disabled_separately",
+    "Line": 760,
+    "Kind": "Exact",
+    "Input": "local a = 1 -- x\nlocal long_name = 2 -- y\n",
+    "Expected": "local a = 1 -- x\nlocal long_name = 2 -- y\n",
+    "Options": "comments.align_in_statements=false\nalign.continuous_assign_statement=false"
+  },
+  {
+    "Id": "comment_tests.test_param_comment_alignment_can_be_disabled_separately",
+    "Line": 788,
+    "Kind": "Exact",
+    "Input": "local f = function(\n    a, -- first\n    long_name -- second\n)\n    return a\nend\n",
+    "Expected": "local f = function (\n    a, -- first\n    long_name -- second\n)\n    return a\nend\n",
+    "Options": "comments.align_in_params=false"
+  },
+  {
+    "Id": "comment_tests.test_table_comment_alignment_can_be_disabled_separately",
+    "Line": 820,
+    "Kind": "Exact",
+    "Input": "local t = {\n    x = 100, -- first\n    long_name  = 2, -- second\n}\n",
+    "Expected": "local t = {\n    x         = 100, -- first\n    long_name = 2 -- second\n}\n",
+    "Options": "layout.table_expand=\"Always\"\nalign.table_field=true\ncomments.align_in_table_fields=false"
+  },
+  {
+    "Id": "comment_tests.test_table_comment_alignment_uses_contiguous_subgroups",
+    "Line": 859,
+    "Kind": "Exact",
+    "Input": "local t = {\n    a = \"very very long\",  -- first\n    b  = 2, -- second\n    c = 3,\n    d = 4,  -- third\n    e = 5 -- fourth\n}\n",
+    "Expected": "local t = {\n    a = \"very very long\", -- first\n    b = 2,                -- second\n    c = 3,\n    d = 4, -- third\n    e = 5  -- fourth\n}\n",
+    "Options": "layout.table_expand=\"Always\""
+  },
+  {
+    "Id": "comment_tests.test_line_comment_min_spaces_before",
+    "Line": 897,
+    "Kind": "Exact",
+    "Input": "local a = 1 -- trailing\n",
+    "Expected": "local a = 1   -- trailing\n",
+    "Options": "comments.align_line_comments=false\ncomments.line_comment_min_spaces_before=3"
+  },
+  {
+    "Id": "comment_tests.test_line_comment_min_column",
+    "Line": 918,
+    "Kind": "Exact",
+    "Input": "local a = 1 -- x\nlocal bb = 2 -- y\n",
+    "Expected": "local a = 1     -- x\nlocal bb = 2    -- y\n",
+    "Options": "align.continuous_assign_statement=false\ncomments.align_in_statements=true\ncomments.align_across_standalone_comments=true\ncomments.line_comment_min_column=16"
+  },
+  {
+    "Id": "comment_tests.test_alignment_group_broken_by_blank_line",
+    "Line": 948,
+    "Kind": "Exact",
+    "Input": "local a = 1 -- x\nlocal b = 2 -- y\n\nlocal cc = 3 -- z\nlocal d = 4 -- w\n",
+    "Expected": "local a = 1 -- x\nlocal b = 2 -- y\n\nlocal cc = 3 -- z\nlocal d  = 4 -- w\n",
+    "Options": "comments.align_in_statements=true\ncomments.align_across_standalone_comments=true\nalign.continuous_assign_statement=true"
+  },
+  {
+    "Id": "comment_tests.test_alignment_group_preserves_standalone_comment",
+    "Line": 984,
+    "Kind": "Exact",
+    "Input": "local a = 1 -- x\n-- divider\nlocal long_name = 2 -- y\n",
+    "Expected": "local a         = 1 -- x\n-- divider\nlocal long_name = 2 -- y\n",
+    "Options": "comments.align_in_statements=true\ncomments.align_across_standalone_comments=true\nalign.continuous_assign_statement=true"
+  },
+  {
+    "Id": "comment_tests.test_alignment_group_can_break_on_standalone_comment",
+    "Line": 1016,
+    "Kind": "Exact",
+    "Input": "local a = 1 -- x\n-- divider\nlocal long_name = 2 -- y\n",
+    "Expected": "local a = 1 -- x\n-- divider\nlocal long_name = 2 -- y\n",
+    "Options": "comments.align_in_statements=true\ncomments.align_across_standalone_comments=false\nalign.continuous_assign_statement=true"
+  },
+  {
+    "Id": "comment_tests.test_alignment_group_can_require_same_statement_kind",
+    "Line": 1047,
+    "Kind": "Exact",
+    "Input": "local a = 1 -- x\nbbbb = 2 -- y\n",
+    "Expected": "local a = 1 -- x\nbbbb = 2 -- y\n",
+    "Options": "align.continuous_assign_statement=false\ncomments.align_in_statements=true\ncomments.align_same_kind_only=true"
+  },
+  {
+    "Id": "comment_tests.test_table_field_without_alignment_signal_stays_unaligned",
+    "Line": 1076,
+    "Kind": "Exact",
+    "Input": "local t = {\n    x = 1,\n    long_name = 2,\n    yy = 3,\n}\n",
+    "Expected": "local t = {\n    x = 1,\n    long_name = 2,\n    yy = 3\n}\n",
+    "Options": "layout.table_expand=\"Always\""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_normalize_whitespace",
+    "Line": 1112,
+    "Kind": "Exact",
+    "Input": "---@param  name   string\nlocal function f(name) end\n",
+    "Expected": "---@param name string\nlocal function f(name) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_preserved",
+    "Line": 1125,
+    "Kind": "Exact",
+    "Input": "---@param name string\nlocal function f(name) end\n",
+    "Expected": "---@param name string\nlocal function f(name) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_long_comment_cast_preserved",
+    "Line": 1138,
+    "Kind": "Exact",
+    "Input": "--[[@cast -?]]\n",
+    "Expected": "--[[@cast -?]]\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_long_comment_multiline_preserved",
+    "Line": 1148,
+    "Kind": "Exact",
+    "Input": "--[[@as string\nsecond line\n]]\nlocal value = nil\n",
+    "Expected": "--[[@as string\nsecond line\n]]\nlocal value = nil\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_multi_tag",
+    "Line": 1164,
+    "Kind": "Exact",
+    "Input": "---@param a number\n---@param b string\n---@return boolean\nlocal function f(a, b) end\n",
+    "Expected": "---@param a number\n---@param b string\n---@return boolean\nlocal function f(a, b) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_param_columns",
+    "Line": 1180,
+    "Kind": "Exact",
+    "Input": "---@param short string desc\n---@param much_longer integer longer desc\nlocal function f(short, much_longer) end\n",
+    "Expected": "---@param short       string  desc\n---@param much_longer integer longer desc\nlocal function f(short, much_longer) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_param_sync_fun_stays_single_type_column",
+    "Line": 1194,
+    "Kind": "Exact",
+    "Input": "---@param f sync fun(...: T...): R...\n---@param g async fun(...: A...): B...\nlocal function apply(f, g) end\n",
+    "Expected": "---@param f sync fun(...: T...): R...\n---@param g async fun(...: A...): B...\nlocal function apply(f, g) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_param_columns_keeps_complex_type_intact",
+    "Line": 1208,
+    "Kind": "Exact",
+    "Input": "---@param short fun(x: string, y: number): table<string, number> desc\n---@param much_longer integer longer desc\nlocal function f(short, much_longer) end\n",
+    "Expected": "---@param short       fun(x: string, y: number): table<string, number> desc\n---@param much_longer integer                                          longer desc\nlocal function f(short, much_longer) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_structured_tag_mapping_survives_unstructured_tag_between_lines",
+    "Line": 1222,
+    "Kind": "Exact",
+    "Input": "---@param short fun(x: string, y: number): table<string, number> desc\n---@version >5.3\n---@param much_longer integer longer desc\nlocal function f(short, much_longer) end\n",
+    "Expected": "---@param short       fun(x: string, y: number): table<string, number> desc\n---@version >5.3\n---@param much_longer integer                                          longer desc\nlocal function f(short, much_longer) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_param_columns_with_interleaved_descriptions",
+    "Line": 1238,
+    "Kind": "Exact",
+    "Input": "--- first parameter docs\n---@param short string desc\n--- second parameter docs\n---@param much_longer integer longer desc\nlocal function f(short, much_longer) end\n",
+    "Expected": "--- first parameter docs\n---@param short       string  desc\n--- second parameter docs\n---@param much_longer integer longer desc\nlocal function f(short, much_longer) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_param_columns_does_not_duplicate_following_lines",
+    "Line": 1256,
+    "Kind": "Exact",
+    "Input": "    --- @param a     any\n    --- @param bbbbb string\n    --- @param c     any\nfunction f(a, bbbbb, c)\nend\n",
+    "Expected": "---@param a     any\n---@param bbbbb string\n---@param c     any\nfunction f(a, bbbbb, c)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_param_columns_keeps_nullable_marker_attached_to_name",
+    "Line": 1274,
+    "Kind": "Exact",
+    "Input": "--- @param name     string   The name parameter\n--- @param age      number   The age parameter\n--- @param optional ? string Optional parameter\n",
+    "Expected": "---@param name      string The name parameter\n---@param age       number The age parameter\n---@param optional? string Optional parameter\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_param_parenthesized_function_type_keeps_leading_paren",
+    "Line": 1288,
+    "Kind": "Exact",
+    "Input": "--- @param chunk      (fun(...: any): string)|Language<\"Lua\">\nlocal function f(chunk) end\n",
+    "Expected": "---@param chunk (fun(...: any): string) | Language<\"Lua\">\nlocal function f(chunk) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_param_type_uses_spacing_normalization",
+    "Line": 1300,
+    "Kind": "Exact",
+    "Input": "--- @param value table<K, V>  |V[]|{[K]: V }\nlocal function f(value) end\n",
+    "Expected": "---@param value table<K, V> | V[] | { [K]: V }\nlocal function f(value) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_param_type_can_use_compact_or_spacing",
+    "Line": 1312,
+    "Kind": "Exact",
+    "Input": "---@param cmd string | string[]\nlocal function f(cmd) end\n",
+    "Expected": "---@param cmd string|string[]\nlocal function f(cmd) end\n",
+    "Options": "emmy_doc.compact_type_or=true"
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_version_keeps_space_before_comparison",
+    "Line": 1338,
+    "Kind": "Exact",
+    "Input": "---@version >5.3\nlocal value = nil\n",
+    "Expected": "---@version >5.3\nlocal value = nil\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_meta_doc_line_followed_by_normal_comment_block_stays_mixed",
+    "Line": 1350,
+    "Kind": "Exact",
+    "Input": "---@meta\n-- Copyright (c) 2018. tangzx(love.tangzx@qq.com)\n--\n-- Licensed under the Apache License, Version 2.0 (the \"License\"); you may not\n-- use this file except in compliance with the License. You may obtain a copy of\n-- the License at\n--\n-- http://www.apache.org/licenses/LICENSE-2.0\n--\n-- Unless required by applicable law or agreed to in writing, software\n-- distributed under the License is distributed on an \"AS IS\" BASIS, WITHOUT\n-- WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the\n-- License for the specific language governing permissions and limitations under\n-- the License.\n\nlocal value = nil\n",
+    "Expected": "---@meta\n-- Copyright (c) 2018. tangzx(love.tangzx@qq.com)\n--\n-- Licensed under the Apache License, Version 2.0 (the \"License\"); you may not\n-- use this file except in compliance with the License. You may obtain a copy of\n-- the License at\n--\n-- http://www.apache.org/licenses/LICENSE-2.0\n--\n-- Unless required by applicable law or agreed to in writing, software\n-- distributed under the License is distributed on an \"AS IS\" BASIS, WITHOUT\n-- WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the\n-- License for the specific language governing permissions and limitations under\n-- the License.\n\nlocal value = nil\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_pure_doc_meta_line_does_not_panic",
+    "Line": 1390,
+    "Kind": "Exact",
+    "Input": "---@meta\n",
+    "Expected": "---@meta\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_field_columns",
+    "Line": 1400,
+    "Kind": "Exact",
+    "Input": "---@field x string desc\n---@field longer_name integer another desc\nlocal t = {}\n",
+    "Expected": "---@field x           string  desc\n---@field longer_name integer another desc\nlocal t = {}\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_field_columns_with_spaced_tag_prefix",
+    "Line": 1414,
+    "Kind": "Exact",
+    "Input": "--- @class Position1\n--- @field x integer\n--- @field yafafa integer\n",
+    "Expected": "---@class Position1\n---@field x      integer\n---@field yafafa integer\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_field_columns_with_interleaved_descriptions",
+    "Line": 1428,
+    "Kind": "Exact",
+    "Input": "---@class schema.EmmyrcStrict\n--- Whether to enable strict mode array indexing.\n---@field arrayIndex boolean?\n--- Base constant types defined in doc can match base types, allowing int to match `---@alias id 1|2|3`, same for string.\n---@field docBaseConstMatchBaseType boolean?\n--- meta define overrides file define\n---@field metaOverrideFileDefine boolean?\n",
+    "Expected": "---@class schema.EmmyrcStrict\n--- Whether to enable strict mode array indexing.\n---@field arrayIndex                boolean?\n--- Base constant types defined in doc can match base types, allowing int to match `---@alias id 1|2|3`, same for string.\n---@field docBaseConstMatchBaseType boolean?\n--- meta define overrides file define\n---@field metaOverrideFileDefine    boolean?\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_return_columns",
+    "Line": 1450,
+    "Kind": "Exact",
+    "Input": "---@return number ok success\n---@return string, integer err failure\nfunction f() end\n",
+    "Expected": "---@return number ok           success\n---@return string, integer err failure\nfunction f() end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_return_columns_with_interleaved_descriptions",
+    "Line": 1464,
+    "Kind": "Exact",
+    "Input": "--- first return docs\n---@return number ok success\n--- second return docs\n---@return string, integer err failure\nfunction f() end\n",
+    "Expected": "--- first return docs\n---@return number ok           success\n--- second return docs\n---@return string, integer err failure\nfunction f() end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_single_return_union_type_uses_spacing_normalization",
+    "Line": 1482,
+    "Kind": "Exact",
+    "Input": "--- @param filetype string Filetype\n--- @param option   string Option name\n--- @return string  |   boolean |integer\nfunction f(filetype, option) end\n",
+    "Expected": "---@param filetype string Filetype\n---@param option   string Option name\n---@return string | boolean | integer\nfunction f(filetype, option) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_empty_return_keeps_following_continue_or_lines_separate",
+    "Line": 1498,
+    "Kind": "Exact",
+    "Input": "--- @param co thread\n--- @return\n--- | \"running\" # Is running.\n--- | \"suspended\" # Is suspended or not started.\nlocal function status(co) end\n",
+    "Expected": "---@param co thread\n---@return\n--- | \"running\" # Is running.\n--- | \"suspended\" # Is suspended or not started.\nlocal function status(co) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_return_hash_description_preserves_body_text",
+    "Line": 1516,
+    "Kind": "Exact",
+    "Input": "---@return ffi.cdata* ptr # an uint8_t * FFI cdata pointer that points to the buffer data.\n---@return integer len # length of the buffer data in bytes\nlocal function f()\nend\n",
+    "Expected": "---@return ffi.cdata* ptr # an uint8_t * FFI cdata pointer that points to the buffer data.\n---@return integer len    # length of the buffer data in bytes\nlocal function f()\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_param_hash_description_preserves_body_text",
+    "Line": 1532,
+    "Kind": "Exact",
+    "Input": "---@param f sync fun(...: T...): R... # async and sync should stay near the fun type body\nlocal function apply(f) end\n",
+    "Expected": "---@param f sync fun(...: T...): R... # async and sync should stay near the fun type body\nlocal function apply(f) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_complex_field_columns",
+    "Line": 1544,
+    "Kind": "Exact",
+    "Input": "---@field public [\"foo\"] string?\n---@field private [bar] integer\n---@field protected baz fun(x: string): boolean\nlocal t = {}\n",
+    "Expected": "---@field public [\"foo\"] string?\n---@field private [bar]  integer\n---@field protected baz  fun(x: string): boolean\nlocal t = {}\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_field_function_type_spacing_stays_inside_type_column",
+    "Line": 1560,
+    "Kind": "Exact",
+    "Input": "--- @class std.metatable\n--- @field __mode?      'v'|'k'|'kv'\n--- @field __metatable? any\n--- @field __tostring?  (fun(t): string)\n--- @field __gc?        fun(t)\n--- @field __add?       fun(t1,         t2): any\n--- @field __sub?       fun(t1,         t2): any\n",
+    "Expected": "---@class std.metatable\n---@field __mode?      'v' | 'k' | 'kv'\n---@field __metatable? any\n---@field __tostring?  (fun(t): string)\n---@field __gc?        fun(t)\n---@field __add?       fun(t1, t2): any\n---@field __sub?       fun(t1, t2): any\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_alignment_can_be_disabled",
+    "Line": 1582,
+    "Kind": "Exact",
+    "Input": "---@param short string desc\n---@param much_longer integer longer desc\nlocal function f(short, much_longer) end\n",
+    "Expected": "---@param short string desc\n---@param much_longer integer longer desc\nlocal function f(short, much_longer) end\n",
+    "Options": "emmy_doc.align_tag_columns=false"
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_declaration_alignment_can_be_disabled_separately",
+    "Line": 1606,
+    "Kind": "Exact",
+    "Input": "---@class Short short desc\n---@class LongerName<T> longer desc\nlocal value = {}\n",
+    "Expected": "---@class Short short desc\n---@class LongerName<T> longer desc\nlocal value = {}\n",
+    "Options": "emmy_doc.align_declaration_tags=false"
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_reference_alignment_can_be_disabled_separately",
+    "Line": 1630,
+    "Kind": "Exact",
+    "Input": "---@param short string desc\n---@param much_longer integer longer desc\nlocal function f(short, much_longer) end\n",
+    "Expected": "---@param short string desc\n---@param much_longer integer longer desc\nlocal function f(short, much_longer) end\n",
+    "Options": "emmy_doc.align_reference_tags=false"
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_class_columns",
+    "Line": 1654,
+    "Kind": "Exact",
+    "Input": "---@class Short short desc\n---@class LongerName<T> longer desc\nlocal value = {}\n",
+    "Expected": "---@class Short         short desc\n---@class LongerName<T> longer desc\nlocal value = {}\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_class_columns_keeps_complex_generic_head_intact",
+    "Line": 1668,
+    "Kind": "Exact",
+    "Input": "---@class ExtremelyLongSimpleName short desc\n---@class H<T, Result: fun(x: string, y: number): table<string, number>> handler desc\nlocal value = {}\n",
+    "Expected": "---@class ExtremelyLongSimpleName                                        short desc\n---@class H<T, Result: fun(x: string, y: number): table<string, number>> handler desc\nlocal value = {}\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_enum_attached_table_prefers_expanded_declaration",
+    "Line": 1682,
+    "Kind": "Exact",
+    "Input": "---@enum MyEnum\nlocal cc = { xxx = 123 }\n",
+    "Expected": "---@enum MyEnum\nlocal cc = {\n    xxx = 123\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_class_attached_table_prefers_expanded_declaration",
+    "Line": 1696,
+    "Kind": "Exact",
+    "Input": "---@class MyClass\nlocal cc = { xxx = 123 }\n",
+    "Expected": "---@class MyClass\nlocal cc = {\n    xxx = 123\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_param_attached_table_field_formats_object_type",
+    "Line": 1710,
+    "Kind": "Exact",
+    "Input": "local t = {\n    --- @param ev {data: vim.event.progress.data}\n    callback = function (ev) end,\n}\n",
+    "Expected": "local t = {\n    ---@param ev { data: vim.event.progress.data }\n    callback = function (ev) end\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_param_above_local_function_uses_type_spacing_normalization",
+    "Line": 1726,
+    "Kind": "Exact",
+    "Input": "-- Attempts to construct a shell command from an args list.\n-- Only for display, to help users debug a failed command.\n---@param cmd string|string[]\nlocal function shellify(cmd) end\n",
+    "Expected": "-- Attempts to construct a shell command from an args list.\n-- Only for display, to help users debug a failed command.\n---@param cmd string | string[]\nlocal function shellify(cmd) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_alias_columns",
+    "Line": 1742,
+    "Kind": "Exact",
+    "Input": "---@alias Id integer identifier\n---@alias DisplayName string user facing name\nlocal value = nil\n",
+    "Expected": "---@alias Id integer         identifier\n---@alias DisplayName string user facing name\nlocal value = nil\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_alias_columns_keeps_function_type_intact",
+    "Line": 1756,
+    "Kind": "Exact",
+    "Input": "---@alias ExtremelyLongAliasName string description\n---@alias H fun(x: string, y: number): table<string, number> handler desc\nlocal value = nil\n",
+    "Expected": "---@alias ExtremelyLongAliasName string                      description\n---@alias H fun(x: string, y: number): table<string, number> handler desc\nlocal value = nil\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_alias_body_spacing_is_preserved",
+    "Line": 1770,
+    "Kind": "Exact",
+    "Input": "---@alias Id   integer|nil identifier\n---@alias DisplayName    string user facing name\nlocal value = nil\n",
+    "Expected": "---@alias Id   integer|nil identifier\n---@alias DisplayName    string user facing name\nlocal value = nil\n",
+    "Options": "emmy_doc.align_tag_columns=false"
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_description_spacing_can_omit_space_after_dash",
+    "Line": 1794,
+    "Kind": "Exact",
+    "Input": "--- keep tight\nlocal value = nil\n",
+    "Expected": "---keep tight\nlocal value = nil\n",
+    "Options": "emmy_doc.space_between_tag_columns=false\nemmy_doc.space_after_description_dash=false"
+  },
+  {
+    "Id": "comment_tests.test_doc_tag_prefix_can_omit_space_before_at",
+    "Line": 1817,
+    "Kind": "Exact",
+    "Input": "--- @param  name   string\nlocal function f(name) end\n",
+    "Expected": "---@param name string\nlocal function f(name) end\n",
+    "Options": "emmy_doc.space_between_tag_columns=false"
+  },
+  {
+    "Id": "comment_tests.test_doc_tag_prefix_is_independent_from_description_spacing",
+    "Line": 1840,
+    "Kind": "Exact",
+    "Input": "---@enum MyEnum\nlocal cc = { xxx = 123 }\n",
+    "Expected": "---@enum MyEnum\nlocal cc = {\n    xxx = 123\n}\n",
+    "Options": "emmy_doc.space_between_tag_columns=false\nemmy_doc.space_after_description_dash=true"
+  },
+  {
+    "Id": "comment_tests.test_doc_continue_or_prefix_can_omit_space",
+    "Line": 1866,
+    "Kind": "Exact",
+    "Input": "--- @alias Complex\n--- | string\n--- | integer\nlocal value = nil\n",
+    "Expected": "---@alias Complex\n---| string\n---| integer\nlocal value = nil\n",
+    "Options": "emmy_doc.space_between_tag_columns=false\nemmy_doc.space_after_description_dash=false"
+  },
+  {
+    "Id": "comment_tests.test_doc_continue_or_variants_are_detected_from_tokens",
+    "Line": 1894,
+    "Kind": "Exact",
+    "Input": "--- @alias Complex\n--- |+ string\n--- |> integer\nlocal value = nil\n",
+    "Expected": "---@alias Complex\n---|+ string\n---|> integer\nlocal value = nil\n",
+    "Options": "emmy_doc.space_between_tag_columns=false\nemmy_doc.space_after_description_dash=false"
+  },
+  {
+    "Id": "comment_tests.test_doc_param_multiline_union_preserves_continue_or_marker",
+    "Line": 1922,
+    "Kind": "Exact",
+    "Input": "---@param mode string?\n---|\"'line'\"\n---|\"'char'\"\n---|\"'block'\"\nlocal mode = nil\n",
+    "Expected": "---@param mode string?\n--- | \"'line'\"\n--- | \"'char'\"\n--- | \"'block'\"\nlocal mode = nil\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_single_line_description_preserves_body_spacing",
+    "Line": 1940,
+    "Kind": "Exact",
+    "Input": "---   spaced    words\nlocal value = nil\n",
+    "Expected": "---   spaced    words\nlocal value = nil\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_multiline_description_without_tags_uses_token_prefixes",
+    "Line": 1952,
+    "Kind": "Exact",
+    "Input": "--- first line\n---   second   line\nlocal value = nil\n",
+    "Expected": "--- first line\n---   second   line\nlocal value = nil\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_tag_prefix_omits_space_before_at_by_default",
+    "Line": 1966,
+    "Kind": "Exact",
+    "Input": "---@param  name   string\nlocal function f(name) end\n",
+    "Expected": "---@param name string\nlocal function f(name) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_description_spacing_is_independent_from_tag_prefix_spacing",
+    "Line": 1978,
+    "Kind": "Exact",
+    "Input": "---@enum MyEnum\n--- keep tight\nlocal value = nil\n",
+    "Expected": "--- @enum MyEnum\n---keep tight\nlocal value = nil\n",
+    "Options": "emmy_doc.space_between_tag_columns=true\nemmy_doc.space_after_description_dash=false"
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_multiline_description_preserves_line_structure",
+    "Line": 2004,
+    "Kind": "Exact",
+    "Input": "---@class Test first line\n---   second   line\nlocal value = {}\n",
+    "Expected": "---@class Test first line\n---   second   line\nlocal value = {}\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_multiline_description_only_preserves_explicit_indentation",
+    "Line": 2018,
+    "Kind": "Exact",
+    "Input": "--- hihi\n---   jgiwigw\n---  jgiwigw\n---fjajwiofw\nlocal value = nil\n",
+    "Expected": "--- hihi\n---   jgiwigw\n---  jgiwigw\n--- fjajwiofw\nlocal value = nil\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_field_range_description_preserves_commas",
+    "Line": 2036,
+    "Kind": "Exact",
+    "Input": "---@class std.osdateparam\n---@field year                  integer|string four digits\n---@field month                 integer|string 1-12\n---@field day                   integer|string 1-31\n---@field hour(integer|string)? 0-23\n---@field min(integer|string)?  0-59\n---@field sec(integer|string)?  0-61,due to leap seconds\n---@field wday(integer|string)? 1-7,Sunday is 1\n---@field yday(integer|string)? 1-366\n---@field isdst                 boolean? daylight saving flag, a boolean.\nlocal t = {}\n",
+    "Expected": "---@class std.osdateparam\n---@field year  integer | string    four digits\n---@field month integer | string    1-12\n---@field day   integer | string    1-31\n---@field hour  (integer | string)? 0-23\n---@field min   (integer | string)? 0-59\n---@field sec   (integer | string)? 0-61,due to leap seconds\n---@field wday  (integer | string)? 1-7,Sunday is 1\n---@field yday  (integer | string)? 1-366\n---@field isdst boolean?            daylight saving flag, a boolean.\nlocal t = {}\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_generic_columns",
+    "Line": 2066,
+    "Kind": "Exact",
+    "Input": "---@generic T value type\n---@generic Value, Result: number mapped result\nlocal function f() end\n",
+    "Expected": "---@generic T                     value type\n---@generic Value, Result: number mapped result\nlocal function f() end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_format_type_and_overload",
+    "Line": 2080,
+    "Kind": "Exact",
+    "Input": "---@type   string|integer value\n---@overload   fun(x: string): integer callable\nlocal fn = nil\n",
+    "Expected": "---@type string | integer value\n---@overload fun(x: string): integer callable\nlocal fn = nil\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_type_normalizes_generic_spacing",
+    "Line": 2094,
+    "Kind": "Exact",
+    "Input": "--- @type table < number, Person >\nlocal d = {}\n",
+    "Expected": "---@type table<number, Person>\nlocal d = {}\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_type_normalizes_group_and_array_spacing",
+    "Line": 2106,
+    "Kind": "Exact",
+    "Input": "--- @type ( string|number)[]\nlocal c\n",
+    "Expected": "---@type (string | number)[]\nlocal c\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_type_normalizes_object_index_field_spacing",
+    "Line": 2118,
+    "Kind": "Exact",
+    "Input": "--- @type {[string]: number,[number]: string }\nlocal x\n",
+    "Expected": "---@type { [string]: number, [number]: string }\nlocal x\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_generic_uses_spacing_normalization",
+    "Line": 2130,
+    "Kind": "Exact",
+    "Input": "--- @generic Value , Result : number mapped result\nlocal function f() end\n",
+    "Expected": "---@generic Value, Result: number mapped result\nlocal function f() end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_generic_hash_string_literal_is_not_treated_as_description",
+    "Line": 2142,
+    "Kind": "Exact",
+    "Input": "--- @generic T, Num: integer|'#'\nlocal function f() end\n",
+    "Expected": "---@generic T, Num: integer | '#'\nlocal function f() end\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_type_uses_spacing_normalization_for_function_types",
+    "Line": 2154,
+    "Kind": "Exact",
+    "Input": "--- @type fun( x : string ) : integer\nlocal fn\n",
+    "Expected": "---@type fun(x: string): integer\nlocal fn\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_type_with_inline_comment_marker_is_preserved_raw",
+    "Line": 2166,
+    "Kind": "Exact",
+    "Input": "---@type string --1\nlocal s\n",
+    "Expected": "---@type string --1\nlocal s\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_nonstandard_dash_comment_is_preserved_raw",
+    "Line": 2178,
+    "Kind": "Exact",
+    "Input": "----    keep odd prefix\nlocal value = nil\n",
+    "Expected": "----    keep odd prefix\nlocal value = nil\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_multiline_alias_falls_back",
+    "Line": 2190,
+    "Kind": "Exact",
+    "Input": "---@alias Complex\n---| string\n---| integer\nlocal value = nil\n",
+    "Expected": "---@alias Complex\n--- | string\n--- | integer\nlocal value = nil\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_align_multiline_alias_descriptions",
+    "Line": 2206,
+    "Kind": "Exact",
+    "Input": "---@alias schema.DiagnosticCode\n---| \"none\"\n---| \"syntax-error\" # Syntax error\n---| \"doc-syntax-error\" # Doc syntax error\n---| \"type-not-found\" # Type not found\n---| \"missing-return\" # Missing return statement\n---| \"param-type-mismatch\" # Param Type not match\n",
+    "Expected": "---@alias schema.DiagnosticCode\n--- | \"none\"\n--- | \"syntax-error\"        # Syntax error\n--- | \"doc-syntax-error\"    # Doc syntax error\n--- | \"type-not-found\"      # Type not found\n--- | \"missing-return\"      # Missing return statement\n--- | \"param-type-mismatch\" # Param Type not match\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_alias_continue_or_does_not_duplicate_marker",
+    "Line": 2228,
+    "Kind": "Exact",
+    "Input": "---@alias std.collectgarbage_opt\n---|>\"collect\" # performs a full garbage-collection cycle. This is the default option.\n",
+    "Expected": "---@alias std.collectgarbage_opt\n--- |> \"collect\" # performs a full garbage-collection cycle. This is the default option.\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_doc_comment_multiline_alias_description_alignment_can_be_disabled",
+    "Line": 2240,
+    "Kind": "Exact",
+    "Input": "---@alias schema.DiagnosticCode\n---| \"syntax-error\" # Syntax error\n---| \"doc-syntax-error\" # Doc syntax error\n",
+    "Expected": "---@alias schema.DiagnosticCode\n--- | \"syntax-error\" # Syntax error\n--- | \"doc-syntax-error\" # Doc syntax error\n",
+    "Options": "emmy_doc.align_multiline_alias_descriptions=false"
+  },
+  {
+    "Id": "comment_tests.test_long_comment_preserved",
+    "Line": 2265,
+    "Kind": "Exact",
+    "Input": "--[[ some content ]]\nlocal a = 1\n",
+    "Expected": "--[[ some content ]]\nlocal a = 1\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_empty_long_comment_preserved",
+    "Line": 2278,
+    "Kind": "Exact",
+    "Input": "--[[]]\nlocal a = 1\n",
+    "Expected": "--[[]]\nlocal a = 1\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_spaced_long_comment_prefix_preserved_as_normal_comment",
+    "Line": 2290,
+    "Kind": "Exact",
+    "Input": "-- [[ some content ]]\nlocal a = 1\n",
+    "Expected": "-- [[ some content ]]\nlocal a = 1\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_long_comment_in_multi_line_block_preserved",
+    "Line": 2302,
+    "Kind": "Exact",
+    "Input": "-- first line\n--[[ second line ]]\nlocal a = 1\n",
+    "Expected": "-- first line\n--[[ second line ]]\nlocal a = 1\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_long_comment_with_equals_preserved",
+    "Line": 2316,
+    "Kind": "Exact",
+    "Input": "--[==[ content ]==]\nlocal a = 1\n",
+    "Expected": "--[==[ content ]==]\nlocal a = 1\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_long_comment_not_first_line_preserved",
+    "Line": 2328,
+    "Kind": "Exact",
+    "Input": "-- some text\n--[[ long comment ]]\n-- more text\nlocal a = 1\n",
+    "Expected": "-- some text\n--[[ long comment ]]\n-- more text\nlocal a = 1\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_long_comment_no_space_after_dash_when_config_true",
+    "Line": 2344,
+    "Kind": "Exact",
+    "Input": "-- some text\n--[[ long comment ]]\nlocal a = 1\n",
+    "Expected": "-- some text\n--[[ long comment ]]\nlocal a = 1\n",
+    "Options": "comments.space_after_comment_dash=true"
+  },
+  {
+    "Id": "comment_tests.test_tuple_type",
+    "Line": 2368,
+    "Kind": "Exact",
+    "Input": "---@cast assert [function]\n",
+    "Expected": "---@cast assert [function]\n",
+    "Options": ""
+  },
+  {
+    "Id": "comment_tests.test_param_vararg",
+    "Line": 2378,
+    "Kind": "Exact",
+    "Input": "---@param a string\n---@param ... any\nfunction foo(a, ...) end\n",
+    "Expected": "---@param a   string\n---@param ... any\nfunction foo(a, ...) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "config_tests.test_space_before_func_paren",
+    "Line": 15,
+    "Kind": "Exact",
+    "Input": "function foo(a, b)\nreturn a\nend\n",
+    "Expected": "function foo (a, b)\n    return a\nend\n",
+    "Options": "spacing.space_before_func_paren=true"
+  },
+  {
+    "Id": "config_tests.test_space_before_call_paren",
+    "Line": 39,
+    "Kind": "Exact",
+    "Input": "print(1)\n",
+    "Expected": "print (1)\n",
+    "Options": "spacing.space_before_call_paren=true"
+  },
+  {
+    "Id": "config_tests.test_space_inside_parens",
+    "Line": 57,
+    "Kind": "Exact",
+    "Input": "local a = (1 + 2)\n",
+    "Expected": "local a = ( 1 + 2 )\n",
+    "Options": "spacing.space_inside_parens=true"
+  },
+  {
+    "Id": "config_tests.test_space_inside_braces",
+    "Line": 75,
+    "Kind": "Exact",
+    "Input": "local t = {1, 2, 3}\n",
+    "Expected": "local t = { 1, 2, 3 }\n",
+    "Options": "spacing.space_inside_braces=true"
+  },
+  {
+    "Id": "config_tests.test_no_space_inside_braces",
+    "Line": 93,
+    "Kind": "Exact",
+    "Input": "local t = { 1, 2, 3 }\n",
+    "Expected": "local t = {1, 2, 3}\n",
+    "Options": "spacing.space_inside_braces=false"
+  },
+  {
+    "Id": "config_tests.test_table_expand_always",
+    "Line": 113,
+    "Kind": "Exact",
+    "Input": "local t = {a = 1, b = 2}\n",
+    "Expected": "local t = {\n    a = 1,\n    b = 2\n}\n",
+    "Options": "layout.table_expand=\"Always\""
+  },
+  {
+    "Id": "config_tests.test_table_expand_never",
+    "Line": 135,
+    "Kind": "Exact",
+    "Input": "local t = {\na = 1,\nb = 2\n}\n",
+    "Expected": "local t = { a = 1, b = 2 }\n",
+    "Options": "layout.table_expand=\"Never\""
+  },
+  {
+    "Id": "config_tests.test_prefer_table_layout_from_source_option",
+    "Line": 157,
+    "Kind": "Exact",
+    "Input": "local t = {\n    1,\n    2,\n    3,\n}\n",
+    "Expected": "local t = {\n    1,\n    2,\n    3\n}\n",
+    "Options": "layout.prefer_table_layout_from_source=true"
+  },
+  {
+    "Id": "config_tests.test_prefer_call_args_layout_from_source_option",
+    "Line": 186,
+    "Kind": "Exact",
+    "Input": "local value = call(\n    a,\n    b,\n    c\n)\n",
+    "Expected": "local value = call(\n    a,\n    b,\n    c\n)\n",
+    "Options": "layout.prefer_call_args_layout_from_source=true"
+  },
+  {
+    "Id": "config_tests.test_trailing_comma_always_table",
+    "Line": 217,
+    "Kind": "Exact",
+    "Input": "local t = {\na = 1,\nb = 2\n}\n",
+    "Expected": "local t = {\n    a = 1,\n    b = 2,\n}\n",
+    "Options": "output.trailing_comma=\"Always\"\nlayout.table_expand=\"Always\""
+  },
+  {
+    "Id": "config_tests.test_trailing_comma_never",
+    "Line": 247,
+    "Kind": "Exact",
+    "Input": "local t = {\na = 1,\nb = 2,\n}\n",
+    "Expected": "local t = {\n    a = 1,\n    b = 2\n}\n",
+    "Options": "output.trailing_comma=\"Never\"\nlayout.table_expand=\"Always\""
+  },
+  {
+    "Id": "config_tests.test_table_trailing_separator_can_override_global_trailing_comma#2",
+    "Line": 277,
+    "Kind": "Exact",
+    "Input": "foo(a, b)\n",
+    "Expected": "foo(\n    a,\n    b\n)\n",
+    "Options": "output.trailing_comma=\"Never\"\noutput.trailing_table_separator=\"Multiline\"\nlayout.table_expand=\"Always\"\nlayout.call_args_expand=\"Always\""
+  },
+  {
+    "Id": "config_tests.test_table_trailing_separator_can_override_global_trailing_comma",
+    "Line": 277,
+    "Kind": "Exact",
+    "Input": "local t = { a = 1, b = 2 }\n",
+    "Expected": "local t = {\n    a = 1,\n    b = 2,\n}\n",
+    "Options": "output.trailing_comma=\"Never\"\noutput.trailing_table_separator=\"Multiline\"\nlayout.table_expand=\"Always\"\nlayout.call_args_expand=\"Always\""
+  },
+  {
+    "Id": "config_tests.test_quote_style_double_rewrites_short_strings",
+    "Line": 318,
+    "Kind": "Exact",
+    "Input": "local s = 'hello'\n",
+    "Expected": "local s = \"hello\"\n",
+    "Options": "output.quote_style=\"Double\""
+  },
+  {
+    "Id": "config_tests.test_quote_style_double_allows_escaped_target_quotes_in_raw_text",
+    "Line": 337,
+    "Kind": "Exact",
+    "Input": "local s = 'hello \\\"lua\\\"'\n",
+    "Expected": "local s = \"hello \\\"lua\\\"\"\n",
+    "Options": "output.quote_style=\"Double\""
+  },
+  {
+    "Id": "config_tests.test_quote_style_single_preserves_when_target_quote_exists_in_value",
+    "Line": 356,
+    "Kind": "Exact",
+    "Input": "local s = \"it's \\\"ok\\\"\"\n",
+    "Expected": "local s = \"it's \\\"ok\\\"\"\n",
+    "Options": "output.quote_style=\"Single\""
+  },
+  {
+    "Id": "config_tests.test_quote_style_single_allows_escaped_target_quotes_in_raw_text",
+    "Line": 375,
+    "Kind": "Exact",
+    "Input": "local s = \"it\\'s fine\"\n",
+    "Expected": "local s = 'it\\'s fine'\n",
+    "Options": "output.quote_style=\"Single\""
+  },
+  {
+    "Id": "config_tests.test_quote_style_single_rewrites_when_value_has_no_target_quote",
+    "Line": 394,
+    "Kind": "Exact",
+    "Input": "local s = \"hello \\\"lua\\\"\"\n",
+    "Expected": "local s = 'hello \"lua\"'\n",
+    "Options": "output.quote_style=\"Single\""
+  },
+  {
+    "Id": "config_tests.test_quote_style_preserves_long_strings",
+    "Line": 413,
+    "Kind": "Exact",
+    "Input": "local s = [[a\n\"b\"\n]]\n",
+    "Expected": "local s = [[a\n\"b\"\n]]\n",
+    "Options": "output.quote_style=\"Single\""
+  },
+  {
+    "Id": "config_tests.test_single_arg_call_parens_always_wraps_string_and_table_calls#2",
+    "Line": 438,
+    "Kind": "Exact",
+    "Input": "foo {1, 2, 3}\n",
+    "Expected": "foo({ 1, 2, 3 })\n",
+    "Options": "output.single_arg_call_parens=\"Always\""
+  },
+  {
+    "Id": "config_tests.test_single_arg_call_parens_always_wraps_string_and_table_calls",
+    "Line": 438,
+    "Kind": "Exact",
+    "Input": "require \"module\"\n",
+    "Expected": "require(\"module\")\n",
+    "Options": "output.single_arg_call_parens=\"Always\""
+  },
+  {
+    "Id": "config_tests.test_single_arg_call_parens_omit_removes_parens_for_string_and_table_calls#2",
+    "Line": 464,
+    "Kind": "Exact",
+    "Input": "foo({1, 2, 3})\n",
+    "Expected": "foo { 1, 2, 3 }\n",
+    "Options": "output.single_arg_call_parens=\"Omit\""
+  },
+  {
+    "Id": "config_tests.test_single_arg_call_parens_omit_removes_parens_for_string_and_table_calls",
+    "Line": 464,
+    "Kind": "Exact",
+    "Input": "require(\"module\")\n",
+    "Expected": "require \"module\"\n",
+    "Options": "output.single_arg_call_parens=\"Omit\""
+  },
+  {
+    "Id": "config_tests.test_simple_lambda_single_line_always_collapses_eligible_multiline_lambda",
+    "Line": 490,
+    "Kind": "Exact",
+    "Input": "local f = function(x)\n    return x + 1\nend\n",
+    "Expected": "local f = function (x) return x + 1 end\n",
+    "Options": "output.simple_lambda_single_line=\"Always\""
+  },
+  {
+    "Id": "config_tests.test_simple_lambda_single_line_never_keeps_simple_lambda_multiline",
+    "Line": 511,
+    "Kind": "Exact",
+    "Input": "local f = function() return x + 1 end\n",
+    "Expected": "local f = function ()\n    return x + 1\nend\n",
+    "Options": "output.simple_lambda_single_line=\"Never\""
+  },
+  {
+    "Id": "config_tests.test_simple_lambda_always_collapses_non_return_closure",
+    "Line": 532,
+    "Kind": "Exact",
+    "Input": "buttonRegister(self._btnClose, function()\n    self:_onBtnEventClose()\nend)\n",
+    "Expected": "buttonRegister(self._btnClose, function () self:_onBtnEventClose() end)\n",
+    "Options": "output.simple_lambda_single_line=\"Always\""
+  },
+  {
+    "Id": "config_tests.test_simple_lambda_never_expands_non_return_closure",
+    "Line": 553,
+    "Kind": "Exact",
+    "Input": "buttonRegister(self._btnClose, function() self:_onBtnEventClose() end)\n",
+    "Expected": "buttonRegister(\n    self._btnClose,\n    function ()\n        self:_onBtnEventClose()\n    end\n)\n",
+    "Options": "output.simple_lambda_single_line=\"Never\""
+  },
+  {
+    "Id": "config_tests.test_tab_indent",
+    "Line": 579,
+    "Kind": "Exact",
+    "Input": "if true then\nprint(1)\nend\n",
+    "Expected": "if true then\n\tprint(1)\nend\n",
+    "Options": "indent.kind=\"Tab\""
+  },
+  {
+    "Id": "config_tests.test_max_blank_lines",
+    "Line": 601,
+    "Kind": "Exact",
+    "Input": "local a = 1\n\n\n\n\nlocal b = 2\n",
+    "Expected": "local a = 1\n\nlocal b = 2\n",
+    "Options": "layout.max_blank_lines=1"
+  },
+  {
+    "Id": "config_tests.test_tab_indent_blank_line_has_no_tab",
+    "Line": 628,
+    "Kind": "Exact",
+    "Input": "local function foo()\n\tlocal a = 1\n\t\n\tlocal b = 2\nend\n",
+    "Expected": "local function foo()\n\tlocal a = 1\n\n\tlocal b = 2\nend\n",
+    "Options": "indent.kind=\"Tab\""
+  },
+  {
+    "Id": "config_tests.test_max_blank_lines_applies_in_multiline_table_comments",
+    "Line": 645,
+    "Kind": "Exact",
+    "Input": "local d = {\n\taa = 1,\n\tbb = 2,\n\n\n\n\t--wjgfiwjgw\n\tgwgwgw = 13,\n}\n",
+    "Expected": "local d = {\n    aa = 1,\n    bb = 2,\n\n    --wjgfiwjgw\n    gwgwgw = 13\n}\n",
+    "Options": "layout.max_blank_lines=1"
+  },
+  {
+    "Id": "config_tests.test_crlf_end_of_line",
+    "Line": 664,
+    "Kind": "Exact",
+    "Input": "if true then\nprint(1)\nend\n",
+    "Expected": "if true then\r\n    print(1)\r\nend\r\n",
+    "Options": "output.end_of_line=\"CRLF\""
+  },
+  {
+    "Id": "config_tests.test_no_space_around_math_operator",
+    "Line": 686,
+    "Kind": "Exact",
+    "Input": "local a = 1 + 2 * 3 - 4 / 5\n",
+    "Expected": "local a = 1+2*3-4/5\n",
+    "Options": "spacing.space_around_math_operator=false"
+  },
+  {
+    "Id": "config_tests.test_space_around_math_operator_default",
+    "Line": 704,
+    "Kind": "Exact",
+    "Input": "local a = 1+2*3\n",
+    "Expected": "local a = 1 + 2 * 3\n",
+    "Options": ""
+  },
+  {
+    "Id": "config_tests.test_no_space_around_concat_operator",
+    "Line": 716,
+    "Kind": "Exact",
+    "Input": "local s = a .. b .. c\n",
+    "Expected": "local s = a..b..c\n",
+    "Options": "spacing.space_around_concat_operator=false"
+  },
+  {
+    "Id": "config_tests.test_space_around_concat_operator_default",
+    "Line": 734,
+    "Kind": "Exact",
+    "Input": "local s = a..b\n",
+    "Expected": "local s = a .. b\n",
+    "Options": ""
+  },
+  {
+    "Id": "config_tests.test_float_concat_no_space_keeps_space",
+    "Line": 745,
+    "Kind": "Exact",
+    "Input": "local s = 1. .. \"str\"\n",
+    "Expected": "local s = 1. ..\"str\"\n",
+    "Options": "spacing.space_around_concat_operator=false"
+  },
+  {
+    "Id": "config_tests.test_no_math_space_keeps_comparison_space",
+    "Line": 765,
+    "Kind": "Exact",
+    "Input": "local x = a+b == c*d\n",
+    "Expected": "local x = a+b == c*d\n",
+    "Options": "spacing.space_around_math_operator=false"
+  },
+  {
+    "Id": "config_tests.test_no_math_space_keeps_logical_space",
+    "Line": 784,
+    "Kind": "Exact",
+    "Input": "local a = b and c or d\n",
+    "Expected": "local a = b and c or d\n",
+    "Options": "spacing.space_around_math_operator=false"
+  },
+  {
+    "Id": "config_tests.test_no_space_around_assign",
+    "Line": 805,
+    "Kind": "Exact",
+    "Input": "local a = 1\n",
+    "Expected": "local a=1\n",
+    "Options": "spacing.space_around_assign_operator=false"
+  },
+  {
+    "Id": "config_tests.test_no_space_around_assign_table",
+    "Line": 823,
+    "Kind": "Exact",
+    "Input": "local t = { a = 1 }\n",
+    "Expected": "local t={ a=1 }\n",
+    "Options": "spacing.space_around_assign_operator=false"
+  },
+  {
+    "Id": "config_tests.test_space_around_assign_default",
+    "Line": 841,
+    "Kind": "Exact",
+    "Input": "local a=1\n",
+    "Expected": "local a = 1\n",
+    "Options": ""
+  },
+  {
+    "Id": "config_tests.test_structured_toml_deserialize",
+    "Line": 852,
+    "Kind": "Config",
+    "Input": "",
+    "Expected": "",
+    "Options": "\n[syntax]\nlevel = \"Lua54\"\n\n[indent]\nkind = \"Space\"\nwidth = 2\n\n[layout]\nmax_line_width = 88\ntable_expand = \"Always\"\nprefer_call_args_layout_from_source = true\n\n[output]\nquote_style = \"Single\"\ntrailing_table_separator = \"Multiline\"\nsingle_arg_call_parens = \"Always\"\nsimple_lambda_single_line = \"Always\"\n\n[spacing]\nspace_before_call_paren = true\n\n[comments]\nalign_line_comments = false\nspace_after_comment_dash = false\n\n[emmy_doc]\nalign_multiline_alias_descriptions = false\nspace_between_tag_columns = false\nspace_after_description_dash = false\ncompact_type_or = true\n\n[align]\ntable_field = false\n"
+  },
+  {
+    "Id": "config_tests.test_default_config_has_no_settings_differing_from_default",
+    "Line": 922,
+    "Kind": "Diff",
+    "Input": "",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "config_tests.test_settings_differing_from_default_lists_only_changed_fields",
+    "Line": 928,
+    "Kind": "Diff",
+    "Input": "",
+    "Expected": "",
+    "Options": "layout.max_line_width=88\noutput.quote_style=\"Single\"\ncomments.align_in_statements=true"
+  },
+  {
+    "Id": "expression_tests.test_unary_expr",
+    "Line": 13,
+    "Kind": "Exact",
+    "Input": "local a = not b\nlocal c = -d\nlocal e = #t\n",
+    "Expected": "local a = not b\nlocal c = -d\nlocal e = #t\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_unary_minus_spacing_regression",
+    "Line": 29,
+    "Kind": "Exact",
+    "Input": "assert(2.0 ^ -2 == 1 / 4 and -2 ^ - - 2 == - - -4)\n",
+    "Expected": "assert(2.0 ^ -2 == 1 / 4 and -2 ^ - - 2 == - - -4)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_empty_closure_can_stay_inline",
+    "Line": 39,
+    "Kind": "Exact",
+    "Input": "local fn = function() end\n",
+    "Expected": "local fn = function () end\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_empty_closure_preserves_standalone_end_layout",
+    "Line": 49,
+    "Kind": "Exact",
+    "Input": "local fn = function()\nend\n",
+    "Expected": "local fn = function ()\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_binary_expr",
+    "Line": 61,
+    "Kind": "Exact",
+    "Input": "local a = 1 + 2 * 3\n",
+    "Expected": "local a = 1 + 2 * 3\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_concat_expr",
+    "Line": 73,
+    "Kind": "Exact",
+    "Input": "local s = a .. b .. c\n",
+    "Expected": "local s = a .. b .. c\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_multiline_binary_layout_reflows_when_width_allows",
+    "Line": 83,
+    "Kind": "Exact",
+    "Input": "local result = first\n    + second\n    + third\n",
+    "Expected": "local result = first + second + third\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_binary_expr_preserves_standalone_comment_before_operator",
+    "Line": 97,
+    "Kind": "Exact",
+    "Input": "local result = a\n-- separator\n+ b\n",
+    "Expected": "local result = a\n-- separator\n+ b\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_binary_expr_keeps_inline_doc_long_comment_before_operator",
+    "Line": 111,
+    "Kind": "Exact",
+    "Input": "local x = x--[[@cast -?]] * 60\n",
+    "Expected": "local x = x--[[@cast -?]] * 60\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_call_arg_keeps_inline_doc_long_comment_cast",
+    "Line": 121,
+    "Kind": "Exact",
+    "Input": "somethingTakesInteger(\n    someNumber --[[@as integer]]\n)\n",
+    "Expected": "somethingTakesInteger(\n    someNumber --[[@as integer]]\n)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_binary_expr_keeps_inline_long_comment_before_operator",
+    "Line": 135,
+    "Kind": "Exact",
+    "Input": "local x = x--[[cast]] * 60\n",
+    "Expected": "local x = x--[[cast]] * 60\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_binary_expr_keeps_inline_empty_long_comment_before_operator",
+    "Line": 145,
+    "Kind": "Exact",
+    "Input": "local x = x--[[]] * 60\n",
+    "Expected": "local x = x--[[]] * 60\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_binary_chain_uses_progressive_line_packing",
+    "Line": 155,
+    "Kind": "Exact",
+    "Input": "local value = alpha_beta_gamma + delta_theta + epsilon + zeta\n",
+    "Expected": "local value = alpha_beta_gamma + delta_theta\n    + epsilon + zeta\n",
+    "Options": "layout.max_line_width=48"
+  },
+  {
+    "Id": "expression_tests.test_binary_chain_fill_keeps_multiple_segments_per_line",
+    "Line": 175,
+    "Kind": "Exact",
+    "Input": "local total = alpha + beta + gamma + delta\n",
+    "Expected": "local total = alpha + beta\n    + gamma + delta\n",
+    "Options": "layout.max_line_width=30"
+  },
+  {
+    "Id": "expression_tests.test_binary_chain_prefers_balanced_packed_layout",
+    "Line": 195,
+    "Kind": "Exact",
+    "Input": "local value = aaaa + bbbb + cccc + dddd + eeee + ffff\n",
+    "Expected": "local value = aaaa + bbbb\n    + cccc + dddd\n    + eeee + ffff\n",
+    "Options": "layout.max_line_width=28"
+  },
+  {
+    "Id": "expression_tests.test_index_expr",
+    "Line": 218,
+    "Kind": "Exact",
+    "Input": "local a = t.x\nlocal b = t[1]\n",
+    "Expected": "local a = t.x\nlocal b = t[1]\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_index_expr_preserves_standalone_comment_inside_brackets",
+    "Line": 232,
+    "Kind": "Exact",
+    "Input": "local value = t[\n-- separator\nkey\n]\n",
+    "Expected": "local value = t[\n-- separator\nkey\n]\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_index_expr_preserves_standalone_comment_before_suffix",
+    "Line": 248,
+    "Kind": "Exact",
+    "Input": "local value = t\n-- separator\n[key]\n",
+    "Expected": "local value = t\n-- separator\n[key]\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_paren_expr_preserves_standalone_comment_inside",
+    "Line": 262,
+    "Kind": "Exact",
+    "Input": "local value = (\n-- separator\na\n)\n",
+    "Expected": "local value = (\n-- separator\na\n)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_table_expr",
+    "Line": 280,
+    "Kind": "Exact",
+    "Input": "local t = { a = 1, b = 2, c = 3 }\n",
+    "Expected": "local t = { a = 1, b = 2, c = 3 }\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_table_expr_preserves_inline_comment_after_open_brace",
+    "Line": 290,
+    "Kind": "Exact",
+    "Input": "local d = { -- enne\n    a = 1, -- hf\n    b = 2,\n}\n",
+    "Expected": "local d = { -- enne\n    a = 1, -- hf\n    b = 2\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_table_expr_formats_body_with_after_open_delimiter_comment",
+    "Line": 306,
+    "Kind": "Exact",
+    "Input": "local d = { -- enne\na=1,-- hf\nb=2,\n}\n",
+    "Expected": "local d = { -- enne\n    a = 1, -- hf\n    b = 2\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_table_expr_formats_separator_comment_with_attached_field",
+    "Line": 322,
+    "Kind": "Exact",
+    "Input": "local t = {\na=1,\n-- separator\nb=2\n}\n",
+    "Expected": "local t = {\n    a = 1,\n    -- separator\n    b = 2\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_table_expr_preserves_single_blank_line_before_separator_comment",
+    "Line": 340,
+    "Kind": "Exact",
+    "Input": "local d = {\n\taa = 1,\n\tbb = 2,\n\n\t--wjgfiwjgw\n\tgwgwgw = 13,\n}\n",
+    "Expected": "local d = {\n    aa = 1,\n    bb = 2,\n\n    --wjgfiwjgw\n    gwgwgw = 13\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_table_expr_formats_before_close_comment_attachment",
+    "Line": 362,
+    "Kind": "Exact",
+    "Input": "local t = {\na=1,\n-- tail\n}\n",
+    "Expected": "local t = {\n    a = 1\n    -- tail\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_empty_table",
+    "Line": 378,
+    "Kind": "Exact",
+    "Input": "local t = {}\n",
+    "Expected": "local t = {}\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_multiline_table_layout_reflows_when_width_allows",
+    "Line": 388,
+    "Kind": "Exact",
+    "Input": "local t = {\n    a = 1,\n    b = 2,\n}\n",
+    "Expected": "local t = { a = 1, b = 2 }\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_multiline_array_table_can_prefer_source_layout_goal",
+    "Line": 401,
+    "Kind": "Exact",
+    "Input": "local python_candidates = {\n  'python3',\n  'python3.14',\n  'python3.13',\n  'python3.12',\n  'python3.11',\n  'python3.10',\n  'python3.9',\n  'python',\n}\n",
+    "Expected": "local python_candidates = {\n    'python3',\n    'python3.14',\n    'python3.13',\n    'python3.12',\n    'python3.11',\n    'python3.10',\n    'python3.9',\n    'python'\n}\n",
+    "Options": "layout.prefer_table_layout_from_source=true"
+  },
+  {
+    "Id": "expression_tests.test_multiline_keyed_table_can_prefer_source_layout_goal",
+    "Line": 443,
+    "Kind": "Exact",
+    "Input": "local t = {\n    a = 1,\n    b = 2,\n}\n",
+    "Expected": "local t = {\n    a = 1,\n    b = 2\n}\n",
+    "Options": "layout.prefer_table_layout_from_source=true"
+  },
+  {
+    "Id": "expression_tests.test_multiline_mixed_table_can_prefer_source_layout_goal",
+    "Line": 473,
+    "Kind": "Exact",
+    "Input": "local t = {\n    1,\n    name = 2,\n    3,\n}\n",
+    "Expected": "local t = {\n    1,\n    name = 2,\n    3\n}\n",
+    "Options": "layout.prefer_table_layout_from_source=true"
+  },
+  {
+    "Id": "expression_tests.test_multiline_call_args_can_prefer_source_layout_goal",
+    "Line": 505,
+    "Kind": "Exact",
+    "Input": "local x = call(\n  foo,\n  bar,\n  baz\n)\n",
+    "Expected": "local x = call(\n    foo,\n    bar,\n    baz\n)\n",
+    "Options": "layout.prefer_call_args_layout_from_source=true"
+  },
+  {
+    "Id": "expression_tests.test_table_with_nested_table_expands_by_shape",
+    "Line": 537,
+    "Kind": "Exact",
+    "Input": "local t = { user = { name = \"a\", age = 1 }, enabled = true }\n",
+    "Expected": "local t = { user = { name = \"a\", age = 1 }, enabled = true }\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_mixed_table_style_expands_by_shape",
+    "Line": 547,
+    "Kind": "Exact",
+    "Input": "local t = { answer = 42, compute() }\n",
+    "Expected": "local t = { answer = 42, compute() }\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_mixed_named_and_bracket_key_table_expands_by_shape",
+    "Line": 557,
+    "Kind": "Exact",
+    "Input": "local t = { answer = 42, [\"name\"] = user_name }\n",
+    "Expected": "local t = { answer = 42, [\"name\"] = user_name }\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_dsl_style_call_list_table_expands_by_shape",
+    "Line": 567,
+    "Kind": "Exact",
+    "Input": "local pipeline = { step_one(), step_two(), step_three() }\n",
+    "Expected": "local pipeline = { step_one(), step_two(), step_three() }\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_string_call",
+    "Line": 579,
+    "Kind": "Exact",
+    "Input": "require \"module\"\n",
+    "Expected": "require \"module\"\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_table_call",
+    "Line": 589,
+    "Kind": "Exact",
+    "Input": "foo { 1, 2, 3 }\n",
+    "Expected": "foo { 1, 2, 3 }\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_call_expr_preserves_inline_comment_in_args",
+    "Line": 599,
+    "Kind": "Exact",
+    "Input": "foo(a -- first\n, b)\n",
+    "Expected": "foo(\n    a, -- first\n    b\n)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_call_expr_formats_after_open_comment_attachment",
+    "Line": 613,
+    "Kind": "Exact",
+    "Input": "foo( -- first\na,-- second\nb\n)\n",
+    "Expected": "foo( -- first\n    a, -- second\n    b\n)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_call_expr_formats_separator_comment_attachment",
+    "Line": 629,
+    "Kind": "Exact",
+    "Input": "foo(\na,\n-- separator\nb\n)\n",
+    "Expected": "foo(\n    a,\n    -- separator\n    b\n)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_call_expr_preserves_before_close_comment_attachment",
+    "Line": 647,
+    "Kind": "Exact",
+    "Input": "foo(\na,\n-- tail\n)\n",
+    "Expected": "foo(\na,\n-- tail\n)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_call_expr_formats_inline_comment_between_prefix_and_args",
+    "Line": 663,
+    "Kind": "Exact",
+    "Input": "local value = foo -- note\n(a, b)\n",
+    "Expected": "local value = foo -- note\n(a, b)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_closure_expr_preserves_inline_comment_in_params",
+    "Line": 675,
+    "Kind": "Exact",
+    "Input": "local f = function(a -- first\n, b)\n    return a + b\nend\n",
+    "Expected": "local f = function (\n    a, -- first\n    b\n)\n    return a + b\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_closure_expr_formats_after_open_comment_in_params",
+    "Line": 693,
+    "Kind": "Exact",
+    "Input": "local f = function( -- first\na,-- second\nb\n)\n    return a + b\nend\n",
+    "Expected": "local f = function ( -- first\n    a, -- second\n    b\n)\n    return a + b\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_closure_expr_preserves_before_close_comment_in_params",
+    "Line": 713,
+    "Kind": "Exact",
+    "Input": "local f = function(\na,\n-- tail\n)\n    return a\nend\n",
+    "Expected": "local f = function(\na,\n-- tail\n)\n    return a\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_closure_expr_formats_inline_comment_before_end",
+    "Line": 733,
+    "Kind": "Exact",
+    "Input": "local f = function() -- note\nend\n",
+    "Expected": "local f = function () -- note\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_closure_expr_comment_only_body_does_not_insert_space_before_end",
+    "Line": 745,
+    "Kind": "Exact",
+    "Input": "Execute(function(data)\n    -- comment\n\n end)\n",
+    "Expected": "Execute(function (data)\n    -- comment\n\nend)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_simple_inline_lambda_stays_inline",
+    "Line": 761,
+    "Kind": "Exact",
+    "Input": "local f = function() return  true end\n",
+    "Expected": "local f = function () return true end\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_inline_lambda_callback_no_return_stays_inline",
+    "Line": 771,
+    "Kind": "Exact",
+    "Input": "buttonRegister(self._btnClose, function() self:_onBtnEventClose() end)\n",
+    "Expected": "buttonRegister(self._btnClose, function () self:_onBtnEventClose() end)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_simple_inline_lambda_callback_stays_inline",
+    "Line": 781,
+    "Kind": "Exact",
+    "Input": "map(items, function(x) return  x + 1 end)\n",
+    "Expected": "map(items, function (x) return x + 1 end)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_multiline_call_args_layout_reflow_when_width_allows",
+    "Line": 791,
+    "Kind": "Exact",
+    "Input": "some_function(\n    first,\n    second,\n    third\n)\n",
+    "Expected": "some_function(first, second, third)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_nested_call_args_do_not_force_outer_multiline_by_shape",
+    "Line": 805,
+    "Kind": "Exact",
+    "Input": "cannotload(\"attempt to load a text chunk\", load(read1(x), \"modname\", \"b\", {}))\n",
+    "Expected": "cannotload(\"attempt to load a text chunk\", load(read1(x), \"modname\", \"b\", {}))\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_nested_call_args_keep_inner_inline_when_outer_breaks",
+    "Line": 815,
+    "Kind": "Exact",
+    "Input": "cannotload(\"attempt to load a text chunk\", load(read1(x), \"modname\", \"b\", {}))\n",
+    "Expected": "cannotload(\n    \"attempt to load a text chunk\",\n    load(read1(x), \"modname\", \"b\", {})\n)\n",
+    "Options": "layout.max_line_width=50"
+  },
+  {
+    "Id": "expression_tests.test_call_expr_keeps_simple_tail_arg_on_same_line_after_multiline_first_arg",
+    "Line": 837,
+    "Kind": "Exact",
+    "Input": "local self = setmetatable({\n    _obj = obj,\n    __flags = {\n        message = msg,\n    },\n}, Assertion)\n",
+    "Expected": "local self = setmetatable({\n    _obj = obj,\n    __flags = {\n        message = msg\n    }\n}, Assertion)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_call_args_use_progressive_fill_before_full_expansion",
+    "Line": 857,
+    "Kind": "Exact",
+    "Input": "some_function(first_arg, second_arg, third_arg, fourth_arg)\n",
+    "Expected": "some_function(\n    first_arg, second_arg, third_arg,\n    fourth_arg\n)\n",
+    "Options": "layout.max_line_width=44"
+  },
+  {
+    "Id": "expression_tests.test_callback_arg_with_multiline_closure_resets_tail_width",
+    "Line": 879,
+    "Kind": "Exact",
+    "Input": "check(function()\n    return not not k3\nend, 'LOADTRUE', 'RETURN1')\n",
+    "Expected": "check(function ()\n    return not not k3\nend, 'LOADTRUE', 'RETURN1')\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_multiline_hook_callback_prefers_packed_tail_modes",
+    "Line": 893,
+    "Kind": "Exact",
+    "Input": "debug.sethook(function (e)\n    assert(e == \\\"call\\\")\n    dostring(\\\"XX = 12\\\") -- test dostring inside hooks\n    -- testing errors inside hooks\n    assert(not pcall(load(\\\"a='joao'+1\\\")))\n    debug.sethook(function (e, l)\n        assert(debug.getinfo(2, \\\"l\\\").currentline == l)\n        local f, m, c = debug.gethook()\n        assert(e == \\\"line\\\")\n        assert(m == 'l' and c == 0)\n        debug.sethook(nil) -- hook is called only once\n        assert(not X) -- check that\n        X = collectlocals(2)\n    end, \\\"l\\\")\nend, \\\"c\\\")\n",
+    "Expected": "debug.sethook(function (e)\n    assert(e == \\\"call\\\")\n    dostring(\\\"XX = 12\\\") -- test dostring inside hooks\n    -- testing errors inside hooks\n    assert(not pcall(load(\\\"a='joao'+1\\\")))\n    debug.sethook(function (e, l)\n        assert(debug.getinfo(2, \\\"l\\\").currentline == l)\n        local f, m, c = debug.gethook()\n        assert(e == \\\"line\\\")\n        assert(m == 'l' and c == 0)\n        debug.sethook(nil) -- hook is called only once\n        assert(not X) -- check that\n        X = collectlocals(2)\n    end, \\\"l\\\")\nend, \\\"c\\\")\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_first_table_arg_keeps_short_tail_packed_after_multiline_block",
+    "Line": 931,
+    "Kind": "Exact",
+    "Input": "configure({\n    key = value,\n    another = other,\n}, option_one, option_two)\n",
+    "Expected": "configure({\n    key = value,\n    another = other\n}, option_one, option_two)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_multiline_callback_tail_still_uses_progressive_fill_when_needed",
+    "Line": 947,
+    "Kind": "Exact",
+    "Input": "check(function()\n    return not not k3\nend, 'LOADTRUE', 'RETURN1', 'EXTRA')\n",
+    "Expected": "check(function ()\n    return not not k3\nend,\n    'LOADTRUE', 'RETURN1',\n    'EXTRA')\n",
+    "Options": "layout.max_line_width=28"
+  },
+  {
+    "Id": "expression_tests.test_non_first_multiline_callback_resets_call_anchor",
+    "Line": 972,
+    "Kind": "Exact",
+    "Input": "test(1, \"hello\", function()\n        return 1, 2, 34\n    end, 4, 5, 6, 7, 8, 9, 10)\n",
+    "Expected": "test(1, \"hello\", function ()\n    return 1, 2, 34\nend, 4, 5, 6, 7, 8, 9, 10\n)\n",
+    "Options": "layout.max_line_width=40"
+  },
+  {
+    "Id": "expression_tests.test_non_first_multiline_callback_tail_refills_after_end",
+    "Line": 996,
+    "Kind": "Exact",
+    "Input": "test(1, \"hello\", function()\n        return 1, 2, 34\n    end, 4, 5, 6, 7, 8, 9, 10)\n",
+    "Expected": "test(\n    1,\n    \"hello\",\n    function ()\n        return 1, 2, 34\n    end,\n    4,\n    5,\n    6,\n    7,\n    8,\n    9,\n    10\n)\n",
+    "Options": "layout.max_line_width=28"
+  },
+  {
+    "Id": "expression_tests.test_non_first_multiline_callback_end_aligns_with_call_anchor",
+    "Line": 1030,
+    "Kind": "Exact",
+    "Input": "table.sort({ 3, 1, 2 }, function(a, b)\n        return a < b\n    end)\n",
+    "Expected": "table.sort({ 3, 1, 2 }, function (a, b)\n    return a < b\nend)\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_chained_call_suffix_does_not_double_indent_multiline_args",
+    "Line": 1044,
+    "Kind": "Exact",
+    "Input": "a.a = function()\n    return function(l)\n        a.Add(\n                aaaa,\n                bbbb,\n                cccc,\n                dddd,\n                eeee,\n                nil,\n                nil,\n                nil,\n                aafafa -- comment\n            )()\n    end\nend\n",
+    "Expected": "a.a = function ()\n    return function (l)\n        a.Add(\n            aaaa,\n            bbbb,\n            cccc,\n            dddd,\n            eeee,\n            nil,\n            nil,\n            nil,\n            aafafa -- comment\n        )()\n    end\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_chained_index_after_multiline_call_does_not_double_indent_args",
+    "Line": 1082,
+    "Kind": "Exact",
+    "Input": "a.a = function()\n    return function(l)\n        return a.Add(\n                aaaa,\n                bbbb,\n                cccc,\n                dddd,\n                eeee,\n                nil,\n                nil,\n                nil,\n                aafafa -- comment\n            )[1]\n    end\nend\n",
+    "Expected": "a.a = function ()\n    return function (l)\n        return a.Add(\n            aaaa,\n            bbbb,\n            cccc,\n            dddd,\n            eeee,\n            nil,\n            nil,\n            nil,\n            aafafa -- comment\n        )[1]\n    end\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_chained_method_after_multiline_call_does_not_double_indent_args",
+    "Line": 1120,
+    "Kind": "Exact",
+    "Input": "a.a = function()\n    return function(l)\n        return a.Add(\n                aaaa,\n                bbbb,\n                cccc,\n                dddd,\n                eeee,\n                nil,\n                nil,\n                nil,\n                aafafa -- comment\n            ):next()\n    end\nend\n",
+    "Expected": "a.a = function ()\n    return function (l)\n        return a.Add(\n            aaaa,\n            bbbb,\n            cccc,\n            dddd,\n            eeee,\n            nil,\n            nil,\n            nil,\n            aafafa -- comment\n        ):next()\n    end\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_multiline_call_comparison_keeps_short_rhs_on_closing_line",
+    "Line": 1158,
+    "Kind": "Exact",
+    "Input": "assert(check(function()\n    return true\nend, 'LOADTRUE', 'RETURN1') == \"hiho\")\n",
+    "Expected": "assert(check(function ()\n        return true\n    end, 'LOADTRUE', 'RETURN1') == \"hiho\")\n",
+    "Options": "layout.max_line_width=40"
+  },
+  {
+    "Id": "expression_tests.test_call_args_do_not_split_short_inner_chain",
+    "Line": 1181,
+    "Kind": "Exact",
+    "Input": "Preview.TaskItem:SetHeadTask(LM.UIXKM.UI.RoleId, LM.UIXKM.UI:GetFactionId(), LM.UIXKM.UI:GetSex(), 0)\n",
+    "Expected": "Preview.TaskItem:SetHeadTask(\n    LM.UIXKM.UI.RoleId, LM.UIXKM.UI:GetFactionId(), LM.UIXKM.UI:GetSex(), 0\n)\n",
+    "Options": "layout.max_line_width=80"
+  },
+  {
+    "Id": "expression_tests.test_binary_comparison_rhs_chain_stays_flat_under_or_break",
+    "Line": 1202,
+    "Kind": "Exact",
+    "Input": "if self.aaaaabbbbb == nil or self.aaaaabbbbb.cccc.dddd.eeee == sub.ffff.gggg.hhhh then\n    if item.iiii.jjjj.kkkk == 0 then\n        item.LLLL:MMMM()\n    end\n    self:NNNN(sub)\nelse\nend\n",
+    "Expected": "if self.aaaaabbbbb == nil\n    or self.aaaaabbbbb.cccc.dddd.eeee == sub.ffff.gggg.hhhh then\n    if item.iiii.jjjj.kkkk == 0 then\n        item.LLLL:MMMM()\n    end\n    self:NNNN(sub)\nelse\nend\n",
+    "Options": "layout.max_line_width=80"
+  },
+  {
+    "Id": "expression_tests.test_user_multiline_assert_comparison_keeps_eq_on_call_closing_line",
+    "Line": 1234,
+    "Kind": "Contains",
+    "Input": "assert(\n        T.checkpanic(\n            [[\n            pushstring \"return {__close = function () Y = 'ho'; end}\"\n      newtable\n      loadstring -2\n      call 0 1\n      setmetatable -2\n      toclose -1\n            pushstring \"hi\"\n      error\n    ]], [[\n      getglobal Y\n      concat 2         # concat original error with global Y\n    ]]\n        )\n                        == \"hiho\"\n    )\n",
+    "Expected": ") == \"hiho\"",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_table_auto_without_alignment_uses_progressive_fill",
+    "Line": 1269,
+    "Kind": "Exact",
+    "Input": "local t = { alpha, beta, gamma, delta }\n",
+    "Expected": "local t = {\n    alpha, beta, gamma,\n    delta\n}\n",
+    "Options": "layout.max_line_width=28\nalign.table_field=false"
+  },
+  {
+    "Id": "expression_tests.test_table_field_preserves_multiline_closure_value_shape",
+    "Line": 1296,
+    "Kind": "Exact",
+    "Input": "local spec = {\n    callback = function()\n        return true\n    end,\n    fallback = another_value,\n}\n",
+    "Expected": "local spec = {\n    callback = function ()\n        return true\n    end,\n    fallback = another_value\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_table_field_multiline_closure_value_still_formats_interior",
+    "Line": 1318,
+    "Kind": "Exact",
+    "Input": "local mt = {\n    __eq = function (a, b)\n        coroutine.yield(nil, \"eq\")\n        return  val(a) ==       val(b)\n    end\n}\n",
+    "Expected": "local mt = {\n    __eq = function (a, b)\n        coroutine.yield(nil, \"eq\")\n        return val(a) == val(b)\n    end\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_table_field_preserves_multiline_nested_table_value_shape",
+    "Line": 1340,
+    "Kind": "Exact",
+    "Input": "local spec = {\n    nested = {\n        foo=1,\n        bar =    2,\n    },\n    fallback = another_value,\n}\n",
+    "Expected": "local spec = {\n    nested = {\n        foo = 1,\n        bar = 2\n    },\n    fallback = another_value\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_deep_nested_table_field_keeps_expanded_shape_and_formats_interior",
+    "Line": 1364,
+    "Kind": "Exact",
+    "Input": "local spec = {\n    outer = {\n        callback = function (a, b)\n            return  val(a) ==       val(b)\n        end,\n        nested = {\n            foo=1,\n            bar =    2,\n        },\n    },\n}\n",
+    "Expected": "local spec = {\n    outer = {\n        callback = function (a, b)\n            return val(a) == val(b)\n        end,\n        nested = {\n            foo = 1,\n            bar = 2\n        }\n    }\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_multiline_call_arg_nested_table_keeps_expanded_shape_and_formats_interior",
+    "Line": 1396,
+    "Kind": "Exact",
+    "Input": "local spec = {\n    outer = {\n        callback = wrap(function (a, b)\n            return  val(a) ==       val(b)\n        end, {\n            foo=1,\n            bar =    2,\n        }),\n        fallback = another_value,\n    },\n}\n",
+    "Expected": "local spec = {\n    outer = {\n        callback = wrap(function (a, b)\n            return val(a) == val(b)\n        end,\n            {\n                foo = 1,\n                bar = 2\n            }),\n        fallback = another_value\n    }\n}\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_method_chain_short",
+    "Line": 1431,
+    "Kind": "Exact",
+    "Input": "a:b():c():d()\n",
+    "Expected": "a:b():c():d()\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_method_chain_with_args",
+    "Line": 1441,
+    "Kind": "Exact",
+    "Input": "builder:setName(\"foo\"):setAge(25):build()\n",
+    "Expected": "builder:setName(\"foo\"):setAge(25):build()\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_property_chain",
+    "Line": 1451,
+    "Kind": "Exact",
+    "Input": "local a = t.x.y.z\n",
+    "Expected": "local a = t.x.y.z\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_mixed_chain",
+    "Line": 1461,
+    "Kind": "Exact",
+    "Input": "a.b:c():d()\n",
+    "Expected": "a.b:c():d()\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_multiline_chain_layout_preserves_explicit_segment_breaks",
+    "Line": 1471,
+    "Kind": "Exact",
+    "Input": "builder\n    :set_name(name)\n    :set_age(age)\n    :build()\n",
+    "Expected": "builder\n    :set_name(name)\n    :set_age(age)\n    :build()\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_multiline_builder_chain_with_short_add_calls_stays_multiline",
+    "Line": 1488,
+    "Kind": "Exact",
+    "Input": "Builder:new()\n    :add(\"OKoko.lua\")\n    :add(\"ngx.lua\")\n    :add(\"MyClass.lua\")\n    :add(\"wezterm.lua\")\n",
+    "Expected": "Builder:new()\n    :add(\"OKoko.lua\")\n    :add(\"ngx.lua\")\n    :add(\"MyClass.lua\")\n    :add(\"wezterm.lua\")\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_builder_chain_root_empty_call_stays_attached",
+    "Line": 1507,
+    "Kind": "Exact",
+    "Input": "local console_format_list = {\n    GRAY = ConsoleFormattingBuilder()\n        :setColor(Color(0.5, 0.5, 0.5))\n        :addSeq(EscapeSequences.BRIGHT_FOREGROUND_BLACK)\n        :build()\n}\n",
+    "Expected": "local console_format_list = {\n    GRAY = ConsoleFormattingBuilder()\n        :setColor(Color(0.5, 0.5, 0.5))\n        :addSeq(EscapeSequences.BRIGHT_FOREGROUND_BLACK)\n        :build()\n}\n",
+    "Options": "layout.max_line_width=80"
+  },
+  {
+    "Id": "expression_tests.test_table_field_chain_break_preference_breaks_after_constructor_call",
+    "Line": 1536,
+    "Kind": "Exact",
+    "Input": "local console_format_list = {\n    DEFAULT = ConsoleFormattingBuilder():setColor(Color(1, 1, 1)):addSeq(EscapeSequences.FOREGROUND_DEFAULT):build()\n}\n",
+    "Expected": "local console_format_list = {\n    DEFAULT = ConsoleFormattingBuilder()\n        :setColor(Color(1, 1, 1))\n        :addSeq(EscapeSequences.FOREGROUND_DEFAULT)\n        :build()\n}\n",
+    "Options": "layout.prefer_chain_break_on_statement_tail=true"
+  },
+  {
+    "Id": "expression_tests.test_table_field_chain_break_preference_keeps_namespace_call_head_attached",
+    "Line": 1562,
+    "Kind": "Exact",
+    "Input": "local spec = {\n    DEFAULT = vim.api.nvim_get_runtime_file(\"lua\", true):filter(match.lua):head()\n}\n",
+    "Expected": "local spec = {\n    DEFAULT = vim.api.nvim_get_runtime_file(\"lua\", true)\n        :filter(match.lua)\n        :head()\n}\n",
+    "Options": "layout.prefer_chain_break_on_statement_tail=true"
+  },
+  {
+    "Id": "expression_tests.test_method_chain_uses_progressive_fill_when_width_exceeded",
+    "Line": 1587,
+    "Kind": "Exact",
+    "Input": "builder:set_name(name):set_age(age):build()\n",
+    "Expected": "builder\n    :set_name(name):set_age(age)\n    :build()\n",
+    "Options": "layout.max_line_width=32"
+  },
+  {
+    "Id": "expression_tests.test_method_chain_breaks_one_segment_per_line_when_width_exceeded",
+    "Line": 1610,
+    "Kind": "Exact",
+    "Input": "builder:set_name(name):set_age(age):build()\n",
+    "Expected": "builder\n    :set_name(name)\n    :set_age(age)\n    :build()\n",
+    "Options": "layout.max_line_width=24"
+  },
+  {
+    "Id": "expression_tests.test_chain_keeps_single_multiline_table_payload_attached",
+    "Line": 1634,
+    "Kind": "Exact",
+    "Input": "builder:with_config({\n    key = value,\n    another = other,\n}):set_name(name):build()\n",
+    "Expected": "builder:with_config({\n    key = value,\n    another = other\n}):set_name(name):build()\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_chain_keeps_mixed_closure_and_multiline_table_payloads_expanded",
+    "Line": 1652,
+    "Kind": "Exact",
+    "Input": "builder:with_config(function (a, b)\n    return  val(a) ==       val(b)\nend, {\n    foo=1,\n    bar =    2,\n}):set_name(name):build()\n",
+    "Expected": "builder:with_config(function (a, b)\n    return val(a) == val(b)\nend,\n    {\n        foo = 1,\n        bar = 2\n    }):set_name(name):build()\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_chain_keeps_mixed_closure_table_and_fallback_payloads_expanded",
+    "Line": 1674,
+    "Kind": "Exact",
+    "Input": "builder:with_config(function (a, b)\n    return  val(a) ==       val(b)\nend, {\n    foo=1,\n    bar =    2,\n}, fallback):set_name(name):build()\n",
+    "Expected": "builder:with_config(function (a, b)\n    return val(a) == val(b)\nend,\n    {\n        foo = 1,\n        bar = 2\n    }, fallback):set_name(name):build()\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_if_header_keeps_short_comparison_tail_with_multiline_callback_call",
+    "Line": 1697,
+    "Kind": "Exact",
+    "Input": "if check(function()\n    return true\nend, 'LOADTRUE', 'RETURN1') == \"hiho\" then\n    print('ok')\nend\n",
+    "Expected": "if check(function ()\n    return true\nend, 'LOADTRUE', 'RETURN1') == \"hiho\" then\n    print('ok')\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_and_or_expr",
+    "Line": 1719,
+    "Kind": "Exact",
+    "Input": "local x = condition_one and value_one or condition_two and value_two or default_value\n",
+    "Expected": "local x = condition_one and value_one or condition_two and value_two or default_value\n",
+    "Options": ""
+  },
+  {
+    "Id": "expression_tests.test_lambda",
+    "Line": 1729,
+    "Kind": "Exact",
+    "Input": "local f = function(x) return x * 2 end\n",
+    "Expected": "local f = function (x) return x * 2 end\n",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_shebang_preserved",
+    "Line": 9,
+    "Kind": "Exact",
+    "Input": "#!/usr/bin/lua\nlocal a=1\n",
+    "Expected": "#!/usr/bin/lua\nlocal a = 1\n",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_shebang_env",
+    "Line": 21,
+    "Kind": "Exact",
+    "Input": "#!/usr/bin/env lua\nprint(1)\n",
+    "Expected": "#!/usr/bin/env lua\nprint(1)\n",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_shebang_with_code",
+    "Line": 33,
+    "Kind": "Exact",
+    "Input": "#!/usr/bin/lua\nlocal x=1\nlocal y=2\n",
+    "Expected": "#!/usr/bin/lua\nlocal x = 1\nlocal y = 2\n",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_no_shebang",
+    "Line": 47,
+    "Kind": "Exact",
+    "Input": "local a = 1\n",
+    "Expected": "local a = 1\n",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_long_string_preserves_trailing_spaces",
+    "Line": 60,
+    "Kind": "Exact",
+    "Input": "local s = [[  hello\n  world\n]]\n",
+    "Expected": "local s = [[  hello\n  world\n]]\n",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_idempotency_basic",
+    "Line": 77,
+    "Kind": "Stable",
+    "Input": "local a   =   1\nlocal bbb   =   2\nif true\nthen\nreturn   a  +  bbb\nend\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_idempotency_table",
+    "Line": 114,
+    "Kind": "Stable",
+    "Input": "local t = {\n    a = 1,\n    bbb = 2,\n    cc = 3,\n}\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_idempotency_complex",
+    "Line": 150,
+    "Kind": "Stable",
+    "Input": "local function foo(a, b, c)\n    local x = a + b * c\n    if x > 10 then\n        return {\n            result = x,\n            name = \"test\",\n            flag = true,\n        }\n    end\n\n    for i = 1, 10 do\n        print(i)\n    end\n\n    local t = { 1, 2, 3 }\n    return t\nend\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_idempotency_alignment",
+    "Line": 198,
+    "Kind": "Stable",
+    "Input": "local a = 1 -- comment a\nlocal bbb = 2 -- comment b\nlocal cc = 3 -- comment c\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_idempotency_method_chain",
+    "Line": 232,
+    "Kind": "Stable",
+    "Input": "local x = obj:method1():method2():method3()\n",
+    "Expected": "",
+    "Options": "layout.max_line_width=40"
+  },
+  {
+    "Id": "misc_tests.test_idempotency_nested_call_with_multiline_table_arg",
+    "Line": 268,
+    "Kind": "Stable",
+    "Input": "function xxxxxxxxxx:yyyyyyyyyyy()\n    iiiiiiiiii:OOOOOO(\"UIWardrobeUpStar\", LM.UUUUUUUUU({ NUWIXK = NUWIXK, JFCWXU = JFCWXU, JIWOFIWJOIFJW = JIWOFIWJOIFJW }))\nend\n",
+    "Expected": "",
+    "Options": "layout.max_line_width=80"
+  },
+  {
+    "Id": "misc_tests.test_format_disable_range_preserves_block_contents",
+    "Line": 307,
+    "Kind": "Exact",
+    "Input": "local a=1\n-- fmt: off\nlocal   ugly   =    { 1,2,3 }\nprint(  ugly [ 1 ] )\n-- fmt: on\nlocal b=2\n",
+    "Expected": "local a = 1\n-- fmt: off\nlocal   ugly   =    { 1,2,3 }\nprint(  ugly [ 1 ] )\n-- fmt: on\nlocal b = 2\n",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_format_disable_range_can_cover_single_statement",
+    "Line": 327,
+    "Kind": "Exact",
+    "Input": "local a=1\n-- fmt: off\nlocal   ugly   =    { 1,2,3 }\n-- fmt: on\nlocal c=3\n",
+    "Expected": "local a = 1\n-- fmt: off\nlocal   ugly   =    { 1,2,3 }\n-- fmt: on\nlocal c = 3\n",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_idempotency_shebang",
+    "Line": 345,
+    "Kind": "Stable",
+    "Input": "#!/usr/bin/lua\nlocal a   =   1\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_root_pipeline_smoke",
+    "Line": 376,
+    "Kind": "Repeat",
+    "Input": "local value = 1\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_renders_comment_and_block_path",
+    "Line": 391,
+    "Kind": "Repeat",
+    "Input": "--hello\nlocal value=1\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_renders_local_assign_return_statements",
+    "Line": 407,
+    "Kind": "Repeat",
+    "Input": "local a,b=foo,bar\na,b=foo(),bar()\nreturn foo, bar, baz\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_statement_spacing_config_parity",
+    "Line": 424,
+    "Kind": "Repeat",
+    "Input": "local a, b = foo, bar\nx, y = 1, 2\nreturn a, y\n",
+    "Expected": "",
+    "Options": "spacing.space_around_assign_operator=false"
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_renders_trivia_aware_statement_sequences",
+    "Line": 443,
+    "Kind": "Stable",
+    "Input": "local a, -- lhs\n    b = -- eq\n    foo, -- rhs\n    bar\na, -- lhs\n    b = -- eq\n    foo, -- rhs\n    bar\nreturn -- head\n    foo, -- rhs\n    bar\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_trivia_aware_statement_spacing_config_parity",
+    "Line": 474,
+    "Kind": "Repeat",
+    "Input": "local a, -- lhs\n    b = -- eq\n    foo, -- rhs\n    bar\nreturn -- head\n    foo, -- rhs\n    bar\n",
+    "Expected": "",
+    "Options": "spacing.space_around_assign_operator=false"
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_renders_call_and_table_sequences",
+    "Line": 497,
+    "Kind": "Repeat",
+    "Input": "local result=foo(1,2,3)\nlocal tbl={1,2,3}\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_renders_while_statements",
+    "Line": 513,
+    "Kind": "Repeat",
+    "Input": "while foo(a, b) do\n    local x = 1\n    return x\nend\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_renders_for_statements",
+    "Line": 531,
+    "Kind": "Repeat",
+    "Input": "for i = foo(), bar, baz do\n    local x = i\nend\nfor k, v in pairs(tbl), next(tbl) do\n    return v\nend\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_renders_repeat_statements",
+    "Line": 551,
+    "Kind": "Repeat",
+    "Input": "repeat\n    local x = foo()\nuntil bar(x)\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_renders_if_statements",
+    "Line": 568,
+    "Kind": "Repeat",
+    "Input": "if ok then return value end\nif foo(a, b) then\n    local x = 1\nelseif bar then\n    return baz\nelse\n    return qux\nend\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_trivia_aware_while_header_parity",
+    "Line": 590,
+    "Kind": "Repeat",
+    "Input": "while foo -- cond\ndo\n    return bar\nend\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_trivia_aware_for_header_parity",
+    "Line": 608,
+    "Kind": "Repeat",
+    "Input": "for i, -- lhs\n    j = -- eq\n    foo, -- rhs\n    bar do\n    return i\nend\nfor k, -- lhs\n    v in -- in\n    pairs(tbl), -- rhs\n    next(tbl) do\n    return v\nend\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_trivia_aware_repeat_header_parity",
+    "Line": 634,
+    "Kind": "Repeat",
+    "Input": "repeat\n    return foo\nuntil -- cond\n    bar(baz)\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_trivia_aware_if_parity",
+    "Line": 652,
+    "Kind": "Repeat",
+    "Input": "if foo -- cond\nthen\n    return a\nelseif bar -- cond\nthen\n    return b\nelse\n    return c\nend\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_renders_basic_call_arg_shapes",
+    "Line": 675,
+    "Kind": "Repeat",
+    "Input": "local result = foo(a, {1,2}, bar(b, c))\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_call_arg_comment_attachment_idempotent",
+    "Line": 690,
+    "Kind": "Stable",
+    "Input": "local result = foo(\n    -- first\n    a, -- trailing a\n    b,\n    -- last\n)\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_closure_params_idempotent",
+    "Line": 716,
+    "Kind": "Stable",
+    "Input": "local fn = function(a,b,c)\nreturn a\nend\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_param_comment_attachment_idempotent",
+    "Line": 739,
+    "Kind": "Stable",
+    "Input": "local fn = function(\n    -- first\n    a, -- trailing a\n    b,\n    -- tail\n)\nreturn a\nend\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_closure_shell_comments_idempotent",
+    "Line": 767,
+    "Kind": "Stable",
+    "Input": "local fn = function -- before params\n(a) -- before body\n-- body comment\nreturn a\nend\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_renders_table_field_key_value_shapes",
+    "Line": 792,
+    "Kind": "Repeat",
+    "Input": "local tbl={a=1,[\"b\"]=2,[3]=4,[foo]=bar}\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "misc_tests.test_new_formatter_table_comment_attachment_idempotent",
+    "Line": 807,
+    "Kind": "Stable",
+    "Input": "local tbl = {\n    -- lead\n    a = 1, -- trailing\n    b = 2,\n    -- tail\n}\n",
+    "Expected": "",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_if_stat",
+    "Line": 11,
+    "Kind": "Exact",
+    "Input": "if true then\nprint(1)\nend\n",
+    "Expected": "if true then\n    print(1)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_if_elseif_else",
+    "Line": 27,
+    "Kind": "Exact",
+    "Input": "if a then\nprint(1)\nelseif b then\nprint(2)\nelse\nprint(3)\nend\n",
+    "Expected": "if a then\n    print(1)\nelseif b then\n    print(2)\nelse\n    print(3)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_if_stat_preserves_standalone_comment_before_then",
+    "Line": 51,
+    "Kind": "Exact",
+    "Input": "if ok\n-- separator\nthen\n    print(1)\nend\n",
+    "Expected": "if ok\n-- separator\nthen\n    print(1)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_if_comment_before_then_does_not_force_raw_preserve",
+    "Line": 69,
+    "Kind": "Exact",
+    "Input": "if alpha + beta + gamma\n-- separator\nthen\nprint(1)\nend\n",
+    "Expected": "if alpha + beta + gamma\n-- separator\nthen\n    print(1)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_if_stat_preserves_inline_comment_after_then",
+    "Line": 87,
+    "Kind": "Exact",
+    "Input": "if ok then -- keep header note\n    print(1)\nend\n",
+    "Expected": "if ok then -- keep header note\n    print(1)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_empty_if_block_keeps_end_on_own_line",
+    "Line": 101,
+    "Kind": "Exact",
+    "Input": "if ok then\nend\n",
+    "Expected": "if ok then\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_empty_do_block_keeps_end_on_own_line",
+    "Line": 113,
+    "Kind": "Exact",
+    "Input": "do\nend\n",
+    "Expected": "do\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_empty_for_block_keeps_end_on_own_line",
+    "Line": 125,
+    "Kind": "Exact",
+    "Input": "for i = 1, 3 do\nend\n",
+    "Expected": "for i = 1, 3 do\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_empty_named_function_body_keeps_end_on_own_line",
+    "Line": 137,
+    "Kind": "Exact",
+    "Input": "function alpha.beta:gamma()\nend\n",
+    "Expected": "function alpha.beta:gamma()\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_elseif_stat_preserves_inline_comment_after_then",
+    "Line": 149,
+    "Kind": "Exact",
+    "Input": "if a then\n    print(1)\nelseif b then -- keep elseif note\n    print(2)\nend\n",
+    "Expected": "if a then\n    print(1)\nelseif b then -- keep elseif note\n    print(2)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_else_clause_preserves_inline_comment_after_else",
+    "Line": 167,
+    "Kind": "Exact",
+    "Input": "if a then\n    print(1)\nelse -- keep else note\n    print(2)\nend\n",
+    "Expected": "if a then\n    print(1)\nelse -- keep else note\n    print(2)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_if_then_and_else_inline_comments_stay_with_their_clauses",
+    "Line": 185,
+    "Kind": "Exact",
+    "Input": "if a then -- hello\n    local x = 123\nelse -- ii\nend\n",
+    "Expected": "if a then -- hello\n    local x = 123\nelse -- ii\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_if_body_comment_does_not_force_raw_preserve",
+    "Line": 201,
+    "Kind": "Exact",
+    "Input": "if ok then\n-- note\nprint(1)\nend\n",
+    "Expected": "if ok then\n    -- note\n    print(1)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_elseif_stat_preserves_standalone_comment_before_then",
+    "Line": 217,
+    "Kind": "Exact",
+    "Input": "if a then\n    print(1)\nelseif b\n-- separator\nthen\n    print(2)\nend\n",
+    "Expected": "if a then\n    print(1)\nelseif b\n-- separator\nthen\n    print(2)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_elseif_comment_before_then_does_not_force_raw_preserve",
+    "Line": 239,
+    "Kind": "Exact",
+    "Input": "if a then\n    print(1)\nelseif alpha + beta + gamma\n-- separator\nthen\nprint(2)\nend\n",
+    "Expected": "if a then\n    print(1)\nelseif alpha + beta + gamma\n-- separator\nthen\n    print(2)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_single_line_if_return_preserved",
+    "Line": 261,
+    "Kind": "Exact",
+    "Input": "if ok then return value end\n",
+    "Expected": "if ok then return value end\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_single_line_if_return_with_else_still_expands",
+    "Line": 271,
+    "Kind": "Exact",
+    "Input": "if ok then return value else return fallback end\n",
+    "Expected": "if ok then\n    return value\nelse\n    return fallback\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_single_line_if_break_preserved",
+    "Line": 287,
+    "Kind": "Exact",
+    "Input": "if stop then break end\n",
+    "Expected": "if stop then break end\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_single_line_if_call_preserved",
+    "Line": 297,
+    "Kind": "Exact",
+    "Input": "if ready then notify(user) end\n",
+    "Expected": "if ready then notify(user) end\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_single_line_if_assign_preserved",
+    "Line": 307,
+    "Kind": "Exact",
+    "Input": "if ready then result = value end\n",
+    "Expected": "if ready then result = value end\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_single_line_if_local_preserved",
+    "Line": 317,
+    "Kind": "Exact",
+    "Input": "if ready then local x = value end\n",
+    "Expected": "if ready then local x = value end\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_single_line_if_breaks_when_width_exceeded",
+    "Line": 327,
+    "Kind": "Exact",
+    "Input": "if ready then notify_with_long_name(first_argument, second_argument, third_argument) end\n",
+    "Expected": "if ready then\n    notify_with_long_name(\n        first_argument, second_argument,\n        third_argument\n    )\nend\n",
+    "Options": "layout.max_line_width=40"
+  },
+  {
+    "Id": "statement_tests.test_if_header_breaks_with_long_condition",
+    "Line": 351,
+    "Kind": "Exact",
+    "Input": "if alpha_beta_gamma + delta_theta + epsilon + zeta then\n    print(result)\nend\n",
+    "Expected": "if alpha_beta_gamma + delta_theta\n    + epsilon + zeta then\n    print(result)\nend\n",
+    "Options": "layout.max_line_width=44"
+  },
+  {
+    "Id": "statement_tests.test_if_header_keeps_short_logical_tail_with_multiline_callback_call",
+    "Line": 375,
+    "Kind": "Exact",
+    "Input": "if check(function()\n    return true\nend, 'LOADTRUE', 'RETURN1') and another_predicate then\n    print('ok')\nend\n",
+    "Expected": "if check(function ()\n    return true\nend, 'LOADTRUE', 'RETURN1') and another_predicate then\n    print('ok')\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_if_block_reindents_attached_multiline_table_call_arg",
+    "Line": 393,
+    "Kind": "Exact",
+    "Input": "if ok then\n    configure({\nkey = value,\nanother = other,\n}, option_one, option_two)\nend\n",
+    "Expected": "if ok then\n    configure({\n        key = value,\n        another = other\n    }, option_one, option_two)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_if_end_inline_comment_is_preserved",
+    "Line": 413,
+    "Kind": "Exact",
+    "Input": "function abi.get_pos()\nif false then\nreturn \"\" -- hhh\nend -- ennene\n\nreturn { yafafa = 1, x = 2 } -- ccc\nend\n",
+    "Expected": "function abi.get_pos()\n    if false then\n        return \"\" -- hhh\n    end -- ennene\n\n    return { yafafa = 1, x = 2 } -- ccc\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_while_header_keeps_short_logical_tail_with_multiline_callback_call",
+    "Line": 435,
+    "Kind": "Exact",
+    "Input": "while check(function()\n    return true\nend, 'LOADTRUE', 'RETURN1') and another_predicate do\n    print('ok')\nend\n",
+    "Expected": "while check(function ()\n    return true\nend, 'LOADTRUE', 'RETURN1') and another_predicate do\n    print('ok')\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_for_loop",
+    "Line": 455,
+    "Kind": "Exact",
+    "Input": "for i = 1, 10 do\nprint(i)\nend\n",
+    "Expected": "for i = 1, 10 do\n    print(i)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_for_range",
+    "Line": 471,
+    "Kind": "Exact",
+    "Input": "for k, v in pairs(t) do\nprint(k, v)\nend\n",
+    "Expected": "for k, v in pairs(t) do\n    print(k, v)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_for_loop_preserves_standalone_comment_before_do",
+    "Line": 487,
+    "Kind": "Exact",
+    "Input": "for i = 1, 10\n-- separator\ndo\n    print(i)\nend\n",
+    "Expected": "for i = 1, 10\n-- separator\ndo\n    print(i)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_for_loop_comment_before_do_does_not_force_raw_preserve",
+    "Line": 505,
+    "Kind": "Exact",
+    "Input": "for i = 1, 10\n-- separator\ndo\nprint(i+1)\nend\n",
+    "Expected": "for i = 1, 10\n-- separator\ndo\n    print(i + 1)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_for_loop_preserves_inline_comment_after_do",
+    "Line": 523,
+    "Kind": "Exact",
+    "Input": "for i = 1, 10 do -- loop note\n    print(i)\nend\n",
+    "Expected": "for i = 1, 10 do -- loop note\n    print(i)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_for_range_preserves_standalone_comment_before_in",
+    "Line": 537,
+    "Kind": "Exact",
+    "Input": "for k, v\n-- separator\nin pairs(t) do\n    print(k, v)\nend\n",
+    "Expected": "for k, v\n-- separator\nin pairs(t) do\n    print(k, v)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_for_range_comment_before_in_does_not_force_raw_preserve",
+    "Line": 555,
+    "Kind": "Exact",
+    "Input": "for k,v\n-- separator\nin pairs(t) do\nprint(k,v)\nend\n",
+    "Expected": "for k, v\n-- separator\nin pairs(t) do\n    print(k, v)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_for_range_preserves_inline_comment_after_in",
+    "Line": 573,
+    "Kind": "Exact",
+    "Input": "for k, v in -- iterator note\npairs(t) do\n    print(k, v)\nend\n",
+    "Expected": "for k, v in -- iterator note\npairs(t) do\n    print(k, v)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_for_range_preserves_inline_comment_after_do",
+    "Line": 589,
+    "Kind": "Exact",
+    "Input": "for k, v in pairs(t) do -- body note\n    print(k, v)\nend\n",
+    "Expected": "for k, v in pairs(t) do -- body note\n    print(k, v)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_for_range_comment_before_do_does_not_force_raw_preserve",
+    "Line": 603,
+    "Kind": "Exact",
+    "Input": "for k, v in pairs(t)\n-- separator\ndo\nprint(k,v)\nend\n",
+    "Expected": "for k, v in pairs(t)\n-- separator\ndo\n    print(k, v)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_for_loop_header_breaks_with_long_iter_exprs",
+    "Line": 621,
+    "Kind": "Exact",
+    "Input": "for i = very_long_start_expr, very_long_stop_expr, very_long_step_expr do\n    print(i)\nend\n",
+    "Expected": "for i = very_long_start_expr,\n    very_long_stop_expr, very_long_step_expr do\n    print(i)\nend\n",
+    "Options": "layout.max_line_width=60"
+  },
+  {
+    "Id": "statement_tests.test_for_range_header_breaks_with_long_exprs",
+    "Line": 645,
+    "Kind": "Exact",
+    "Input": "for key, value in very_long_iterator_expr, another_long_iterator_expr, fallback_iterator_expr do\n    print(key, value)\nend\n",
+    "Expected": "for key, value in very_long_iterator_expr,\n    another_long_iterator_expr, fallback_iterator_expr do\n    print(key, value)\nend\n",
+    "Options": "layout.max_line_width=64"
+  },
+  {
+    "Id": "statement_tests.test_for_range_keeps_first_multiline_iterator_shape_when_breaking",
+    "Line": 669,
+    "Kind": "Exact",
+    "Input": "for key, value in iterate(function()\n    return true\nend, 'LOADTRUE', 'RETURN1'), fallback_iterator do\n    print(key, value)\nend\n",
+    "Expected": "for key, value in iterate(function ()\n    return true\nend, 'LOADTRUE', 'RETURN1'),\n    fallback_iterator do\n    print(key, value)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_for_range_header_prefers_balanced_packed_expr_list",
+    "Line": 688,
+    "Kind": "Exact",
+    "Input": "for key, value in first_long_expr, second_long_expr, third_long_expr, fourth_long_expr, fifth_long_expr do\n    print(key, value)\nend\n",
+    "Expected": "for key, value in first_long_expr,\n    second_long_expr, third_long_expr,\n    fourth_long_expr, fifth_long_expr do\n    print(key, value)\nend\n",
+    "Options": "layout.max_line_width=44"
+  },
+  {
+    "Id": "statement_tests.test_while_loop",
+    "Line": 715,
+    "Kind": "Exact",
+    "Input": "while x > 0 do\nx = x - 1\nend\n",
+    "Expected": "while x > 0 do\n    x = x - 1\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_while_loop_preserves_standalone_comment_before_do",
+    "Line": 731,
+    "Kind": "Exact",
+    "Input": "while x > 0\n-- separator\ndo\n    x = x - 1\nend\n",
+    "Expected": "while x > 0\n-- separator\ndo\n    x = x - 1\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_while_trivia_header_preserves_comment_before_do_with_shared_helper",
+    "Line": 749,
+    "Kind": "Exact",
+    "Input": "while alpha_beta_gamma\n-- separator\ndo\n    work()\nend\n",
+    "Expected": "while alpha_beta_gamma\n-- separator\ndo\n    work()\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_while_body_comment_does_not_force_raw_preserve",
+    "Line": 767,
+    "Kind": "Exact",
+    "Input": "while x > 0 do\n-- note\nx = x-1\nend\n",
+    "Expected": "while x > 0 do\n    -- note\n    x = x - 1\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_while_preserves_inline_comment_after_do",
+    "Line": 783,
+    "Kind": "Exact",
+    "Input": "while x > 0 do -- loop note\n    x = x - 1\nend\n",
+    "Expected": "while x > 0 do -- loop note\n    x = x - 1\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_while_header_breaks_with_long_condition",
+    "Line": 797,
+    "Kind": "Exact",
+    "Input": "while alpha_beta_gamma + delta_theta + epsilon + zeta do\n    consume()\nend\n",
+    "Expected": "while alpha_beta_gamma + delta_theta\n    + epsilon + zeta do\n    consume()\nend\n",
+    "Options": "layout.max_line_width=44"
+  },
+  {
+    "Id": "statement_tests.test_repeat_until",
+    "Line": 821,
+    "Kind": "Exact",
+    "Input": "repeat\nx = x + 1\nuntil x > 10\n",
+    "Expected": "repeat\n    x = x + 1\nuntil x > 10\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_repeat_until_header_breaks_with_long_condition",
+    "Line": 837,
+    "Kind": "Exact",
+    "Input": "repeat\n    work()\nuntil alpha_beta_gamma + delta_theta + epsilon + zeta\n",
+    "Expected": "repeat\n    work()\nuntil alpha_beta_gamma + delta_theta\n    + epsilon + zeta\n",
+    "Options": "layout.max_line_width=44"
+  },
+  {
+    "Id": "statement_tests.test_repeat_comment_before_until_does_not_force_raw_preserve",
+    "Line": 861,
+    "Kind": "Exact",
+    "Input": "repeat\nx=x+1\n-- guard\nuntil ready(a,b)\n",
+    "Expected": "repeat\n    x = x + 1\n    -- guard\nuntil ready(a, b)\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_do_block",
+    "Line": 877,
+    "Kind": "Exact",
+    "Input": "do\nlocal x = 1\nend\n",
+    "Expected": "do\n    local x = 1\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_do_block_preserves_inline_comment_after_do",
+    "Line": 893,
+    "Kind": "Exact",
+    "Input": "do -- block note\nlocal x=1\nend\n",
+    "Expected": "do -- block note\n    local x = 1\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_function_def",
+    "Line": 909,
+    "Kind": "Exact",
+    "Input": "function foo(a, b)\nreturn a + b\nend\n",
+    "Expected": "function foo(a, b)\n    return a + b\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_local_function",
+    "Line": 925,
+    "Kind": "Exact",
+    "Input": "local function bar(x)\nreturn x * 2\nend\n",
+    "Expected": "local function bar(x)\n    return x * 2\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_varargs_function",
+    "Line": 941,
+    "Kind": "Exact",
+    "Input": "function foo(a, b, ...)\nprint(a, b, ...)\nend\n",
+    "Expected": "function foo(a, b, ...)\n    print(a, b, ...)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_multiline_function_params_layout_reflow_when_width_allows",
+    "Line": 957,
+    "Kind": "Exact",
+    "Input": "function foo(\n    first,\n    second,\n    third\n)\n    return first\nend\n",
+    "Expected": "function foo(first, second, third)\n    return first\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_function_params_use_progressive_fill_before_full_expansion",
+    "Line": 975,
+    "Kind": "Exact",
+    "Input": "function foo(first, second, third, fourth)\n    return first\nend\n",
+    "Expected": "function foo(\n    first, second, third,\n    fourth\n)\n    return first\nend\n",
+    "Options": "layout.max_line_width=27"
+  },
+  {
+    "Id": "statement_tests.test_function_header_keeps_name_and_breaks_params_progressively",
+    "Line": 1001,
+    "Kind": "Exact",
+    "Input": "function module_name.deep_property.compute(first_argument, second_argument, third_argument)\n    return first_argument\nend\n",
+    "Expected": "function module_name.deep_property.compute(\n    first_argument, second_argument, third_argument\n)\n    return first_argument\nend\n",
+    "Options": "layout.max_line_width=52"
+  },
+  {
+    "Id": "statement_tests.test_varargs_closure",
+    "Line": 1026,
+    "Kind": "Exact",
+    "Input": "local f = function(...)\nreturn ...\nend\n",
+    "Expected": "local f = function (...)\n    return ...\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_multiline_closure_params_layout_reflow_when_width_allows",
+    "Line": 1042,
+    "Kind": "Exact",
+    "Input": "local f = function(\n    first,\n    second\n)\n    return first + second\nend\n",
+    "Expected": "local f = function (first, second)\n    return first + second\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_multi_assign",
+    "Line": 1061,
+    "Kind": "Exact",
+    "Input": "a, b = 1, 2\n",
+    "Expected": "a, b = 1, 2\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_return_multi",
+    "Line": 1073,
+    "Kind": "Exact",
+    "Input": "function f()\nreturn 1, 2, 3\nend\n",
+    "Expected": "function f()\n    return 1, 2, 3\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_return_table_keeps_inline_with_keyword",
+    "Line": 1089,
+    "Kind": "Exact",
+    "Input": "function f()\nreturn {\nkey = value,\n}\nend\n",
+    "Expected": "function f()\n    return { key = value }\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_assign_keeps_first_expr_on_operator_line_when_breaking",
+    "Line": 1107,
+    "Kind": "Exact",
+    "Input": "result = alpha_beta_gamma + delta_theta + epsilon + zeta\n",
+    "Expected": "result = alpha_beta_gamma + delta_theta\n    + epsilon + zeta\n",
+    "Options": "layout.max_line_width=48"
+  },
+  {
+    "Id": "statement_tests.test_assign_expr_list_prefers_balanced_packed_layout_with_long_prefix",
+    "Line": 1127,
+    "Kind": "Exact",
+    "Input": "very_long_result_name = first_long_expr, second_long_expr, third_long_expr, fourth_long_expr, fifth_long_expr\n",
+    "Expected": "very_long_result_name = first_long_expr,\n    second_long_expr, third_long_expr,\n    fourth_long_expr, fifth_long_expr\n",
+    "Options": "layout.max_line_width=44"
+  },
+  {
+    "Id": "statement_tests.test_return_keeps_first_expr_on_keyword_line_when_breaking",
+    "Line": 1148,
+    "Kind": "Exact",
+    "Input": "function f()\nreturn alpha_beta_gamma + delta_theta + epsilon + zeta\nend\n",
+    "Expected": "function f()\n    return alpha_beta_gamma + delta_theta\n        + epsilon + zeta\nend\n",
+    "Options": "layout.max_line_width=48"
+  },
+  {
+    "Id": "statement_tests.test_return_preserves_first_multiline_closure_shape_when_breaking",
+    "Line": 1172,
+    "Kind": "Exact",
+    "Input": "function f()\n    return function()\n        return true\n    end, first_result, second_result\nend\n",
+    "Expected": "function f()\n    return function()\n        return true\n    end,\n        first_result,\n        second_result\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_return_preserves_first_multiline_table_shape_when_breaking",
+    "Line": 1192,
+    "Kind": "Exact",
+    "Input": "function f()\n    return {\n        key = value,\n        another = other,\n    }, first_result, second_result\nend\n",
+    "Expected": "function f()\n    return {\n        key = value,\n        another = other,\n    },\n        first_result,\n        second_result\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_local_assign_preserves_first_multiline_closure_shape_when_breaking",
+    "Line": 1214,
+    "Kind": "Exact",
+    "Input": "local first, second, third = function()\n    return true\nend, alpha_result, beta_result\n",
+    "Expected": "local first, second, third = function()\n    return true\nend,\n    alpha_result,\n    beta_result\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_assign_preserves_first_multiline_table_shape_when_breaking",
+    "Line": 1230,
+    "Kind": "Exact",
+    "Input": "target, fallback = {\n    key = value,\n    another = other,\n}, alpha_result, beta_result\n",
+    "Expected": "target, fallback = {\n    key = value,\n    another = other,\n},\n    alpha_result,\n    beta_result\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_goto_label",
+    "Line": 1250,
+    "Kind": "Exact",
+    "Input": "goto done\n::done::\nprint(1)\n",
+    "Expected": "goto done\n::done::\nprint(1)\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_break_stat",
+    "Line": 1266,
+    "Kind": "Exact",
+    "Input": "while true do\nbreak\nend\n",
+    "Expected": "while true do\n    break\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_reformat_lua_code",
+    "Line": 1284,
+    "Kind": "Exact",
+    "Input": "    local a = 1\n    local b =  2\n    local c =   a+b\n    print  (c     )\n",
+    "Expected": "local a = 1\nlocal b = 2\nlocal c = a + b\nprint(c)\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_empty_function",
+    "Line": 1304,
+    "Kind": "Exact",
+    "Input": "function foo()\nend\n",
+    "Expected": "function foo()\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_empty_function_with_params",
+    "Line": 1317,
+    "Kind": "Exact",
+    "Input": "function foo(a, b)\nend\n",
+    "Expected": "function foo(a, b)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_empty_do_block",
+    "Line": 1330,
+    "Kind": "Exact",
+    "Input": "do\nend\n",
+    "Expected": "do\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_empty_while_loop",
+    "Line": 1343,
+    "Kind": "Exact",
+    "Input": "while true do\nend\n",
+    "Expected": "while true do\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_empty_for_loop",
+    "Line": 1356,
+    "Kind": "Exact",
+    "Input": "for i = 1, 10 do\nend\n",
+    "Expected": "for i = 1, 10 do\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_semicolon_preserved",
+    "Line": 1371,
+    "Kind": "Exact",
+    "Input": ";\n",
+    "Expected": ";\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_control_statement_semicolons_removed_by_default",
+    "Line": 1380,
+    "Kind": "Exact",
+    "Input": "function f(i)\n    while 1 do\n        if i > 0 then\n            i = i - 1\n        else\n            return\n        end;\n    ; end\nend;\n",
+    "Expected": "function f(i)\n    while 1 do\n        if i > 0 then\n            i = i - 1\n        else\n            return\n        end\n    end\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_statement_semicolons_can_be_preserved_via_config",
+    "Line": 1408,
+    "Kind": "Exact",
+    "Input": "function f(i)\n    while 1 do\n        if i > 0 then\n            i = i - 1;\n        else\n            return;\n        end;\n    ; end\nend;\n",
+    "Expected": "function f(i)\n    while 1 do\n        if i > 0 then\n            i = i - 1;\n        else\n            return;\n        end;\n    end\nend;\n",
+    "Options": "output.preserve_statement_semicolon=true"
+  },
+  {
+    "Id": "statement_tests.test_local_const",
+    "Line": 1447,
+    "Kind": "Exact",
+    "Input": "local x <const> = 42\n",
+    "Expected": "local x <const> = 42\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_local_close",
+    "Line": 1457,
+    "Kind": "Exact",
+    "Input": "local f <close> = io.open(\"test.txt\")\n",
+    "Expected": "local f <close> = io.open(\"test.txt\")\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_local_const_multi",
+    "Line": 1467,
+    "Kind": "Exact",
+    "Input": "local a <const>, b <const> = 1, 2\n",
+    "Expected": "local a <const>, b <const> = 1, 2\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_global_const_star",
+    "Line": 1477,
+    "Kind": "Exact",
+    "Input": "global <const> *\n",
+    "Expected": "global <const> *\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_global_preserves_name_attributes",
+    "Line": 1487,
+    "Kind": "Exact",
+    "Input": "global <const> a, b <const>\n",
+    "Expected": "global <const> a, b <const>\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_local_stat_preserves_inline_comment_before_assign",
+    "Line": 1497,
+    "Kind": "Exact",
+    "Input": "local a -- hiihi\n= 123\n",
+    "Expected": "local a -- hiihi\n= 123\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_function_stat_preserves_inline_comment_before_end",
+    "Line": 1509,
+    "Kind": "Exact",
+    "Input": "function t:a() -- this comment will stay the same\nend\n",
+    "Expected": "function t:a() -- this comment will stay the same\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_function_stat_preserves_inline_comment_before_non_empty_body",
+    "Line": 1521,
+    "Kind": "Exact",
+    "Input": "function name13()  --hhii\n    return \"name13\" --jj\nend\n",
+    "Expected": "function name13() -- hhii\n    return \"name13\" -- jj\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_if_body_inline_return_comment_does_not_block_previous_statement_formatting",
+    "Line": 1535,
+    "Kind": "Exact",
+    "Input": "if nState ~= self.StarBoxType.GetNormal then\n    pPlayer     .Msg(\"请先领取该星级的普通宝箱奖励后再来购买钻石宝箱\")\n    return -- 还未领取普通宝箱奖励\nend\n",
+    "Expected": "if nState ~= self.StarBoxType.GetNormal then\n    pPlayer.Msg(\"请先领取该星级的普通宝箱奖励后再来购买钻石宝箱\")\n    return -- 还未领取普通宝箱奖励\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_if_inline_header_comment_does_not_drop_first_call_statement",
+    "Line": 1551,
+    "Kind": "Exact",
+    "Input": "if nState ~= 1 then --hiihii\n    c.    Msg(\"hihi\")\n    return -- 111\nend\n",
+    "Expected": "if nState ~= 1 then -- hiihii\n    c.Msg(\"hihi\")\n    return -- 111\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_chain_call_statement_preserves_inline_comments_between_segments",
+    "Line": 1567,
+    "Kind": "Exact",
+    "Input": "builder.new()\n    .setName(\"test\") -- 222\n    .setVersion(\"1.0.0\") -- 333\n",
+    "Expected": "builder.new()\n    .setName(\"test\") -- 222\n    .setVersion(\"1.0.0\") -- 333\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_chain_call_statement_formats_multiline_closure_with_comment_gap",
+    "Line": 1581,
+    "Kind": "Exact",
+    "Input": "-- hihi\nbuilder.new()\n    -- hihi\n    .setName(\"test\", function()\n    return \"1.0.0\" + 1\nend).setVersion(\"1.0.0\", function()\n    return \"1.0.0\" + 1\nend) -- 333\n",
+    "Expected": "-- hihi\nbuilder.new()\n    -- hihi\n    .setName(\"test\", function ()\n        return \"1.0.0\" + 1\n    end).setVersion(\"1.0.0\", function ()\n        return \"1.0.0\" + 1\n    end) -- 333\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_chain_call_statement_formats_comment_between_segments_without_raw_preserve",
+    "Line": 1605,
+    "Kind": "Exact",
+    "Input": "builder.new()\n -- nofowo\n    .setName(\"test\", function()\n        return \"1.0.0\" + 1\n    end).setVersion(\"1.0.0\", function()\n        return \"1.0.0\" + 1\n    end) -- 333\n",
+    "Expected": "builder.new()\n    -- nofowo\n    .setName(\"test\", function ()\n        return \"1.0.0\" + 1\n    end).setVersion(\"1.0.0\", function ()\n        return \"1.0.0\" + 1\n    end) -- 333\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_function_body_comment_does_not_force_raw_preserve",
+    "Line": 1627,
+    "Kind": "Exact",
+    "Input": "function JiuJieXunZong:LoadMissionTimeAward()\n        -- 策划填的是分钟\n    for i = 3, #tbSettings do\n        tbSet[nPoolTime] =  true\n            table.insert( self.tbMissionTimeReward[nChapterId][nPoolTime], {\n            tbRewardItem = tbRewardItem,\n            nWeight = nWeight\n        }\n        )\n    end\n\n\nend\n",
+    "Expected": "function JiuJieXunZong:LoadMissionTimeAward()\n    -- 策划填的是分钟\n    for i = 3, #tbSettings do\n        tbSet[nPoolTime] = true\n        table.insert(self.tbMissionTimeReward[nChapterId][nPoolTime], {\n            tbRewardItem = tbRewardItem,\n            nWeight = nWeight\n        })\n    end\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_function_stat_preserves_inline_comment_in_params",
+    "Line": 1658,
+    "Kind": "Exact",
+    "Input": "function foo(a -- first\n, b)\n    return a + b\nend\n",
+    "Expected": "function foo(\n    a, -- first\n    b\n)\n    return a + b\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_function_stat_preserves_standalone_comment_before_params",
+    "Line": 1676,
+    "Kind": "Exact",
+    "Input": "function foo\n-- separator\n(a, b)\n    return a + b\nend\n",
+    "Expected": "function foo\n-- separator\n(a, b)\n    return a + b\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_local_function_stat_preserves_standalone_comment_before_params",
+    "Line": 1694,
+    "Kind": "Exact",
+    "Input": "local function foo\n-- separator\n(a, b)\n    return a + b\nend\n",
+    "Expected": "local function foo\n-- separator\n(a, b)\n    return a + b\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_function_stat_preserves_comment_before_params_with_method_name",
+    "Line": 1712,
+    "Kind": "Exact",
+    "Input": "function module.subsystem:build\n-- separator\n(first, second)\n    return first + second\nend\n",
+    "Expected": "function module.subsystem:build\n-- separator\n(first, second)\n    return first + second\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_single_line_if_near_width_limit_prefers_expanded_layout",
+    "Line": 1730,
+    "Kind": "Exact",
+    "Input": "if alpha_beta_gamma then return delta_theta end\n",
+    "Expected": "if alpha_beta_gamma then\n    return delta_theta\nend\n",
+    "Options": "layout.max_line_width=48"
+  },
+  {
+    "Id": "statement_tests.test_statement_tail_chain_break_preference_breaks_last_expr_chain",
+    "Line": 1751,
+    "Kind": "Exact",
+    "Input": "return prefix, Builder:new():add(\"OKoko.lua\"):add(\"ngx.lua\"):add(\"MyClass.lua\")\n",
+    "Expected": "return prefix, Builder:new()\n        :add(\"OKoko.lua\")\n        :add(\"ngx.lua\")\n        :add(\"MyClass.lua\")\n",
+    "Options": "layout.prefer_chain_break_on_statement_tail=true"
+  },
+  {
+    "Id": "statement_tests.test_statement_tail_chain_break_preference_does_not_force_when_disabled",
+    "Line": 1773,
+    "Kind": "Exact",
+    "Input": "return prefix, Builder:new():add(\"OKoko.lua\"):add(\"ngx.lua\"):add(\"MyClass.lua\")\n",
+    "Expected": "return prefix, Builder:new():add(\"OKoko.lua\"):add(\"ngx.lua\"):add(\"MyClass.lua\")\n",
+    "Options": "layout.prefer_chain_break_on_statement_tail=false"
+  },
+  {
+    "Id": "statement_tests.test_call_statement_chain_break_preference_breaks_standalone_chain",
+    "Line": 1792,
+    "Kind": "Exact",
+    "Input": "Builder:new():add(\"OKoko.lua\"):add(\"ngx.lua\"):add(\"MyClass.lua\")\n",
+    "Expected": "Builder:new()\n    :add(\"OKoko.lua\")\n    :add(\"ngx.lua\")\n    :add(\"MyClass.lua\")\n",
+    "Options": "layout.prefer_chain_break_on_statement_tail=true"
+  },
+  {
+    "Id": "statement_tests.test_statement_tail_chain_break_preference_does_not_break_namespace_terminal_call",
+    "Line": 1814,
+    "Kind": "Exact",
+    "Input": "vim.api.nvim_set_keymap(\"n\", \"<leader>t\", \":lua require('mytest').run()<CR>\", {\n    noremap = true,\n    silent = true,\n})\n",
+    "Expected": "vim.api.nvim_set_keymap(\"n\", \"<leader>t\", \":lua require('mytest').run()<CR>\", {\n    noremap = true,\n    silent = true\n})\n",
+    "Options": "layout.prefer_chain_break_on_statement_tail=true"
+  },
+  {
+    "Id": "statement_tests.test_local_stat_preserves_standalone_comment_between_name_and_assign",
+    "Line": 1839,
+    "Kind": "Exact",
+    "Input": "local a\n-- separator\n= 123\n",
+    "Expected": "local a\n-- separator\n= 123\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_assign_stat_preserves_standalone_comment_before_assign_op",
+    "Line": 1853,
+    "Kind": "Exact",
+    "Input": "value\n-- separator\n= 123\n",
+    "Expected": "value\n-- separator\n= 123\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_return_stat_preserves_standalone_comment_before_expr",
+    "Line": 1867,
+    "Kind": "Exact",
+    "Input": "return\n-- separator\nvalue\n",
+    "Expected": "return\n-- separator\nvalue\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_empty_local_function",
+    "Line": 1883,
+    "Kind": "Exact",
+    "Input": "local function foo()\nend\n",
+    "Expected": "local function foo()\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_empty_local_function_with_params",
+    "Line": 1896,
+    "Kind": "Exact",
+    "Input": "local function foo(a, b)\nend\n",
+    "Expected": "local function foo(a, b)\nend\n",
+    "Options": ""
+  },
+  {
+    "Id": "statement_tests.test_compound_assignment_with_continuous_assignment_alignment",
+    "Line": 1911,
+    "Kind": "Exact",
+    "Input": "self.test += 1\n",
+    "Expected": "self.test += 1\n",
+    "Options": "align.continuous_assign_statement=true\nsyntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_const_stat_format",
+    "Line": 1931,
+    "Kind": "Exact",
+    "Input": "const x = 1\n",
+    "Expected": "const x = 1\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_const_stat_assign_format",
+    "Line": 1942,
+    "Kind": "Exact",
+    "Input": "const a,b = 1,2\n",
+    "Expected": "const a, b = 1, 2\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_continue_stat_format",
+    "Line": 1955,
+    "Kind": "Exact",
+    "Input": "while true do\n    if x then\n        continue\n    end\nend\n",
+    "Expected": "while true do\n    if x then\n        continue\n    end\nend\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_ternary_format_inline",
+    "Line": 1968,
+    "Kind": "Exact",
+    "Input": "local x = a ? b : c\n",
+    "Expected": "local x = a ? b : c\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_ternary_format_nested",
+    "Line": 1979,
+    "Kind": "Exact",
+    "Input": "local x = a ? b ? c : d : e\n",
+    "Expected": "local x = a ? b ? c : d : e\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_ternary_format_method_call_in_branch",
+    "Line": 1990,
+    "Kind": "Exact",
+    "Input": "local d = true ? 1 + fun(f:m()) : f()\n",
+    "Expected": "local d = true ? 1 + fun(f:m()) : f()\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_ternary_format_with_paren_colon",
+    "Line": 2001,
+    "Kind": "Exact",
+    "Input": "local x = cond ? (obj:method()) : default\n",
+    "Expected": "local x = cond ? (obj:method()) : default\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_safe_navigation_dot_format",
+    "Line": 2014,
+    "Kind": "Exact",
+    "Input": "local x = obj?.field\n",
+    "Expected": "local x = obj?.field\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_safe_navigation_continuous_assign_alignment",
+    "Line": 2025,
+    "Kind": "Exact",
+    "Input": "function func()\n    self.foo?.bar = true\n    self.foo?.barbar  = 0.250\nend\n",
+    "Expected": "function func()\n  self.foo?.bar    = true\n  self.foo?.barbar = 0.250\nend\n",
+    "Options": "indent.kind=\"Space\"\nindent.width=2\nalign.continuous_assign_statement=true\nsyntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_nil_coalescing_format",
+    "Line": 2060,
+    "Kind": "Exact",
+    "Input": "local x = a ?? b\n",
+    "Expected": "local x = a ?? b\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_nil_coalescing_chain_format",
+    "Line": 2071,
+    "Kind": "Exact",
+    "Input": "local x = a ?? b ?? c\n",
+    "Expected": "local x = a ?? b ?? c\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_safe_call_format",
+    "Line": 2082,
+    "Kind": "Exact",
+    "Input": "self.call?.()\n",
+    "Expected": "self.call?.()\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_safe_method_colon_format",
+    "Line": 2093,
+    "Kind": "Exact",
+    "Input": "local x = MyClass.myField?.:byte(1)\n",
+    "Expected": "local x = MyClass.myField?.:byte(1)\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_short_function_do_block",
+    "Line": 2104,
+    "Kind": "Exact",
+    "Input": "f(|a, b, c| -> do\n    return a + b + c\nend, 1, 2, 3)\n",
+    "Expected": "f(|a, b, c| -> do\n    return a + b + c\nend, 1, 2, 3)\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_short_function_do_block_nested",
+    "Line": 2115,
+    "Kind": "Exact",
+    "Input": "do\n    f(|a, b, c| -> do\n        local d = 123\n        return a + b + c\n    end, 1, 2, 3)\nend\n",
+    "Expected": "do\n    f(|a, b, c| -> do\n        local d = 123\n        return a + b + c\n    end, 1, 2, 3)\nend\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_short_function_expr_body_single_param",
+    "Line": 2126,
+    "Kind": "Exact",
+    "Input": "local x = e -> 42\n",
+    "Expected": "local x = e -> 42\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_short_function_expr_body_no_params",
+    "Line": 2137,
+    "Kind": "Exact",
+    "Input": "local x = || -> 42\n",
+    "Expected": "local x = || -> 42\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_short_function_expr_body_multi_params",
+    "Line": 2148,
+    "Kind": "Exact",
+    "Input": "local x = |a, b| -> a + b\n",
+    "Expected": "local x = |a, b| -> a + b\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_short_function_do_block_single_line",
+    "Line": 2159,
+    "Kind": "NonEmpty",
+    "Input": "f(|| -> do return 1 end)\n",
+    "Expected": "",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_short_function_do_block_with_comment",
+    "Line": 2169,
+    "Kind": "Exact",
+    "Input": "f(|| -> do\n    local x = 1\n    -- comment\n    return x\nend)\n",
+    "Expected": "f(|| -> do\n    local x = 1\n    -- comment\n    return x\nend)\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_short_function_do_block_empty",
+    "Line": 2180,
+    "Kind": "Exact",
+    "Input": "f(|| -> do end)\n",
+    "Expected": "f(|| -> do end)\n",
+    "Options": "syntax.level=\"LuaJIT\""
+  },
+  {
+    "Id": "statement_tests.test_short_function_do_block_empty_multiline",
+    "Line": 2191,
+    "Kind": "NonEmpty",
+    "Input": "f(|| -> do\nend)\n",
+    "Expected": "",
+    "Options": "syntax.level=\"LuaJIT\""
+  }
+]

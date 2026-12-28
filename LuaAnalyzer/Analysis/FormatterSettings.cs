@@ -8,11 +8,40 @@ namespace LuaAnalyzer.Analysis;
 
 public sealed record FormatterSettings
 {
+    public Parser.LuaLanguageLevel? SyntaxLevel { get; init; }
+    public static FormatterSettings RustDefaults { get; } = new()
+    {
+        SyntaxLevel=Parser.LuaLanguageLevel.Lua55,
+        Layout=new LuaFormatter.Layout {
+            FinalNewline=true, PreserveSemicolon=false, TrailingComma=LuaFormatter.Separator.Never,
+            ReflowMultiline=true, AlignFields=true, Spacing=new(Lambda:true,Braces:true),
+            Comments=new(Align:true,Statements:false,Tables:true,Calls:true,Parameters:true,Across:false,
+                SameKind:false,Space:true,DescriptionSpace:true)
+        }
+    };
     public int Width { get; init; } = 4;
     public bool Spaces { get; init; } = true;
     public int MaxLineWidth { get; init; } = 120;
     public LuaFormatter.Layout Layout { get; init; } = new();
     public string SourcePath { get; init; }
+
+    public SortedDictionary<string,string> SettingsDifferingFromDefault()
+    {
+        var result=new SortedDictionary<string,string>(StringComparer.Ordinal);
+        var baseline=Toml.Parse(RustDefaults.ToToml()).ToModel();
+        foreach(var (section,items) in Toml.Parse(ToToml()).ToModel())
+        foreach(var (key,value) in (TomlTable)items)
+        {
+            if(key=="reflow_multiline" || Equals(((TomlTable)baseline[section])[key],value)) continue;
+            result[section+"."+key]=value switch {
+                bool flag=>flag ? "true" : "false",
+                string word when key=="end_of_line" && word!="preserve"=>word.ToUpperInvariant(),
+                string word=>char.ToUpperInvariant(word[0])+word[1..],
+                _=>Convert.ToString(value,System.Globalization.CultureInfo.InvariantCulture)
+            };
+        }
+        return result;
+    }
 
     public string ToToml()
     {
@@ -26,6 +55,7 @@ public sealed record FormatterSettings
             width = {Width}
 
             [layout]
+            {Toggle("reflow_multiline",Layout.ReflowMultiline)}
             {Toggle("prefer_call_args_layout_from_source",Layout.PreferCallArgsLayoutFromSource)}
             {Toggle("prefer_table_layout_from_source",Layout.PreferTableLayoutFromSource)}
             {Toggle("prefer_chain_break_on_statement_tail",Layout.PreferChainBreakOnStatementTail)}
@@ -80,20 +110,26 @@ public sealed record FormatterSettings
             end_of_line = "{eol}"
             quote_style = "{Layout.QuoteStyle}"
             """ + Environment.NewLine;
+        if(SyntaxLevel is { } level)
+            result="[syntax]"+Environment.NewLine+"level = \""+level.ToString().Replace("Jit","JIT")+"\""+Environment.NewLine+Environment.NewLine+result;
         if(Layout.TrailingComma is { } comma) result+="trailing_comma = \""+comma.ToString().ToLowerInvariant()+"\""+Environment.NewLine;
         return Layout.FinalNewline is bool flag ? result+"insert_final_newline = "+flag.ToString().ToLowerInvariant()+Environment.NewLine : result;
     }
 
-    public static FormatterSettings Load(string path)
+    public Parser.ParserConfig ResolveParser(Parser.ParserConfig workspace=null) =>
+        SyntaxLevel is not { } level || workspace?.Level==level ? workspace ?? Parser.ParserConfig.Default :
+        new Parser.ParserConfig(level,workspace?.ExtraFeatures ?? default,workspace?.EnableEmmyLuaDoc ?? true,workspace?.SpecialLike);
+
+    public static FormatterSettings Load(string path,FormatterSettings defaults=null)
     {
         var text=File.ReadAllText(path);
         try
         {
             var result=Path.GetExtension(path).ToLowerInvariant() switch
             {
-                ".yaml" or ".yml" => Bind(YamlValues(text)),
-                ".json" => Bind(JsonValues(text)),
-                _ => Parse(text)
+                ".yaml" or ".yml" => Bind(YamlValues(text),defaults),
+                ".json" => Bind(JsonValues(text),defaults),
+                _ => Parse(text,defaults)
             };
             return result with {SourcePath=Path.GetFullPath(path)};
         }
@@ -101,21 +137,21 @@ public sealed record FormatterSettings
         { throw new FormatException($"{path}: {ex.Message}",ex); }
     }
 
-    public static FormatterSettings ForFile(string file)
+    public static FormatterSettings ForFile(string file,FormatterSettings defaults=null)
     {
-        if (string.IsNullOrWhiteSpace(file)) return new();
+        if (string.IsNullOrWhiteSpace(file)) return defaults ?? new();
         for (var dir=Directory.GetParent(Path.GetFullPath(file));dir!=null;dir=dir.Parent)
         foreach(var ext in new[]{"toml","json","yaml","yml"})
         foreach(var prefix in new[]{".luafmt.","luafmt."})
         {
             var path=Path.Combine(dir.FullName,prefix+ext);
-            if(File.Exists(path)) return Load(path);
+            if(File.Exists(path)) return Load(path,defaults);
         }
-        return new();
+        return defaults ?? new();
     }
 
-    private static bool Known(string name) => name is "layout" or "output" or "indent" or "spacing" or "comments" or "align" or "emmy_doc";
-    public static FormatterSettings Parse(string text)
+    private static bool Known(string name) => name is "syntax" or "layout" or "output" or "indent" or "spacing" or "comments" or "align" or "emmy_doc";
+    public static FormatterSettings Parse(string text,FormatterSettings defaults=null)
     {
         var doc=Toml.Parse(text);
         if(doc.HasErrors) throw new FormatException(string.Join("; ",doc.Diagnostics));
@@ -126,7 +162,7 @@ public sealed record FormatterSettings
             if(value is not TomlTable table) throw new FormatException("Invalid section: "+key);
             foreach(var item in table) values.Add((key+"."+item.Key,item.Value));
         }
-        return Bind(values);
+        return Bind(values,defaults);
     }
 
     private static IEnumerable<(string,object)> JsonValues(string text)
@@ -173,9 +209,9 @@ public sealed record FormatterSettings
         }
     }
 
-    private static FormatterSettings Bind(IEnumerable<(string,object)> values)
+    private static FormatterSettings Bind(IEnumerable<(string,object)> values,FormatterSettings defaults)
     {
-        var current=new FormatterSettings();
+        var current=defaults ?? new FormatterSettings();
         var layout=current.Layout;
         var s=layout.Spacing;
         var seen=new HashSet<string>();
@@ -191,6 +227,7 @@ public sealed record FormatterSettings
             var c=layout.Comments;
             switch(key)
             {
+                case "syntax.level": current=current with {SyntaxLevel=Choice<Parser.LuaLanguageLevel>()}; break;
                 case "comments.align_line_comments": layout=layout with {Comments=c with {Align=Flag()}}; break;
                 case "comments.align_in_statements": layout=layout with {Comments=c with {Statements=Flag()}}; break;
                 case "comments.align_in_table_fields": layout=layout with {Comments=c with {Tables=Flag()}}; break;
@@ -221,6 +258,7 @@ public sealed record FormatterSettings
                 case "layout.table_expand": layout=layout with {TableExpand=Mode()}; break;
                 case "layout.call_args_expand": layout=layout with {CallArgsExpand=Mode()}; break;
                 case "layout.func_params_expand": layout=layout with {FuncParamsExpand=Mode()}; break;
+                case "layout.reflow_multiline": layout=layout with {ReflowMultiline=Flag()}; break;
                 case "layout.prefer_call_args_layout_from_source": layout=layout with {PreferCallArgsLayoutFromSource=Flag()}; break;
                 case "layout.prefer_table_layout_from_source": layout=layout with {PreferTableLayoutFromSource=Flag()}; break;
                 case "layout.prefer_chain_break_on_statement_tail": layout=layout with {PreferChainBreakOnStatementTail=Flag()}; break;
