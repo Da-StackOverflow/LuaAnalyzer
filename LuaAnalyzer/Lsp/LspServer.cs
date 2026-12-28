@@ -53,8 +53,15 @@ public sealed partial class LspServer
                 return Failure(msg.Id,-32602,"Expected uri");
             if (msg.Method=="emmy/gutter/detail" && !IsString(msg.Params?["data"],out _))
                 return Failure(msg.Id,-32602,"Expected data");
+            var options=_service?.Workspace.Config;
             JsonNode result = msg.Method switch
             {
+                "textDocument/hover" when options?.HoverEnabled==false => null,
+                "textDocument/codeLens" when options?.CodeLensEnabled==false => new JsonArray(),
+                "textDocument/inlineValue" when options?.InlineValuesEnabled==false => new JsonArray(),
+                "textDocument/documentColor" or "textDocument/colorPresentation" when options?.DocumentColorEnabled==false => new JsonArray(),
+                "textDocument/references" when options?.ReferencesEnabled==false => new JsonArray(),
+                "textDocument/semanticTokens/full" or "textDocument/semanticTokens/full/delta" or "textDocument/semanticTokens/range" when options?.SemanticTokensEnabled==false => new JsonObject { ["data"]=new JsonArray() },
                 "initialize" => Initialize(msg.Params),
                 "emmy/syntaxTree" or "emmy/annotator" or "emmy/gutter" => EmmyDocument(msg.Method,msg.Params),
                 "emmy/gutter/detail" => GutterDetail(msg.Params),
@@ -254,7 +261,7 @@ public sealed partial class LspServer
             {
                 config = Emmyrc.AnalyzerDefaults(new ParserConfig().Level);
             }
-            var ws = Workspace.OpenProject(root, config);
+            var ws = Workspace.OpenProject(root, config.WithStandardLibrary(LoadStandardLibrary));
             foreach (var (uri, text) in _openDocs)
                 if (UriToPath(uri) is string path && Owner(path, roots) == folder) ws.AddFile(path, text);
             ws.Analyze();
@@ -358,9 +365,31 @@ public sealed partial class LspServer
         return fallback;
     }
 
+    public bool LoadStandardLibrary { get; init; }=true;
+    internal StandardDocumentation StandardDocs { get; init; }
+    public string Editor { get; init; }
+    private string _clientId;
+    private static string IdentifyClient(string name) => name switch
+    {
+        "Neovim" or "coc.nvim" => "neovim",
+        "Cursor" or "Windsurf" or "Trae" or "Qoder" => "vscode",
+        null => "other",
+        _ when new[] { "Visual Studio Code", "Code - OSS", "VSCodium", "Antigravity" }.Any(name.Contains) => "vscode",
+        _ when new[] { "IntelliJ", "JetBrains", "IDEA", "PyCharm", "CLion", "GoLand", "Rider", "Fleet", "Android Studio" }.Any(name.Contains) => "intellij",
+        _ => "other"
+    };
+    private string _locale;
+    private string StandardNote(LuaType type,string name,string format,LanguageService service)
+    {
+        if(type is not FunctionType || !StdLib.IsStandardSignature(type)) return null;
+        var note=(StandardDocs ?? StandardDocumentation.Builtin).ForSignature(type,name,_locale,service.Workspace.Config.RuntimeVersion);
+        return note==null?null:RenderDescription(note,format);
+    }
     private JsonNode Initialize(JsonNode @params)
     {
         _applyEdits=@params?["capabilities"]?["workspace"]?["applyEdit"]?.GetValue<bool>()==true;
+        _clientId=Editor ?? IdentifyClient(@params?["clientInfo"]?["name"]?.GetValue<string>());
+        _locale=@params?["locale"]?.GetValue<string>();
         var client=@params?["capabilities"]?["textDocument"];
         _pullDiagnostics = client?["diagnostic"] is JsonObject;
         _refreshDiagnostics = @params?["capabilities"]?["workspace"]?["diagnostics"]?["refreshSupport"]?.GetValue<bool>()==true;
@@ -482,6 +511,9 @@ public sealed partial class LspServer
         item["detail"] = signature;
         var documentation = CompletionSignature(label,candidate.Type,signature);
         var memberDocs = candidate.Type is FunctionType ? MemberDocumentation(service.Workspace,model,offset,label,_completionFormat) : null;
+        // Keep overloaded builtins as a compact signature list. Hover still shows the full note.
+        if (candidate.Type is FunctionType { Overloads.Count: 0 })
+            memberDocs ??= StandardNote(candidate.Type,label,_completionFormat,service);
         documentation = memberDocs != null ? documentation + "\n\n" + memberDocs :
             WithDocumentation(documentation,_completionFormat,text,path,candidate.FilePath,candidate.Range);
         item["documentation"] = new JsonObject { ["kind"]=_completionFormat, ["value"]=documentation };
@@ -544,6 +576,7 @@ public sealed partial class LspServer
             contents=contents[prefix.Length..^suffix.Length];
         var memberDocs = hover.Type is FunctionType && path != null && service.Workspace.FindFile(path) is { } source && source.Text == text
             ? MemberDocumentation(service.Workspace,source.Model,offset,hover.Name,_hoverFormat) : null;
+        memberDocs ??= StandardNote(hover.Type,hover.Name,_hoverFormat,service);
         if (memberDocs != null) contents += "\n\n" + memberDocs;
         else if (hover.Location is { } location)
             contents = WithDocumentation(contents,_hoverFormat,text,path,location.FilePath,location.Range);
@@ -657,6 +690,16 @@ public sealed partial class LspServer
         }
 
         var seen = new HashSet<(int, int)>();
+        var regions = new Stack<int>();
+        foreach (var marker in root.DescendantsAndSelf().Where(n => n.SyntaxKind == LuaSyntaxKind.Comment).SelectMany(n => n.ChildTokens()))
+        {
+            if (marker.TokenKind == LuaTokenKind.TkDocRegion) regions.Push(marker.Start);
+            else if (marker.TokenKind == LuaTokenKind.TkDocEndRegion && regions.TryPop(out int at) &&
+                     lines.GetLineCol(at,text) is { } first && lines.GetLineCol(marker.End,text) is { } lastMarker &&
+                     lastMarker.Line > first.Line && seen.Add((first.Line,lastMarker.Line)))
+                result.Add(new JsonObject { ["startLine"]=first.Line, ["startCharacter"]=first.Col,
+                    ["endLine"]=lastMarker.Line, ["endCharacter"]=lastMarker.Col, ["kind"]="region", ["collapsedText"]="region" });
+        }
         foreach (var n in root.DescendantsAndSelf())
         {
             if (n.SyntaxKind is not (LuaSyntaxKind.ClosureExpr or LuaSyntaxKind.IfStat or LuaSyntaxKind.ForStat
@@ -668,6 +711,11 @@ public sealed partial class LspServer
             var end = lines.GetLineCol(last, text);
             if (start is not { } a || end is not { } b || b.Line <= a.Line || !seen.Add((a.Line, b.Line))) continue;
             var fold = new JsonObject { ["startLine"] = a.Line, ["endLine"] = b.Line };
+            if (_clientId == "intellij")
+            {
+                fold["startCharacter"] = a.Col + 1;
+                fold["endCharacter"] = b.Col;
+            }
             if (n.SyntaxKind == LuaSyntaxKind.Comment) fold["kind"] = "comment";
             result.Add(fold);
         }
@@ -886,7 +934,19 @@ public sealed partial class LspServer
         foreach (var (name, site) in markup.Links(description.GetText(), description.Start))
         {
             string target;
-            if (Uri.TryCreate(name, UriKind.Absolute, out var url))
+            if(site.Start>=7 && text.AsSpan(0,site.Start).TrimEnd().EndsWith("{@link",StringComparison.Ordinal) && !name.Contains("://"))
+            {
+                var reference=name.Replace('#','.');
+                var matches=workspace.Files.SelectMany(file=>file.Model.Classes.SelectMany(c=>
+                    c.Fields.Select(f=>(Name:c.Name+"."+f.Name,Range:f.Range)).Append((Name:c.Name,Range:c.Range)))
+                    .Concat(file.Model.Aliases.Select(a=>(Name:a.Name,Range:a.Range)))
+                    .Concat(file.Model.Enums.Select(e=>(Name:e.Name,Range:e.Range)))
+                    .Where(s=>s.Name==reference).Select(s=>(File:file,Site:s.Range))).Take(2).ToArray();
+                if(matches.Length!=1) continue;
+                var match=matches[0];
+                target=PathToUri(match.File.Path)+"#L"+(ToRange(match.File.Text,match.Site).Start.Line+1);
+            }
+            else if (Uri.TryCreate(name, UriKind.Absolute, out var url))
             {
                 if (url.Scheme is not ("http" or "https") || url.UserInfo.Length != 0) continue;
                 target = url.AbsoluteUri;

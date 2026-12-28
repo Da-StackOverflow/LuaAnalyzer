@@ -113,7 +113,14 @@ public sealed partial class SemanticBuilder
         }
         if (slot == 0 || Operands(tail).FirstOrDefault() is not { } callee) return false;
         var scope = _root.InnermostAt(tail.Start);
-        if (CallTarget(InferExpr(callee, scope), callee) is not { } fn) return false;
+        var callable = InferExpr(callee, scope);
+        if (callable.Equals(LuaType.Function))
+        {
+            // A bare function annotation has no known return arity.
+            frame[parameter] = LuaType.Unknown;
+            return true;
+        }
+        if (CallTarget(callable, callee) is not { } fn) return false;
         frame[parameter] = FunctionType.SlotAt(Instantiate(fn, tail, scope).Returns, slot);
         return true;
     }

@@ -30,6 +30,7 @@ public sealed partial class SemanticBuilder
 
     private void CheckWorkspaceVisibility(string path)
     {
+        var space=_tree.Root.DescendantsAndSelf().LastOrDefault(t=>t.SyntaxKind==DocTagNamespace)?.FirstToken(TkName)?.Text;
         foreach (var tag in _tree.Root.DescendantsAndSelf())
         {
             if (tag.SyntaxKind == DocTagMeta && tag.GetText().Trim().Split((char[])null, StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(1) is "_" or "no-require")
@@ -37,7 +38,8 @@ public sealed partial class SemanticBuilder
             if (tag.SyntaxKind is not (DocTagClass or DocTagInterface or DocTagAlias or DocTagEnum) || tag.FirstToken(TkName) is not { } token) continue;
             var flags = tag.FirstChild(DocTypeFlag)?.ChildTokens().Select(t => t.Text).ToHashSet() ?? [];
             var access = flags.Contains("file") ? Access.File : flags.Contains("internal") ? Access.Internal : Access.Public;
-            _typeAccess.Add((token.Text, access, token.Range));
+            var qualified=space==null || token.Text.StartsWith(space+".",StringComparison.Ordinal)?token.Text:space+"."+token.Text;
+            _typeAccess.Add((qualified, access, token.Range));
         }
         foreach (var ret in OwnReturns(_tree.Root))
         {
@@ -73,7 +75,7 @@ public sealed partial class SemanticBuilder
             var target = _workspace.FindModule(module);
             if (target == null)
             {
-                if (StdLib.BuiltinModule(module, _emmyrc.RuntimeVersion) == null)
+                if (!_emmyrc.LoadStandardLibrary || StdLib.BuiltinModule(module, _emmyrc.RuntimeVersion) == null)
                     ReportIssue("unresolved-require", arg.Range, $"Cannot resolve module `{module}`.");
                 continue;
             }

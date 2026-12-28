@@ -126,7 +126,9 @@ public static partial class ApiDocumentation
             var exported=Workspace.InferExportType(model);
             if(exported is ModuleType m) exported=m.ExportType;
             object[] members=exported switch {ObjectType t=>Fields(t),FunctionType f=>[Member("default",f,notes.Site("default",f))],_=>[]};
-            modules.Add(new {name,file,typ=exported?.DisplayName,members});
+            var tags=model.SyntaxTree.Root.DescendantsAndSelf().Where(n=>n.SyntaxKind is LuaSyntaxKind.DocTagNamespace or LuaSyntaxKind.DocTagUsing).ToArray();
+            IEnumerable<string> TagNames(LuaSyntaxKind kind)=>tags.Where(t=>t.SyntaxKind==kind).Select(t=>t.FirstToken(LuaTokenKind.TkName)?.Text).Where(n=>!string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.Ordinal);
+            modules.Add(new {name,file,typ=exported?.DisplayName,members,@namespace=TagNames(LuaSyntaxKind.DocTagNamespace).LastOrDefault(),@using=TagNames(LuaSyntaxKind.DocTagUsing).ToArray()});
             foreach(var c in model.Classes.OrderBy(c=>c.Name,StringComparer.Ordinal))
                 types.Add(new {type="class",name=c.Name,is_interface=c.IsInterface,description=c.Description,loc=new[]{Loc(c.Range.Start)},bases=c.BaseTypes.Select(t=>t.DisplayName),
                     generics=c.Generics.Select(g=>new {name=g,@base=c.GenericBounds.GetValueOrDefault(g)?.DisplayName,@default=c.GenericDefaults.GetValueOrDefault(g)?.DisplayName}),
@@ -141,12 +143,15 @@ public static partial class ApiDocumentation
         }
         var settings=new {
             runtime=new {version=config.RuntimeVersion.ToString(),requirePattern=config.RequirePattern,extensions=config.Extensions,requireLikeFunction=config.RequireLikeFunction},
-            strict=new {requirePath=config.StrictRequirePath},
+            strict=new {requirePath=config.StrictRequirePath,arrayIndex=config.StrictArrayIndex,typeCall=config.StrictTypeCall,
+                metaOverrideFileDefine=config.MetaOverrideFileDefine,docBaseConstMatchBaseType=config.DocBaseConstMatchBaseType},
             workspace=new {enableReindex=config.EnableReindex,reindexDuration=config.ReindexDuration,encoding=config.WorkspaceEncoding,ignoreDir=config.IgnoreDir,ignoreGlobs=config.IgnoreGlobs},
             diagnostics=new {enable=config.DiagnosticsEnabled,diagnosticInterval=config.DiagnosticInterval,disable=config.DisabledDiagnostics.Order(StringComparer.Ordinal),globals=config.Globals.Order(StringComparer.Ordinal),globalsRegex=config.GlobalsRegex},
             completion=new {enable=config.CompletionEnabled,autoRequire=config.AutoRequire,autoRequireSeparator=config.AutoRequireSeparator,autoRequireFunction=config.AutoRequireFunction,autoRequireNamingConvention=config.AutoRequireNamingConvention,callSnippet=config.CallSnippet,baseFunctionIncludesName=config.BaseFunctionIncludesName,postfix=config.Postfix},
             hint=new {enable=config.HintsEnabled,paramHint=config.ParamHint,localHint=config.LocalHint,indexHint=config.IndexHint,metaCallHint=config.MetaCallHint,enumParamHint=config.EnumParamHint,overrideHint=config.OverrideHint},
-            semanticTokens=new {renderDocumentationMarkup=config.RenderDocumentationMarkup},doc=new {knownTags=config.KnownTags.Order(StringComparer.Ordinal)}
+            hover=new {enable=config.HoverEnabled},references=new {enable=config.ReferencesEnabled},codeLens=new {enable=config.CodeLensEnabled},
+            documentColor=new {enable=config.DocumentColorEnabled},inlineValues=new {enable=config.InlineValuesEnabled},
+            semanticTokens=new {enable=config.SemanticTokensEnabled,renderDocumentationMarkup=config.RenderDocumentationMarkup},doc=new {knownTags=config.KnownTags.Order(StringComparer.Ordinal)}
         };
         return JsonSerializer.Serialize(new {modules,types,globals,config=settings},new JsonSerializerOptions {WriteIndented=true});
     }

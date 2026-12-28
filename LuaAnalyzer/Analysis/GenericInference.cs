@@ -267,6 +267,7 @@ public sealed partial class SemanticBuilder
         var sites = new Dictionary<string, SyntaxNode>();
         var fixedSlots = new HashSet<string>();
         var returnPacks = new Dictionary<string,LuaType[]>();
+        var parameterPacks = new Dictionary<string,FunctionParam[]>();
         // Keep heterogeneous argument packs positional when directly returned.
         // Scalar uses of T still use the ordinary inferred union.
         if (fn.Params.LastOrDefault() is { Type: VariadicType { Inner: NamedType inputPack } } &&
@@ -310,7 +311,7 @@ public sealed partial class SemanticBuilder
                 fixedSlots.Add(name);
                 returnPacks.Remove(name);
             }
-        void Match(LuaType pattern, LuaType actual, SyntaxNode site)
+        void Match(LuaType pattern, LuaType actual, SyntaxNode site, bool callbackSuffix=false)
         {
             if (actual == LuaType.Unknown) return;
             switch (pattern)
@@ -362,7 +363,22 @@ public sealed partial class SemanticBuilder
                     }
                     break;
                 case FunctionType f when actual is FunctionType callback:
-                    foreach (var (p,v) in f.Params.Zip(callback.Params)) Match(p.Type,v.Type,site);
+                    // A pack before a fixed callback suffix consumes only the middle slots.
+                    int split = f.Params.ToList().FindIndex(p => p.Type is VariadicType { Inner: NamedType n } && fn.TypeParameters.ContainsKey(n.Name) && !fixedSlots.Contains(n.Name));
+                    if (split >= 0 && callback.Params.Count >= f.Params.Count - 1 &&
+                        (split < f.Params.Count - 1 || site?.SyntaxKind != LuaSyntaxKind.ClosureExpr &&
+                         (callbackSuffix && fn.DeclaredReturns.Contains(f.Params[split].Type) ||
+                          fn.DeclaredReturns.OfType<FunctionType>().Any(r => r.DeclaredReturns.Contains(f.Params[split].Type)))))
+                    {
+                        int width = callback.Params.Count - f.Params.Count + 1;
+                        var slotName = ((NamedType)((VariadicType)f.Params[split].Type).Inner).Name;
+                        var captured = callback.Params.Skip(split).Take(width).ToArray();
+                        parameterPacks.TryAdd(slotName,captured);
+                        returnPacks.TryAdd(slotName,captured.Select(p=>p.Type).ToArray());
+                        for (int j=0;j<f.Params.Count;j++)
+                            if (j != split) Match(f.Params[j].Type,callback.Params[j < split ? j : j+width-1].Type,site,callbackSuffix:j>split);
+                    }
+                    else foreach (var (p,v) in f.Params.Zip(callback.Params)) Match(p.Type,v.Type,site);
                     if (site?.SyntaxKind != LuaSyntaxKind.ClosureExpr || !OwnReturns(site).Any())
                         MatchReturns(f,callback.Returns,site);
                     break;
@@ -382,6 +398,11 @@ public sealed partial class SemanticBuilder
                 continue;
             }
             var actual = args[i].Type;
+            // Match the declared callback slots before alias expansion erases their public names.
+            if (p.Type is FunctionType patternFn && patternFn.Params.Any(x=>x.Type is FunctionType nested && nested.Params.Any(y=>y.Type is VariadicType)) &&
+                args[i].Site is { SyntaxKind:LuaSyntaxKind.NameExpr } refSite && VisibleDeclaration(refSite)?.Type is FunctionType declaredFn &&
+                actual is FunctionType actualFn && actualFn.Params.Count==declaredFn.Params.Count && ResolveAlias(declaredFn).Equals(actualFn))
+                actual=declaredFn;
             if (actual is VariadicType repeated)
             {
                 for (var j = i; j < fn.Params.Count; j++)
@@ -434,7 +455,7 @@ public sealed partial class SemanticBuilder
             KeyOfType keys => ResolveAlias(new KeyOfType(Apply(keys.Target))),
             IndexedType access => ResolveAlias(new IndexedType(Apply(access.Target),Apply(access.Index))),
             IntersectionType intersection => new IntersectionType(intersection.Types.Select(Apply).ToArray()),
-            ArrayType a => new ArrayType(Apply(a.Element)),
+            ArrayType a => new ArrayType(Apply(a.Element)) { ProvenLength = a.ProvenLength },
             NullableType q => new NullableType(Apply(q.Inner)),
             VariadicType v => new VariadicType(Apply(v.Inner)),
             GenericType g => ResolveAlias(new GenericType(Apply(g.Base),g.Args.Select(Apply).ToArray())),
@@ -444,9 +465,11 @@ public sealed partial class SemanticBuilder
             FunctionType f when !ReferenceEquals(f, fn) && f.TypeParameters.Count > 0 =>
                 ClassMembers.Replace(f, fn.TypeParameters.Where(p => !f.TypeParameters.ContainsKey(p.Key))
                     .ToDictionary(p => p.Key, p => ResolveSlot(p.Key, p.Value))),
-            FunctionType f => new FunctionType(f.Params.Select(p => new FunctionParam(p.Name,Apply(p.Type),p.Optional,p.Vararg)
-                { TypeNameSlot = p.TypeNameSlot }).ToArray(),f.DeclaredReturns.SelectMany(ExpandReturn).ToArray(),f.Async)
+            FunctionType f => new FunctionType(f.Params.SelectMany(p => p.Type is VariadicType { Inner: NamedType packName } &&
+                parameterPacks.TryGetValue(packName.Name,out var parameters) ? parameters : new[] { new FunctionParam(p.Name,Apply(p.Type),p.Optional,p.Vararg)
+                { TypeNameSlot = p.TypeNameSlot } }).ToArray(),f.DeclaredReturns.SelectMany(ExpandReturn).ToArray(),f.Async)
                 {
+                    ReturnCasts = f.ReturnCasts,
                     ReturnRows = f.ReturnRows.Select(row=>row.SelectMany(ExpandReturn).ToArray()).ToArray(),
                     IsCFunctionPointer = f.IsCFunctionPointer, NoDiscardMessage = f.NoDiscardMessage,
                     ReceiverResult = f.ReceiverResult,

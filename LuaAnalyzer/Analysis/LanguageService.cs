@@ -161,16 +161,20 @@ public sealed partial class LanguageService
         return new(ws);
     }
 
+    private IEnumerable<FieldSymbol> StandardMembers(string name,LuaLanguageLevel version) =>
+        Workspace.Config.LoadStandardLibrary ? StdLib.MembersOf(name,version) : [];
+
     public void RebuildIndex()
     {
         var table = new GlobalSymbolTable();
-        StdLib.Register(table, Workspace.Config.RuntimeVersion);
+        if(Workspace.Config.LoadStandardLibrary) StdLib.Register(table, Workspace.Config.RuntimeVersion);
         foreach (var file in Workspace.Files)
         {
-            table.AddFrom(file.Model, file.Path);
+            table.AddFrom(file.Model, file.Path, Workspace.Config.MetaOverrideFileDefine);
         }
 
         Symbols = table;
+        _fileViews.Clear();
         foreach (var file in Workspace.Files)
         {
             file.Model.AttachWorkspace(Workspace, Symbols);
@@ -398,7 +402,7 @@ public sealed partial class LanguageService
 
         if (ctx.Kind == CompletionContextKind.TypeName)
         {
-            return Dedup(Symbols.CompleteTypeName(ctx.Filter).ToList());
+            return Dedup(FileSymbols(model).CompleteTypeName(ctx.Filter).ToList());
         }
 
         var scope = model.RootScope.InnermostAt(Math.Max(0, offset - 1));
@@ -410,11 +414,16 @@ public sealed partial class LanguageService
             }
         }
 
-        foreach (var (name, type) in StdLib.GlobalMembers(Workspace.Config.RuntimeVersion))
+        foreach (var external in Symbols.UniqueValues)
+            if (Matches(external.Name,ctx.Filter) && scope.Lookup(external.Name)==null)
+                items.Add(new() { Label=external.Name, InsertText=external.Name, Type=external.Type,
+                    Detail=external.Type.DisplayName, FilePath=external.FilePath, Range=external.Range,
+                    Kind=external.Type is FunctionType?CompletionItemKind.Function:CompletionItemKind.Variable });
+        foreach (var (name, type) in Workspace.Config.LoadStandardLibrary ? StdLib.GlobalMembers(Workspace.Config.RuntimeVersion) : [])
             if (Matches(name, ctx.Filter) && !items.Any(item => item.Label == name))
                 items.Add(new() { Label = name, InsertText = name, Detail = type.DisplayName, Type = type,
                     Kind = type is FunctionType ? CompletionItemKind.Function : CompletionItemKind.Variable });
-        items.AddRange(Symbols.CompleteTypeName(ctx.Filter));
+        items.AddRange(FileSymbols(model).CompleteTypeName(ctx.Filter));
 
         foreach (var file in Workspace.Files)
         {
@@ -512,6 +521,7 @@ public sealed partial class LanguageService
 
         var (start, name) = ident.Value;
 
+        if (LabelLocations(model,filePath,start,name) is { } labels) return labels.FirstOrDefault(l=>l.IsDeclaration);
         if (DynamicMember(model,start,name) is { } dynamicField) return dynamicField.Location;
         var origins = FieldOrigins(model,name,start);
         if (origins.Length > 0)
@@ -524,7 +534,10 @@ public sealed partial class LanguageService
         }
 
         var scope = model.RootScope.InnermostAt(start);
-        if (scope.Lookup(name) is { } local)
+        if (FileSymbols(model).FindValue(name) is { } external && model.SyntaxTree.Root.Descendants().Any(n=>
+            n.Start==start && n.SyntaxKind==LuaSyntaxKind.NameExpr && n.NameText()==name))
+            return Loc(external.FilePath,external.Range,name);
+        if (scope.Lookup(name) is { } local && local.Kind!=SymbolKind.Label)
         {
             return Loc(local.FilePath ?? filePath, local.Range, local.Name);
         }
@@ -534,10 +547,10 @@ public sealed partial class LanguageService
             var receiver = text.Substring(receiverStart, receiverLen);
             var recvIdent = TakeIdent(receiver);
             var recvType = TypeOfName(model, scope, recvIdent);
-            var field = FindField(recvType, name);
+            var field = FindField(recvType, name, model);
             if (field is not null)
             {
-                var cls = NamedName(recvType) is { } cn ? Symbols.FindClass(cn) : null;
+                var cls = NamedName(recvType) is { } cn ? FileSymbols(model).FindClass(cn) : null;
                 if (field.Definition is { } definition)
                 {
                     var root = definition.Parent;
@@ -546,22 +559,24 @@ public sealed partial class LanguageService
                         Workspace.Files.FirstOrDefault(f=>ReferenceEquals(f.Model?.SyntaxTree.Root.Green,root.Green))?.Path;
                     return path == null && !ReferenceEquals(root.Green,model.SyntaxTree.Root.Green) ? null : Loc(path,definition.Range,field.Name);
                 }
-                if (field.DeclaringClass is { } declaring) cls = Symbols.FindClass(declaring) ?? cls;
+                if (field.DeclaringClass is { } declaring) cls = FileSymbols(model).FindClass(declaring) ?? cls;
                 return Loc(cls?.FilePath ?? filePath, field.Range, field.Name);
             }
         }
 
-        if (Symbols.FindClass(name) is { } clsHit)
+        if (!IsMemberAccess(text,start,out _,out _) && FileSymbols(model).FindValue(name) is { } global)
+            return Loc(global.FilePath,global.Range,global.Name);
+        if (FileSymbols(model).FindClass(name) is { } clsHit)
         {
             return Loc(clsHit.FilePath ?? filePath, clsHit.Range, clsHit.Name);
         }
 
-        if (Symbols.FindAlias(name) is { } alias)
+        if (FileSymbols(model).FindAlias(name) is { } alias)
         {
             return Loc(alias.FilePath ?? filePath, alias.Range, alias.Name);
         }
 
-        if (Symbols.FindEnum(name) is { } en)
+        if (FileSymbols(model).FindEnum(name) is { } en)
         {
             return Loc(en.FilePath ?? filePath, en.Range, en.Name);
         }
@@ -600,7 +615,7 @@ public sealed partial class LanguageService
 
     private LuaType TypeOfName(SemanticModel model, Scope scope, string name)
     {
-        if (StdLib.IsLibrary(name) && scope.Lookup(name) == null)
+        if (Workspace.Config.LoadStandardLibrary && StdLib.IsLibrary(name,Workspace.Config.RuntimeVersion) && scope.Lookup(name) == null)
         {
             return new NamedType(name);
         }
@@ -614,18 +629,18 @@ public sealed partial class LanguageService
             }
         }
 
-        var symbol = model.RootScope.Lookup(name) ?? scope.Lookup(name);
+        var symbol = scope.Lookup(name) ?? FileSymbols(model).FindValue(name);
         if (symbol is not null)
         {
             return Unwrap(symbol.Type);
         }
 
-        if (Symbols.FindClass(name) is not null || Symbols.FindEnum(name) is not null)
+        if (FileSymbols(model).FindClass(name) is not null || FileSymbols(model).FindEnum(name) is not null)
         {
             return LuaType.Named(name);
         }
 
-        if (Symbols.FindAlias(name) is { } alias)
+        if (FileSymbols(model).FindAlias(name) is { } alias)
         {
             return alias.Type;
         }
@@ -664,7 +679,8 @@ public sealed partial class LanguageService
         }
         if (tableType is NamedType or GenericType)
         {
-            foreach (var field in ClassMembers.Resolve(tableType, name => model.Classes.FirstOrDefault(c => c.Name == name) ?? Symbols.FindClass(name), name => model.Aliases.FirstOrDefault(a=>a.Name==name) ?? Symbols.FindAlias(name)).Concat(StdLib.MembersOf(ClassMembers.Name(tableType), Workspace.Config.RuntimeVersion)))
+            var scoped=Symbols.ForFile(model.SyntaxTree.Root);
+            foreach (var field in ClassMembers.Resolve(tableType, name => model.Classes.FirstOrDefault(c => c.Name == name) ?? scoped.FindClass(name), name => model.Aliases.FirstOrDefault(a=>a.Name==name) ?? scoped.FindAlias(name)).Concat(StandardMembers(ClassMembers.Name(tableType), Workspace.Config.RuntimeVersion)))
             {
                 items.Add(new()
                 {
@@ -697,13 +713,17 @@ public sealed partial class LanguageService
         }
     }
 
-    private FieldSymbol FindField(LuaType type, string name)
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticModel,GlobalSymbolTable> _fileViews = new();
+    private GlobalSymbolTable FileSymbols(SemanticModel model) =>
+        _fileViews.GetValue(model, m => Symbols.ForFile(m.SyntaxTree.Root));
+
+    private FieldSymbol FindField(LuaType type, string name, SemanticModel model)
     {
         type = MemberView(Unwrap(type));
         if (type is NamedType or GenericType)
         {
-            return ClassMembers.Resolve(type, Symbols.FindClass, Symbols.FindAlias).FirstOrDefault(f => f.Name == name)
-                ?? StdLib.MembersOf(ClassMembers.Name(type), Workspace.Config.RuntimeVersion).FirstOrDefault(f => f.Name == name);
+            return ClassMembers.Resolve(type, FileSymbols(model).FindClass, FileSymbols(model).FindAlias).FirstOrDefault(f => f.Name == name)
+                ?? StandardMembers(ClassMembers.Name(type), Workspace.Config.RuntimeVersion).FirstOrDefault(f => f.Name == name);
         }
 
         if (type is ObjectType obj)
@@ -865,12 +885,12 @@ public sealed partial class LanguageService
                 recvType = Unwrap(recvType);
             }
 
-            fn = FindField(recvType, name)?.Type as FunctionType;
+            fn = FindField(recvType, name, model)?.Type as FunctionType;
         }
         else
         {
             var symbol = model.RootScope.InnermostAt(start).Lookup(name);
-            var callee = Unwrap(symbol?.Type ?? StdLib.FindGlobal(name, Workspace.Config.RuntimeVersion) ?? LuaType.Unknown);
+            var callee = Unwrap(symbol?.Type ?? FileSymbols(model).FindValue(name)?.Type ?? (Workspace.Config.LoadStandardLibrary ? StdLib.FindGlobal(name, Workspace.Config.RuntimeVersion) : null) ?? LuaType.Unknown);
             fn = callee as FunctionType ?? StdLib.ConstructorOf(callee);
         }
 
@@ -929,20 +949,35 @@ public sealed partial class LanguageService
         {
             var recv = TakeIdent(text.Substring(rs, rl));
             var recvType = TypeOfName(model, scope, recv);
-            var field = FindField(recvType, name);
+            var field = FindField(recvType, name, model);
             if (field is not null)
             {
                 type = field.Type;
                 kind = "field";
             }
         }
-        else if (Symbols.FindClass(name) is { } cls)
+        else if (FileSymbols(model).FindValue(name) is { } external)
+        {
+            type=Unwrap(external.Type);
+            kind=type is FunctionType ? "function" : "global";
+        }
+        else if (FileSymbols(model).FindAlias(name) is { } alias)
+        {
+            type=alias.Type;
+            kind="alias";
+        }
+        else if (FileSymbols(model).FindEnum(name) is { } enumeration)
+        {
+            type=LuaType.Named(enumeration.Name);
+            kind="enum";
+        }
+        else if (FileSymbols(model).FindClass(name) is { } cls)
         {
             type = LuaType.Named(cls.Name);
             kind = "class";
         }
 
-        else if (StdLib.FindGlobal(name, Workspace.Config.RuntimeVersion) is { } builtin)
+        else if ((Workspace.Config.LoadStandardLibrary ? StdLib.FindGlobal(name, Workspace.Config.RuntimeVersion) : null) is { } builtin)
         {
             type = builtin;
             kind = builtin is FunctionType ? "function" : "variable";
@@ -1213,10 +1248,34 @@ public sealed partial class LanguageService
         }
 
         var (start, name) = ident.Value;
+        if (LabelLocations(model,filePath,start,name,replacement) is { } labels) return labels;
         if (DeclaredReferences(model,filePath,start,name,replacement) is { } declared) return declared;
         if (model.Builder.FieldAt(start) is { } member)
             return member.Uses.Select(range => Loc(filePath, range, name)).ToArray();
         var decl = model.ResolveNameAt(start) ?? model.RootScope.InnermostAt(start).Lookup(name);
+        if (Symbols.FindValue(name) is { } provider && Workspace.FindFile(filePath ?? "")?.Model == model)
+        {
+            var site = model.SyntaxTree.Root.Descendants().FirstOrDefault(n =>
+                n.Start == start && n.SyntaxKind == LuaSyntaxKind.NameExpr && n.NameText() == name);
+            if (site != null)
+            {
+                decl = model.ResolveNameAt(site.Start);
+                if (decl == null || decl.Kind == SymbolKind.Global)
+                {
+                    var matches = new List<Location> { Loc(provider.FilePath, provider.Range, name) };
+                    foreach (var file in Workspace.Files)
+                    foreach (var use in file.Model.SyntaxTree.Root.Descendants())
+                    {
+                        if (use.SyntaxKind != LuaSyntaxKind.NameExpr || use.NameText() != name) continue;
+                        if (file.Path == provider.FilePath && use.Start == provider.Range.Start) continue;
+                        var bound = file.Model.ResolveNameAt(use.Start);
+                        if (bound != null && bound.Kind != SymbolKind.Global) continue;
+                        matches.Add(Loc(file.Path, new SourceRange(use.Start, name.Length), name));
+                    }
+                    return matches;
+                }
+            }
+        }
         var results = new List<Location>();
         if (decl is not null)
         {
@@ -1488,12 +1547,12 @@ public sealed partial class LanguageService
             return SemanticTokenType.Variable;
         }
 
-        if (Symbols.FindClass(name) is not null)
+        if (FileSymbols(model).FindClass(name) is not null)
         {
             return SemanticTokenType.Class;
         }
 
-        if (Symbols.FindEnum(name) is not null)
+        if (FileSymbols(model).FindEnum(name) is not null)
         {
             return SemanticTokenType.Enum;
         }

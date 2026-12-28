@@ -10,9 +10,10 @@ public static class ServerCommand
         try
         {
             args=CommandInputs.Expand(args);
-            string mode="stdio",logPath=null,level="info";
+            string mode="stdio",logPath=null,level="info",resources=null,editor=null;
             var ip=IPAddress.Loopback;
             ushort port=5007;
+            bool loadStandardLibrary=true;
             var seen=new HashSet<string>();
             for(int i=0;i<args.Length;i++)
             {
@@ -27,13 +28,22 @@ public static class ServerCommand
                     case "--ip" when IPAddress.TryParse(value,out var address) && IPAddress.IsLoopback(address): ip=address;break;
                     case "--port" when ushort.TryParse(value,out var number) && number!=0: port=number;break;
                     case "--log-level" when value.ToLowerInvariant() is "info" or "warn" or "error" or "debug": level=value.ToLowerInvariant();break;
+                    case "--load-stdlib" when bool.TryParse(value,out var enabled): loadStandardLibrary=enabled;break;
+                    case "--editor" when value is "vscode" or "intellij" or "neovim": editor=value;break;
+                    case "--resources-path":
+                        if(!value.Equals("none",StringComparison.OrdinalIgnoreCase))
+                        {
+                            if(!Directory.Exists(value)) throw new DirectoryNotFoundException(value);
+                            resources=Path.GetFullPath(value);
+                        }
+                        break;
                     case "--log-path": logPath=value.Equals("none",StringComparison.OrdinalIgnoreCase)?null:value;break;
                     default: throw new ArgumentException("Invalid server option or value: "+key);
                 }
             }
             using var log=logPath==null?null:new StreamWriter(logPath,true){AutoFlush=true};
             void Info(string message) { if(level is "info" or "debug") log?.WriteLine(message); }
-            var server=new LspServer();
+            var server=new LspServer { Editor=editor,LoadStandardLibrary=loadStandardLibrary,StandardDocs=resources==null?null:new StandardDocumentation(resources) };
             if(mode=="stdio")
             {
                 Info("Starting stdio");
@@ -53,7 +63,7 @@ public static class ServerCommand
             Info("Server exited: "+server.ExitCode);
             return server.ExitCode;
         }
-        catch(Exception e) when(e is IOException or SocketException or ArgumentException or UnauthorizedAccessException or NotSupportedException)
+        catch(Exception e) when(e is IOException or SocketException or ArgumentException or UnauthorizedAccessException or NotSupportedException or YamlDotNet.Core.YamlException)
         {error.WriteLine(e.Message);return 2;}
     }
 }

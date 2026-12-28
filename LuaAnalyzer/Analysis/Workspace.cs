@@ -262,15 +262,24 @@ public sealed class Workspace
         if (rebuildGlobals)
         {
             var globals = new GlobalSymbolTable();
-            StdLib.Register(globals, Config.RuntimeVersion);
-            foreach (var file in _files) globals.AddFrom(file.Model, file.Path);
+            if(Config.LoadStandardLibrary) StdLib.Register(globals, Config.RuntimeVersion);
+            foreach (var file in _files) globals.AddFrom(file.Model, file.Path, Config.MetaOverrideFileDefine);
             Symbols = globals;
         }
         if (_indexChanged || changedPaths == null) DynamicImports = new RequireIndex(_files);
         // Keep unresolved positions in the snapshot: two sites can change targets
         // even if the set of imported files stays identical.
         var snapshot = _files.ToDictionary(f => f, ResolveImportSites);
-        var dependencies = snapshot.ToDictionary(p => p.Key, p => p.Value.Where(d => d != null).Distinct().ToArray());
+        // Global consumers also depend on providers that may themselves import modules.
+        var providers=Symbols.UniqueValues.ToDictionary(s=>s.Name,s=>FindFile(s.FilePath),StringComparer.Ordinal);
+        IEnumerable<LuaFile> ValueDependencies(LuaFile file)
+        {
+            if(providers.Count==0) yield break;
+            foreach(var use in file.Model.SyntaxTree.Root.Descendants().Where(n=>n.SyntaxKind==LuaSyntaxKind.NameExpr))
+                if(use.NameText() is { } name && providers.TryGetValue(name,out var provider) && provider!=null && provider!=file &&
+                    file.Model.ResolveNameAt(use.Start)?.Kind is not (SymbolKind.Local or SymbolKind.Param)) yield return provider;
+        }
+        var dependencies = snapshot.ToDictionary(p => p.Key, p => p.Value.Where(d => d != null).Concat(ValueDependencies(p.Key)).Distinct().ToArray());
         var reverse = _files.ToDictionary(f => f, _ => new List<LuaFile>());
         foreach (var (file, imports) in dependencies)
         {
@@ -307,6 +316,7 @@ public sealed class Workspace
                 foreach (var file in group)
                 {
                     file.Model = new SemanticBuilder(file.Model.SyntaxTree, Config).Build(this, Symbols, file.Path);
+                    Symbols.IndexValues(file.Model,file.Path);
                     var export = InferExportType(file.Model);
                     if (export is ModuleType module) export = module.ExportType;
                     changed |= !file.ExportType.Equals(export);

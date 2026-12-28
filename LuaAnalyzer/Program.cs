@@ -232,7 +232,11 @@ static void PrintHelp()
                 [--log-path FILE] [--log-level error|warn|info|debug]
           --docs INPUT... [-f markdown|html|json] [-c CONFIG] [--include GLOB] [--exclude GLOB]
                 [--site-name TITLE] [--verbose] [--output FILE]
-          --format --check [--color auto|always|never] [--inline]
+          --docs --html --site INPUT -o NEW_DIR [--mixin DIR] [--override-template DIR]  HTML site
+          --docs --site INPUT -o NEW_DIR [--mixin DIR] [--override-template DIR]  MkDocs project
+          --lsp [--editor vscode|intellij|neovim]  override client detection
+          --lsp [--load-stdlib true|false] [--resources-path DIR]  override std_i18n translations
+          --format --check [--color auto|always|never] [--inline] [--unified]
           --luajit2 | --luajit3   select LuaJIT syntax for dump, check or format
           --dump-tokens   print lexer tokens (default if --dump-tree is omitted)
           --schema-json-gen [-o NEW_FILE]  generate C# Emmyrc configuration schema

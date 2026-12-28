@@ -12,7 +12,7 @@ internal static class CommandInputs
         foreach(var arg in args)
         {
             int split=arg.IndexOf('=');
-            if(split>1 && arg.StartsWith('-') && arg[..split] is "--workspace" or "--config" or "-c" or "--ignore" or "-i" or "--include" or "--exclude" or "--output-format" or "-f" or "--output" or "-o" or "--site-name" or "--locale" or "--severity" or "--level" or "--spaces" or "--max-line-width" or "--color" or "--stdin-filename" or "--ip" or "--port" or "--communication" or "--log-level" or "--log-path")
+            if(split>1 && arg.StartsWith('-') && arg[..split] is "--workspace" or "--config" or "-c" or "--ignore" or "-i" or "--include" or "--exclude" or "--output-format" or "-f" or "--output" or "-o" or "--site-name" or "--locale" or "--severity" or "--level" or "--spaces" or "--max-line-width" or "--color" or "--stdin-filename" or "--ip" or "--port" or "--communication" or "--log-level" or "--log-path" or "--load-stdlib" or "--editor" or "--resources-path" or "--mixin" or "--override-template")
             {
                 if(split==arg.Length-1 || arg[split+1]=='-') throw new ArgumentException("Invalid option value: "+arg);
                 result.Add(arg[..split]);result.Add(arg[(split+1)..]);
@@ -69,7 +69,8 @@ public static class DocumentationCommand
         {
             args=CommandInputs.Expand(args);
             var configs=new List<string>();var include=new List<string>();var exclude=new List<string>();var inputs=new List<string>();
-            string format=null,target=null,title=null;
+            string format=null,target=null,title=null,mixin=null,templates=null;
+            bool site=false;
             bool verbose=false;
             for(int i=1;i<args.Length;i++)
             {
@@ -81,6 +82,9 @@ public static class DocumentationCommand
                         if(format!=null) throw new ArgumentException("Repeated output format");
                         format=option is "-f" or "--output-format" ? Value().ToLowerInvariant() : option[2..];break;
                     case "--site-name":title=Value();break;
+                    case "--site":site=true;break;
+                    case "--mixin":mixin=Value();site=true;break;
+                    case "--override-template":templates=Value();site=true;break;
                     case "--verbose":verbose=true;break;
                     case "--workspace":inputs.Add(Value());break;
                     case "--config" or "-c":configs.AddRange(CommandInputs.Csv(Value()));break;
@@ -92,6 +96,8 @@ public static class DocumentationCommand
             }
             format??="markdown";
             if(inputs.Count==0 || format is not ("markdown" or "html" or "json") || title!=null && format=="json") throw new ArgumentException("Invalid documentation options");
+            if(site && (format=="json" || string.IsNullOrWhiteSpace(target) || target.Equals("stdout",StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException("A Markdown or HTML site requires a new output directory");
             var filters=include.Select(FormatterFiles.Compile).ToArray();
             var modules=new List<(string Module,SemanticModel Model)>();
             var files=new Dictionary<SemanticModel,string>();var seen=new HashSet<string>(CommandInputs.Paths);
@@ -108,6 +114,13 @@ public static class DocumentationCommand
                 }
             }
             if(verbose) error.WriteLine("Files documented: "+modules.Count);
+            if(site)
+            {
+                var json=ApiDocumentation.Json(modules,files,config);
+                if(format=="html") HtmlSite.Export(json,target,title,templates,mixin);
+                else MarkdownSite.Export(json,target,title,templates,mixin);
+                return 0;
+            }
             string result=format switch {"html"=>HtmlDocumentation.Render(modules,title),"json"=>ApiDocumentation.Json(modules,files,config),_=>ApiDocumentation.Markdown(modules,title)};
             CommandInputs.Save(target,result,output);
             return 0;

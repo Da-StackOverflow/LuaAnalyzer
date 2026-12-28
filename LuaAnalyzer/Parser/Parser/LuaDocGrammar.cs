@@ -23,7 +23,7 @@ public static class LuaDocGrammar
                 case LuaTokenKind.TkDocLongStart:
                     p.SetLexerState(LuaDocLexerState.Tag);
                     p.Bump();
-                    ParseTag(p);
+                    ParseTag(p, longComment:true);
                     break;
                 case LuaTokenKind.TkNormalStart:
                     ParseNormalDescription(p);
@@ -109,12 +109,13 @@ public static class LuaDocGrammar
         return true;
     }
 
-    private static void ParseTag(LuaDocParser p)
+    private static void ParseTag(LuaDocParser p, bool longComment=false)
     {
         var level = p.MarkLevel;
         try
         {
-            ParseTagDetail(p);
+            if(longComment && p.CurrentToken==LuaTokenKind.TkTagCast) ParseTagCast(p,inline:true);
+            else ParseTagDetail(p);
         }
         catch (DocParseException ex)
         {
@@ -622,12 +623,12 @@ public static class LuaDocGrammar
         p.Complete(m);
     }
 
-    private static void ParseTagCast(LuaDocParser p)
+    private static void ParseTagCast(LuaDocParser p, bool inline=false)
     {
-        p.SetLexerState(LuaDocLexerState.CastExpr);
+        p.SetLexerState(inline ? LuaDocLexerState.Normal : LuaDocLexerState.CastExpr);
         var m = p.Mark(LuaSyntaxKind.DocTagCast);
         p.Bump();
-        if (p.CurrentToken == LuaTokenKind.TkName)
+        if (!inline && p.CurrentToken == LuaTokenKind.TkName)
         {
             ParseCastExpr(p);
         }

@@ -366,6 +366,27 @@ internal sealed class DocumentationMarkup
                 stack.Clear(); i=_fences[fence].End-start; continue;
             }
             char ch=text[i];
+            if(ch=='{' && text.AsSpan(i).StartsWith("{@link ",StringComparison.Ordinal))
+            {
+                int close=text.IndexOf('}',i+7,Math.Min(2048,text.Length-i-7));
+                if(close>i+7 && text.AsSpan(i+7,close-i-7).IndexOfAny('\r','\n','{')<0)
+                {
+                    int begin=i+7;
+                    while(begin<close && char.IsWhiteSpace(text[begin])) begin++;
+                    int end=begin;
+                    while(end<close && text[end]!='|' && !char.IsWhiteSpace(text[end])) end++;
+                    if(end>begin)
+                    {
+                        int label=end;
+                        while(label<close && (text[label]=='|' || char.IsWhiteSpace(text[label]))) label++;
+                        yield return (0,SourceRange.FromStartEnd(start+begin,start+end));
+                        yield return (2,SourceRange.FromStartEnd(start+i,start+begin));
+                        yield return (2,new SourceRange(start+close,1));
+                        if(label<close) _plainDelimiters.Add(SourceRange.FromStartEnd(start+begin,start+label));
+                        i=close+1;continue;
+                    }
+                }
+            }
             if (ch=='\\' && i+1<text.Length && Punctuation(text[i+1])) { i+=2; continue; }
             if (ch is '\r' or '\n') { if (!paragraph) stack.Clear(); brackets.Clear(); }
             if (ch=='<' && (text.AsSpan(i+1).StartsWith("https://",StringComparison.OrdinalIgnoreCase) ||

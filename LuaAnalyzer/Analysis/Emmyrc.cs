@@ -5,6 +5,16 @@ namespace LuaAnalyzer.Analysis;
 
 public sealed class Emmyrc
 {
+    public bool StrictTypeCall { get; init; }
+    public bool MetaOverrideFileDefine { get; init; } = true;
+    public bool DocBaseConstMatchBaseType { get; init; }
+    public bool StrictArrayIndex { get; init; }
+    public bool HoverEnabled { get; init; } = true;
+    public bool ReferencesEnabled { get; init; } = true;
+    public bool DocumentColorEnabled { get; init; } = true;
+    public bool InlineValuesEnabled { get; init; } = true;
+    public bool CodeLensEnabled { get; init; } = true;
+    public bool SemanticTokensEnabled { get; init; } = true;
     public bool HintsEnabled { get; init; } = true;
     public bool ParamHint { get; init; } = true;
     public bool LocalHint { get; init; } = true;
@@ -37,13 +47,20 @@ public sealed class Emmyrc
             "unknown-doc-tag", "non-literal-expressions-in-assert"
         };
         if (level < LuaAnalyzer.Parser.LuaLanguageLevel.Lua55) disabled.Add("iter-variable-reassign");
-        return new Emmyrc { RuntimeVersion = level, DisabledDiagnostics = disabled };
+        return new Emmyrc { RuntimeVersion = level, DisabledDiagnostics = disabled, StrictArrayIndex = true };
     }
     public IReadOnlySet<string> KnownTags { get; init; } = new HashSet<string>(StringComparer.Ordinal);
     public static Emmyrc Default { get; } = CreateDefault();
 
     private LuaLanguageLevel _version=LuaLanguageLevel.Lua53;
     public LuaLanguageLevel RuntimeVersion { get=>_version; init=>_version=value; }
+    public bool LoadStandardLibrary { get; private set; } = true;
+    public Emmyrc WithStandardLibrary(bool enabled)
+    {
+        var copy=(Emmyrc)MemberwiseClone();
+        copy.LoadStandardLibrary=enabled;
+        return copy;
+    }
     internal Emmyrc WithVersion(LuaLanguageLevel version)
     {
         var copy=(Emmyrc)MemberwiseClone();

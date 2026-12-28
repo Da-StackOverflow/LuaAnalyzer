@@ -202,7 +202,7 @@ public sealed partial class LspServer
                 var locations = uses.Where(u => u.Target == id && (u.Source != model || u.Range.Start != f.Range.Start))
                     .Select(u => new {uri=documents[u.Source].Uri,range=ToRange(documents[u.Source].Text,u.Range)}).ToArray();
                 var range = ToRange(text,f.Range);
-                var command = new {title=locations.Length == 1 ? "1 reference" : $"{locations.Length} references",command="editor.action.showReferences",arguments=new object[]{uri,range.Start,locations}};
+                var command = new {title=locations.Length == 1 ? "1 reference" : $"{locations.Length} references",command=_clientId == "vscode" ? "emmy.showReferences" : "editor.action.showReferences",arguments=new object[]{uri,range.Start,locations}};
                 result.Add(JsonSerializer.SerializeToNode(new {range,command,data=new {uri,name=f.Name}},LspJson.Options));
             }
             return result;

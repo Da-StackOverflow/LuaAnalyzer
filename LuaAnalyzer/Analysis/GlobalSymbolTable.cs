@@ -13,42 +13,82 @@ public sealed class GlobalSymbolTable
     public void AddClass(ClassSymbol cls, string filePath = null)
     {
         cls.FilePath ??= filePath;
-        MergeClass(cls);
+        MergeClass(cls,cls.Name);
     }
 
-    public void AddFrom(SemanticModel model, string filePath = null)
+    private string[] _imports=[];
+    private static string[] Names(LuaAnalyzer.Parser.SyntaxNode root,LuaAnalyzer.Parser.LuaSyntaxKind kind) => root.DescendantsAndSelf()
+        .Where(n=>n.SyntaxKind==kind).Select(n=>n.FirstToken(LuaAnalyzer.Parser.LuaTokenKind.TkName)?.Text)
+        .Where(n=>!string.IsNullOrEmpty(n)).Distinct(StringComparer.Ordinal).ToArray();
+    internal GlobalSymbolTable ForFile(LuaAnalyzer.Parser.SyntaxNode root)
     {
+        var space=Names(root,LuaAnalyzer.Parser.LuaSyntaxKind.DocTagNamespace).LastOrDefault();
+        var imports=Names(root,LuaAnalyzer.Parser.LuaSyntaxKind.DocTagUsing);
+        if(space==null && imports.Length==0) return this;
+        var view=(GlobalSymbolTable)MemberwiseClone();
+        view._imports=space==null?imports:[space,..imports];
+        return view;
+    }
+    private T Lookup<T>(Dictionary<string,T> index,string name) where T:class
+    {
+        foreach(var prefix in _imports) if(index.TryGetValue(prefix+"."+name,out var scoped)) return scoped;
+        return index.GetValueOrDefault(name);
+    }
+    private readonly Dictionary<string,Dictionary<string,Symbol>> _values = new(StringComparer.Ordinal);
+    internal void IndexValues(SemanticModel model,string filePath)
+    {
+        if(filePath==null) return;
+        foreach(var s in model.RootScope.Symbols.Where(s=>s.Kind==SymbolKind.Global && s.Syntax!=null))
+        {
+            if(!_values.TryGetValue(s.Name,out var definitions)) _values[s.Name]=definitions=new(CommandInputs.Paths);
+            definitions[filePath]=new Symbol { Name=s.Name,Kind=s.Kind,Type=s.Type,Range=s.Range,FilePath=filePath,Syntax=s.Syntax };
+        }
+    }
+    internal IEnumerable<Symbol> UniqueValues => _values.Values.Where(d=>d.Count==1).Select(d=>d.Values.First());
+    internal Symbol FindValue(string name) => name!=null && _values.TryGetValue(name,out var defs) && defs.Count==1 ? defs.Values.First() : null;
+    private readonly Dictionary<(string Type,string Field),bool> _metaFields = new();
+    public void AddFrom(SemanticModel model, string filePath = null, bool metaOverride = true)
+    {
+        IndexValues(model,filePath);
+        if(model.Classes.Count==0 && model.Aliases.Count==0 && model.Enums.Count==0) return;
+        var space=Names(model.SyntaxTree.Root,LuaAnalyzer.Parser.LuaSyntaxKind.DocTagNamespace).LastOrDefault();
+        string Qualify(string name)=>space==null || name.StartsWith(space+".",StringComparison.Ordinal)?name:space+"."+name;
+        bool meta=model.SyntaxTree.Root.Descendants().Any(n=>n.SyntaxKind==LuaAnalyzer.Parser.LuaSyntaxKind.DocTagMeta);
         foreach (var cls in model.Classes)
         {
             cls.FilePath ??= filePath;
-            MergeClass(cls);
+            MergeClass(cls,Qualify(cls.Name),meta,metaOverride);
         }
 
         foreach (var alias in model.Aliases)
         {
             alias.FilePath ??= filePath;
-            _aliases[alias.Name] = alias;
+            var key=Qualify(alias.Name);
+            if(key==alias.Name) _aliases[key]=alias;
+            else
+            {
+                var copy=new AliasSymbol {Name=key,Type=alias.Type,Range=alias.Range,FilePath=alias.FilePath};
+                copy.Generics.AddRange(alias.Generics);
+                foreach(var (name,type) in alias.GenericBounds) copy.GenericBounds[name]=type;
+                foreach(var (name,type) in alias.GenericDefaults) copy.GenericDefaults[name]=type;
+                _aliases[key]=copy;
+            }
         }
 
         foreach (var en in model.Enums)
         {
             en.FilePath ??= filePath;
-            MergeEnum(en);
+            MergeEnum(en,Qualify(en.Name));
         }
     }
 
-    public ClassSymbol FindClass(string name) =>
-        _classes.GetValueOrDefault(name);
-
-    public AliasSymbol FindAlias(string name) =>
-        _aliases.GetValueOrDefault(name);
-
-    public EnumSymbol FindEnum(string name) =>
-        _enums.GetValueOrDefault(name);
+    public ClassSymbol FindClass(string name) => Lookup(_classes,name);
+    public AliasSymbol FindAlias(string name) => Lookup(_aliases,name);
+    public EnumSymbol FindEnum(string name) => Lookup(_enums,name);
 
     public LuaType ResolveNamed(string name)
     {
-        if (_aliases.TryGetValue(name, out var alias))
+        if (FindAlias(name) is { } alias)
         {
             return alias.Type;
         }
@@ -64,7 +104,7 @@ public sealed class GlobalSymbolTable
             yield break;
         }
 
-        if (!_classes.TryGetValue(className, out var cls))
+        if (FindClass(className) is not { } cls)
         {
             yield break;
         }
@@ -87,6 +127,20 @@ public sealed class GlobalSymbolTable
         GetFields(className).FirstOrDefault(f => f.Name == fieldName);
 
     public IEnumerable<CompletionItem> CompleteTypeName(string prefix)
+    {
+        var visible = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var space in _imports)
+        foreach (var item in CompleteQualified(space+"."+prefix))
+        {
+            if (!item.Label.StartsWith(space+".",StringComparison.Ordinal)) continue;
+            var shortName = item.Label[(space.Length+1)..];
+            if (Matches(shortName,prefix) && visible.Add(shortName))
+                yield return new CompletionItem { Label=shortName, InsertText=shortName, Kind=item.Kind, Detail=item.Detail, Type=item.Type };
+        }
+        foreach(var item in CompleteQualified(prefix)) if(visible.Add(item.Label)) yield return item;
+    }
+
+    private IEnumerable<CompletionItem> CompleteQualified(string prefix)
     {
         foreach (var cls in _classes.Values)
         {
@@ -134,14 +188,14 @@ public sealed class GlobalSymbolTable
         }
     }
 
-    private void MergeClass(ClassSymbol incoming)
+    private void MergeClass(ClassSymbol incoming,string qualified,bool meta=false,bool metaOverride=true)
     {
-        if (!_classes.TryGetValue(incoming.Name, out var existing))
+        if (!_classes.TryGetValue(qualified, out var existing))
         {
             // Merge into an index-owned shell, never into a file's declaration lists.
-            existing = new ClassSymbol { Name = incoming.Name, Range = incoming.Range,
+            existing = new ClassSymbol { Name = qualified, Range = incoming.Range,
                 IsInterface = incoming.IsInterface, FilePath = incoming.FilePath, Description = incoming.Description };
-            _classes[incoming.Name] = existing;
+            _classes[qualified] = existing;
         }
 
         foreach (var index in incoming.Indexers)
@@ -173,24 +227,36 @@ public sealed class GlobalSymbolTable
             var old = existing.Fields.FindIndex(f => f.Name == field.Name);
             if (old >= 0)
             {
+                if (_metaFields.TryGetValue((qualified,field.Name),out var prior) && prior != meta)
+                {
+                    if (metaOverride && prior) continue;
+                    if (!metaOverride)
+                    {
+                        existing.Fields[old] = new FieldSymbol { Name=field.Name, Range=field.Range,
+                            Type=LuaType.UnionOf(existing.Fields[old].Type,field.Type), Definition=field.Definition,
+                            Visibility=field.Visibility, DeclaringClass=field.DeclaringClass, Optional=field.Optional };
+                        continue;
+                    }
+                }
                 existing.Fields[old] = field;
             }
             else
             {
                 existing.Fields.Add(field);
             }
+            _metaFields[(qualified,field.Name)] = meta;
         }
 
         existing.Description ??= incoming.Description;
         existing.FilePath ??= incoming.FilePath;
     }
 
-    private void MergeEnum(EnumSymbol incoming)
+    private void MergeEnum(EnumSymbol incoming,string qualified)
     {
-        if (!_enums.TryGetValue(incoming.Name, out var existing))
+        if (!_enums.TryGetValue(qualified, out var existing))
         {
-            existing = new EnumSymbol { Name = incoming.Name, Range = incoming.Range, FilePath = incoming.FilePath };
-            _enums[incoming.Name] = existing;
+            existing = new EnumSymbol { Name = qualified, Range = incoming.Range, FilePath = incoming.FilePath };
+            _enums[qualified] = existing;
         }
 
         existing.BaseType ??= incoming.BaseType;

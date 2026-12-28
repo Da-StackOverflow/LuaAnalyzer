@@ -26,7 +26,7 @@ public static class FormatterCommand
         bool dump=false;
         int? width=null,limit=null;
         LuaLanguageLevel? level=null;
-        bool rustDefaults=false;
+        bool rustDefaults=false,unified=false;
         for(int i=0;i<args.Length;i++)
         {
             string flag=args[i];
@@ -36,6 +36,7 @@ public static class FormatterCommand
             {
                 case "--format": break;
                 case "--inline": inline=true; break;
+                case "--unified": unified=true;break;
                 case "--color": color=Value().ToLowerInvariant() switch
                 {
                     "always"=>true,"never"=>false,"auto"=>!Console.IsErrorRedirected,
@@ -143,6 +144,8 @@ public static class FormatterCommand
                 if(json) details.Add(new {path,changed_line_ranges=ChangedLines(original,formatted)});
                 if(write) pending.Add((path,formatted,encoding));
                 if(!json && list) output.WriteLine(path);
+                else if(!json && check && (unified || rustDefaults))
+                    output.Write(UnifiedDiff.Render(stdin?null:Path.GetRelativePath(Environment.CurrentDirectory,path),original,formatted,3,color,inline));
                 else if(!json && check)
                 {
                     output.WriteLine("--- "+path);

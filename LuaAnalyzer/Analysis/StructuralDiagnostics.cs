@@ -43,6 +43,15 @@ public sealed partial class SemanticBuilder
         bool Fits(LuaType to, LuaType from)
         {
             if (TypeCheck.IsAssignable(to, from)) return true;
+            // A known, different literal is never a widened base-typed value.
+            if (_emmyrc.DocBaseConstMatchBaseType && to is LiteralType constant && from is PrimitiveType &&
+                LiteralKey(site) == null && (constant.Value switch
+                {
+                    string => from.Equals(LuaType.String),
+                    int or long => from.Equals(LuaType.Integer),
+                    bool => from.Equals(LuaType.Boolean),
+                    _ => false
+                })) return true;
             if (from is UnionType union) return union.Types.All(t => Fits(to, t));
             if (to is UnionType options) return options.Types.Any(t => Fits(t, from));
             if (to is NullableType nullable) return Fits(nullable.Inner, from);

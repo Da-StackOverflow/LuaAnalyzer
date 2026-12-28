@@ -5,10 +5,24 @@ public sealed partial class SemanticBuilder
 {
     private sealed record ProtectedResult(Symbol Status, LuaType Success, LuaType Failure);
 
-    private FunctionType ProtectedCallback(CallSlot[] slots, int prefix, bool open, bool report)
+    private FunctionType ProtectedCallback(CallSlot[] slots, int prefix, bool open, bool report,int depth=0)
     {
         if (slots.Length < prefix || CallTarget(slots[0].Type,null) is not { } target) return null;
         var args = slots[prefix..];
+        bool extended=ReferenceEquals(target,StdLib.FindGlobal("xpcall",_emmyrc.RuntimeVersion));
+        if(depth<32 && (extended || ReferenceEquals(target,StdLib.FindGlobal("pcall",_emmyrc.RuntimeVersion))))
+        {
+            int skip=extended?2:1;
+            if(ProtectedCallback(args,skip,open,report,depth+1) is { } nested)
+            {
+                var error=extended ? args[1].Type is FunctionType handler && handler.Returns.Count>0 ? FunctionType.SlotAt(handler.Returns,0) : LuaType.Any : LuaType.String;
+                var rows=nested.ReturnRows.Length>0?nested.ReturnRows:[nested.Returns.ToArray()];
+                return new FunctionType([..target.Params.Take(skip),..nested.Params],[])
+                {
+                    ReturnRows=rows.Select(r=>r.Prepend(LuaType.True).ToArray()).Append([LuaType.False,error]).ToArray()
+                };
+            }
+        }
         if (target.UnionBranches.Count == 0 && target.Overloads.Count == 0) return BindSlots(target,args,report);
         return SelectCallable(target,args,open,null,(candidate,commit,mismatch) =>
             BindSlots(candidate,args,commit && report,onMismatch:mismatch));

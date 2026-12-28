@@ -49,8 +49,9 @@ public sealed partial class SemanticBuilder
                 CollectAssignValues(expr.Parent).ElementAtOrDefault(Operands(expr.Parent).TakeWhile(n => n.Start < expr.Start).Count()) is { } assigned)
             {
                 var actualField = InferExpr(assigned, scope);
-                if (!(declared.Optional && actualField == LuaType.Nil) && !FitsDiagnostic(declared.Type, actualField, assigned))
-                    ReportIssue("assign-type-mismatch", assigned.Range, $"Field '{fieldName}' expects '{declared.Type}', got '{actualField}'.");
+                var contract=_castContracts.GetValueOrDefault(expr.Range,declared.Type);
+                if (!(declared.Optional && !_castContracts.ContainsKey(expr.Range) && actualField == LuaType.Nil) && !FitsDiagnostic(contract, actualField, assigned))
+                    ReportIssue("assign-type-mismatch", assigned.Range, $"Field '{fieldName}' expects '{contract}', got '{actualField}'.");
             }
             if (receiverType is CRecord or CSequence)
             {
@@ -118,6 +119,22 @@ public sealed partial class SemanticBuilder
         if (range.HasValue) ReportIssue("undefined-field", range.Value, $"undefined field '{key}' on '{receiver.DisplayName}'");
     }
 
+    private bool IsBoundedArrayRead(SyntaxNode access, SyntaxNode index)
+    {
+        var bound = index;
+        if (index?.SyntaxKind == NameExpr && VisibleDeclaration(index)?.Syntax is { SyntaxKind: ForStat } loop)
+        {
+            var limits = Operands(loop).ToArray();
+            if (limits.Length is not (2 or 3)) return false;
+            long step = 1;
+            if (limits.Length == 3 && (!long.TryParse(limits[2].GetText().Replace(" ", ""), out step) || step == 0)) return false;
+            bound = limits[step > 0 ? 1 : 0];
+        }
+        return bound?.SyntaxKind == UnaryExpr && bound.FirstToken(TkLen) != null &&
+            MemberIdentity(Operands(bound).FirstOrDefault()) is { } source &&
+            MemberIdentity(Operands(access).FirstOrDefault()) == source;
+    }
+
     private LuaType TypedIndex(SyntaxNode expr, LuaType receiver, Scope scope)
     {
         var (key, value) = receiver switch
@@ -131,6 +148,13 @@ public sealed partial class SemanticBuilder
         var actual = site == null ? LuaType.String : InferExpr(site, scope);
         if (actual.Equals(LuaType.Unknown) || actual.Equals(LuaType.Any)) return LuaType.Unknown;
         actual = DiagnosticBound(actual, expr);
+        if (receiver is ArrayType && TypeCheck.IsAssignable(LuaType.Number, actual))
+        {
+            if (receiver is ArrayType { ProvenLength: > 0 } bounded && LiteralKey(site) is long n && n > 0 && n <= bounded.ProvenLength) return value;
+            if (!_emmyrc.StrictArrayIndex || MayBeNil(value) || value.Equals(LuaType.Any) ||
+                value.Equals(LuaType.Unknown) || IsBoundedArrayRead(expr, site)) return value;
+            return new NullableType(value);
+        }
         if (TypeCheck.IsAssignable(key, actual) || actual is NamedType named && Hierarchy(named.Name)
             .SelectMany(c => c.BaseTypes).Any(t => TypeCheck.IsAssignable(key, t))) return value;
         MissingRead(expr, receiver, IndexKey(expr)?.ToString() ?? actual.DisplayName);

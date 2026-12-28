@@ -134,6 +134,12 @@ public static class ProjectConfig
         return new Emmyrc
         {
             RuntimeVersion = level,
+            HoverEnabled = Get("hover","enable")?.GetValue<bool>() ?? true,
+            ReferencesEnabled = Get("references","enable")?.GetValue<bool>() ?? true,
+            DocumentColorEnabled = Get("documentColor","enable")?.GetValue<bool>() ?? true,
+            InlineValuesEnabled = Get("inlineValues","enable")?.GetValue<bool>() ?? true,
+            CodeLensEnabled = Get("codeLens","enable")?.GetValue<bool>() ?? true,
+            SemanticTokensEnabled = Get("semanticTokens","enable")?.GetValue<bool>() ?? true,
             HintsEnabled = Get("hint","enable")?.GetValue<bool>() ?? true,
             ParamHint = Get("hint","paramHint")?.GetValue<bool>() ?? true,
             LocalHint = Get("hint","localHint")?.GetValue<bool>() ?? true,
@@ -155,6 +161,10 @@ public static class ProjectConfig
             AutoRequireNamingConvention = Get("completion", "autoRequireNamingConvention")?.GetValue<string>() ?? "keep",
             AutoRequireFunction = Get("completion", "autoRequireFunction")?.GetValue<string>() ?? "require",
             AutoRequireSeparator = Get("completion", "autoRequireSeparator")?.GetValue<string>() ?? ".",
+            StrictTypeCall = Get("strict", "typeCall")?.GetValue<bool>() ?? false,
+            MetaOverrideFileDefine = Get("strict", "metaOverrideFileDefine")?.GetValue<bool>() ?? true,
+            DocBaseConstMatchBaseType = Get("strict", "docBaseConstMatchBaseType")?.GetValue<bool>() ?? false,
+            StrictArrayIndex = Get("strict", "arrayIndex")?.GetValue<bool>() ?? true,
             StrictRequirePath = Get("strict", "requirePath")?.GetValue<bool>() ?? false,
             RequirePattern = List("runtime", "requirePattern", defaults.RequirePattern.ToArray()),
             Extensions = List("runtime", "extensions").Select(s => "." + s.TrimStart('*', '.')).Append(".lua").Distinct().ToArray(),

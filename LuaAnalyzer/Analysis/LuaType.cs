@@ -233,6 +233,7 @@ public sealed class ArrayType : LuaType
 {
     public LuaType Element { get; }
 
+    internal long ProvenLength { get; init; }
     public ArrayType(LuaType element) => Element = element;
 
     public override string DisplayName => $"{Element.DisplayName}[]";
@@ -275,6 +276,8 @@ internal sealed record MethodResult(string ReadField, IReadOnlyDictionary<string
 
 public sealed class FunctionType : LuaType
 {
+    internal sealed record Cast(string Parameter, LuaType Positive, LuaType Negative, int TrueMode, int FalseMode);
+    internal Cast[] ReturnCasts { get; init; } = [];
     internal bool IsCFunctionPointer { get; init; }
     internal IReadOnlyList<FunctionType> UnionBranches { get; init; } = [];
     internal LuaType[][] ReturnRows { get; init; } = [];

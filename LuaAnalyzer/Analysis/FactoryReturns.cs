@@ -41,6 +41,31 @@ public sealed partial class SemanticBuilder
             return;
         }
         target.ClearChoices(symbol);
+        if (expr?.SyntaxKind == BinaryExpr && expr.FirstToken(LuaTokenKind.TkOr)!=null &&
+            Operands(expr).ToArray() is [{ SyntaxKind:BinaryExpr } left,{} right] && left.FirstToken(LuaTokenKind.TkAnd)!=null &&
+            Operands(left).ToArray() is [{} condition,{} yes])
+        {
+            if(LiteralKey(yes) is false || yes.FirstToken(LuaTokenKind.TkNil)!=null)
+            {
+                BindChoice(target,symbol,input,right,slot);
+                return;
+            }
+            if(TableIdentity(yes,input) is int guarded && (LiteralKey(right) is false || right.FirstToken(LuaTokenKind.TkNil)!=null) &&
+                input.Methods.Any(m=>m.Key.Parent==guarded && m.Value.Signature?.ReturnCasts.Length>0))
+            {
+                target.TableChoices[symbol]=[guarded];
+                return;
+            }
+            if(TableIdentity(yes,input) is int a && TableIdentity(right,input) is int b && a!=b &&
+                input.Methods.Any(m=>(m.Key.Parent==a || m.Key.Parent==b) && m.Value.Signature?.ReturnCasts.Length>0) &&
+                TruthOf(InferExpr(condition,_root.InnermostAt(condition.Start)))==null)
+            {
+                target.TableChoices[symbol]=[a,b];
+                foreach(var id in target.TableChoices[symbol])
+                    if(Shape(input,id) is {} shape) target.ChoiceShapes[(symbol,id)]=shape;
+                return;
+            }
+        }
         if (expr?.SyntaxKind != CallExpr || !_returnedChoices.TryGetValue((_context,expr.Range),out var slots) ||
             !slots.TryGetValue(slot,out var result)) return;
         target.TableChoices[symbol] = result.Ids;

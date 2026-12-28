@@ -79,10 +79,26 @@ public static class MaintenanceCommand
         ws["reindexDuration"]=new JsonObject { ["type"]="integer", ["minimum"]=0, ["default"]=5000 };
         foreach(var key in new[]{"library","packages"}) ws[key]=JsonNode.Parse("""{"type":"array","items":{"oneOf":[{"type":"string"},{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"ignoreDir":{"type":"array","items":{"type":"string"}},"ignoreGlobs":{"type":"array","items":{"type":"string"}}}}]}}""");
         ws["moduleMap"]=JsonNode.Parse("""{"type":"array","items":{"type":"object","required":["pattern","replace"],"properties":{"pattern":{"type":"string"},"replace":{"type":"string"}}}}""");
+        var upstream=JsonNode.Parse(UpstreamData.Read("schema.json"));
+        var defs=upstream["$defs"].AsObject();
+        foreach(var (section,spec) in upstream["properties"].AsObject())
+        {
+            if(section.Contains('.') || spec["$ref"]?.ToString() is not string reference || !reference.StartsWith("#/$defs/")) continue;
+            if(defs[reference[8..]]?["properties"] is not JsonObject source) continue;
+            props[section] ??= new JsonObject { ["type"]="object",["properties"]=new JsonObject() };
+            var fields=props[section]["properties"].AsObject();
+            foreach(var (key,value) in source)
+            {
+                if(fields.ContainsKey(key)) continue;
+                fields[key]=value.DeepClone();
+                if(spec["default"] is JsonObject defaultsBySection && defaultsBySection[key]!=null)
+                    fields[key]["default"]=defaultsBySection[key].DeepClone();
+            }
+        }
         foreach(var (section,node) in props.ToArray())
             if(node["properties"] is JsonObject fields)
                 foreach(var (name,field) in fields) props[section+"."+name]=new JsonObject { ["$ref"]=$"#/properties/{section}/properties/{name}" };
-        return new JsonObject { ["$schema"]="https://json-schema.org/draft/2020-12/schema",["title"]="Emmyrc",["type"]="object",["properties"]=props }.ToJsonString(new JsonSerializerOptions { WriteIndented=true })+"\n";
+        return new JsonObject { ["$schema"]="https://json-schema.org/draft/2020-12/schema",["title"]="Emmyrc",["type"]="object",["properties"]=props,["$defs"]=defs.DeepClone() }.ToJsonString(new JsonSerializerOptions { WriteIndented=true })+"\n";
     }
 
     private static void VersionFiles(string path,string version,bool apply,TextWriter log)

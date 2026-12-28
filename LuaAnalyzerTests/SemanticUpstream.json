@@ -1,0 +1,1052 @@
+[
+  {
+    "id": "annotation_test.rs:test_issue_493",
+    "source": "\n        local async = {}\n        --- @async\n        --- @generic T, R\n        --- @param argc integer\n        --- @param func fun(...:T..., cb: fun(...:R...))\n        --- @param ... T...\n        --- @return R...\n        function async.await(argc, func, ...)\n            error('not implemented')\n        end\n\n        --- @param func async fun()\n        function async.run(func)\n            error('not implemented')\n        end\n\n        --- @alias FsStat {path: string, type:string, size:integer}\n\n        --- @param path string\n        --- @param callback fun(stat: FsStat)\n        local function fs_stat(path, callback)\n            error('not implemented')\n        end\n\n        async.run(function ()\n            stat = async.await(2, fs_stat, 'a.lua')\n        end)\n\n        ",
+    "expected": [
+      [
+        "stat",
+        "FsStat"
+      ]
+    ]
+  },
+  {
+    "id": "annotation_test.rs:test_issue_497",
+    "source": "\n        --- @generic T, R\n        --- @param argc integer\n        --- @param func fun(...:T..., cb: fun(...:R...))\n        --- @return async fun(...:T...):R...\n        local function wrap(argc, func) end\n\n        --- @param a string\n        --- @param b string\n        --- @param callback fun(out: string)\n        local function system(a, b, callback) end\n\n        local wrapped = wrap(3, system)\n        -- type is 'async fun(a: string, b: string): unknown'\n\n        d = wrapped(\"a\", \"b\")\n        ",
+    "expected": [
+      [
+        "d",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "array_test.rs:test_create_array",
+    "source": "\n            ---@generic T\n            ---@param ... T\n            ---@return T[]\n            local function new_array(...)\n            end\n\n            t = new_array(1, 2, 3, 4, 5)\n        ",
+    "expected": [
+      [
+        "t",
+        "integer[]"
+      ]
+    ]
+  },
+  {
+    "id": "callable_return_infer_test.rs:test_higher_order_generic_return_infer",
+    "source": "\n            ---@generic T, R\n            ---@param f fun(...: T...): R...\n            ---@param ... T...\n            ---@return boolean, R...\n            local function wrap(f, ...)\n                return true, f(...)\n            end\n\n            ---@return integer\n            local function produce()\n                return 1\n            end\n\n            ok, status, payload = wrap(wrap, produce)\n            ",
+    "expected": [
+      [
+        "ok",
+        "boolean"
+      ],
+      [
+        "status",
+        "boolean"
+      ],
+      [
+        "payload",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "callable_return_infer_test.rs:test_higher_order_return_infer_keeps_concrete_callable_result",
+    "source": "\n            ---@generic T, R\n            ---@param f fun(...: T...): R...\n            ---@param ... T...\n            ---@return boolean, R...\n            local function wrap(f, ...)\n                return true, f(...)\n            end\n\n            ---@param x integer\n            ---@return integer\n            local function take_int(x)\n                return x\n            end\n\n            ---@class Box\n            ---@field value integer\n            local box\n\n            ok, payload = wrap(take_int, box.missing)\n            ",
+    "expected": [
+      [
+        "ok",
+        "boolean"
+      ],
+      [
+        "payload",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "callable_return_infer_test.rs:test_higher_order_return_infer_uses_callable_constraint_fallback",
+    "source": "\n            ---@generic T, R\n            ---@param f fun(...: T...): R\n            ---@param ... T...\n            ---@return R\n            local function call_once(f, ...)\n                return f(...)\n            end\n\n            ---@generic U: string\n            ---@param n integer\n            ---@return U\n            local function constrained_return(n)\n            end\n\n            result = call_once(constrained_return, 1)\n            ",
+    "expected": [
+      [
+        "result",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "callable_return_infer_test.rs:test_higher_order_return_infer_uses_callable_default",
+    "source": "\n            ---@generic T, R\n            ---@param f fun(...: T...): R\n            ---@param ... T...\n            ---@return R\n            local function call_once(f, ...)\n                return f(...)\n            end\n\n            ---@generic U = string\n            ---@param n integer\n            ---@return U\n            local function default_return(n)\n            end\n\n            result = call_once(default_return, 1)\n            ",
+    "expected": [
+      [
+        "result",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "callable_return_infer_test.rs:test_apply_return_infer_leaves_result_unknown_when_no_callable_member_matches_arg_shape",
+    "source": "\n            ---@generic A, R\n            ---@param f fun(x: A): R\n            ---@param x A\n            ---@return R\n            local function apply(f, x)\n                return f(x)\n            end\n\n            ---@alias FnInt fun(x: integer): integer\n            ---@alias FnString fun(x: string): string\n\n            ---@type FnInt | FnString\n            local run\n\n            ---@type boolean\n            local b\n\n            result = apply(run, b)\n            ",
+    "expected": [
+      [
+        "result",
+        "unknown"
+      ]
+    ]
+  },
+  {
+    "id": "callable_return_infer_test.rs:test_apply_return_infer_uses_function_fallback_when_no_structural_overload_matches",
+    "source": "\n            ---@generic A, R\n            ---@param f fun(x: A): R\n            ---@param x A\n            ---@return R\n            local function apply(f, x)\n                return f(x)\n            end\n\n            ---@param cb function\n            ---@return boolean\n            local function run(cb) end\n\n            ---@type fun(): unknown\n            local cb\n\n            result = apply(run, cb)\n            ",
+    "expected": [
+      [
+        "result",
+        "boolean"
+      ]
+    ]
+  },
+  {
+    "id": "callable_return_infer_test.rs:test_apply_return_infer_keeps_same_arity_overload_returns_when_tail_is_unknown",
+    "source": "\n            ---@generic A, B, R\n            ---@param f fun(x: A, y: B): R\n            ---@param x A\n            ---@param y B\n            ---@return R\n            local function apply2(f, x, y)\n                return f(x, y)\n            end\n\n            ---@overload fun(x: integer, y: number): number\n            ---@param x integer\n            ---@param y string\n            ---@return string\n            local function run(x, y) end\n\n            local source ---@type table\n\n            result = apply2(run, 1, source.missing)\n            ",
+    "expected": [
+      [
+        "result",
+        "number|string"
+      ]
+    ]
+  },
+  {
+    "id": "callable_return_infer_test.rs:test_apply_return_infer_keeps_unknown_return_when_arg_shape_is_unknown",
+    "source": "\n            ---@generic A, R\n            ---@param f fun(x: A): R\n            ---@param x A\n            ---@return R\n            local function apply(f, x)\n                return f(x)\n            end\n\n            ---@overload fun(x: integer): unknown\n            ---@param x string\n            ---@return string\n            local function run(x) end\n\n            local source ---@type table\n\n            result = apply(run, source.missing)\n            ",
+    "expected": [
+      [
+        "result",
+        "unknown|string"
+      ]
+    ]
+  },
+  {
+    "id": "callable_return_infer_test.rs:test_direct_callable_union_unions_same_domain_returns",
+    "source": "\n            ---@alias FnA fun(x: integer): integer\n            ---@alias FnB fun(x: integer): boolean\n\n            ---@type FnA | FnB\n            local run\n\n            result = run(1)\n            ",
+    "expected": [
+      [
+        "result",
+        "integer|boolean"
+      ]
+    ]
+  },
+  {
+    "id": "callable_return_infer_test.rs:test_plain_function_call_returns_unknown_values",
+    "source": "\n            ---@type function\n            local f\n\n            a, b = f(1)\n            ",
+    "expected": [
+      [
+        "a",
+        "unknown"
+      ],
+      [
+        "b",
+        "unknown"
+      ]
+    ]
+  },
+  {
+    "id": "closure_param_infer_test.rs:test_closure_param_infer",
+    "source": "\n\n        ---@class EventData\n        ---@field name string\n\n        ---@class EventDispatcher\n        ---@field pre fun(self:EventDispatcher,callback:fun(context:EventData))\n        local EventDispatcher = {}\n\n        EventDispatcher:pre(function(context)\n            b = context\n        end)\n        ",
+    "expected": [
+      [
+        "b",
+        "EventData"
+      ]
+    ]
+  },
+  {
+    "id": "closure_param_infer_test.rs:test_function_param_inherit",
+    "source": "\n        ---@alias Outfit_t table\n\n        ---@class Creature\n        ---@field onChangeOutfit fun(self:Creature, outfit:Outfit_t):boolean\n        ---@overload fun(id:integer):Creature?\n        Creature = {}\n\n        function Creature:onChangeOutfit(outfit)\n            a = outfit\n        end\n\n        ",
+    "expected": [
+      [
+        "a",
+        "Outfit_t"
+      ]
+    ]
+  },
+  {
+    "id": "closure_param_infer_test.rs:test_issue_791",
+    "source": "\n            ---@alias HookAlias fun(a:integer)\n\n            ---@class TypeA\n            ---@field hook HookAlias\n\n            ---@class TypeB\n            ---@field hook fun(a:integer)\n\n            ---@param d TypeA\n            function fnA(d) end\n\n            ---@param d TypeB\n            function fnB(d) end\n\n            fnA({ hook = function(obj) a = obj end }) -- obj is any, not integer\n            ",
+    "expected": [
+      [
+        "a",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "closure_param_infer_test.rs:test_table_field_doc_type_alias_closure_param",
+    "source": "\n            ---@alias test fun(a:int,b:string)\n\n            ---@type test\n            local test\n\n            local t = {\n                ---@type test\n                A = function(a, b)\n                    ParamA = a\n                    ParamB = b\n                end\n            }\n            ",
+    "expected": [
+      [
+        "ParamA",
+        "integer"
+      ],
+      [
+        "ParamB",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "decl_test.rs:test_1",
+    "source": "\n        ---@return any ...\n        ---@return integer offset\n        local function unpack() end\n        a, b, c, d = unpack()\n        ",
+    "expected": [
+      [
+        "a",
+        "any"
+      ],
+      [
+        "b",
+        "integer"
+      ],
+      [
+        "c",
+        "nil"
+      ],
+      [
+        "d",
+        "nil"
+      ]
+    ]
+  },
+  {
+    "id": "decl_test.rs:test_2",
+    "source": "\n        ---@return integer offset\n        ---@return any ...\n        local function unpack() end\n        a, b, c, d = unpack()\n        ",
+    "expected": [
+      [
+        "a",
+        "integer"
+      ],
+      [
+        "b",
+        "any"
+      ],
+      [
+        "c",
+        "any"
+      ],
+      [
+        "d",
+        "any"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_flow_assigned_call_type_guard_prefix_keeps_narrowing",
+    "source": "\n        ---@generic T\n        ---@param inst any\n        ---@param type `T`\n        ---@return TypeGuard<T>\n        local function instance_of(inst, type)\n            return true\n        end\n\n        local guard\n        guard = instance_of\n\n        local value ---@type string|integer|boolean\n\n        if guard(value, \"string\") then\n            after_guard = value\n        end\n        ",
+    "expected": [
+      [
+        "after_guard",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_condition_narrowed_call_type_guard_prefix_keeps_narrowing",
+    "source": "\n        ---@param guard (fun(v: any): TypeGuard<string>)?\n        ---@param value string|integer|boolean\n        local function f(guard, value)\n            if guard and guard(value) then\n                after_guard = value\n            end\n        end\n        ",
+    "expected": [
+      [
+        "after_guard",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_false_call_condition_keeps_inner_unrelated_type",
+    "source": "\n        ---@return false\n        local function always_false()\n            return false\n        end\n\n        ---@type string\n        local value = \"ok\"\n        if always_false() then\n            inner = value\n        end\n        ",
+    "expected": [
+      [
+        "inner",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_false_call_condition_doc_assignment_does_not_contribute_to_merge",
+    "source": "\n        ---@return false\n        local function always_false()\n            return false\n        end\n\n        local value = \"before\"\n        if always_false() then\n            ---@type integer\n            value = 1\n        end\n        after = value\n        ",
+    "expected": [
+      [
+        "after",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_pending_replay_order_uses_type_guard_before_self_return_cast_lookup",
+    "source": "\n        ---@class Player\n\n        ---@class Monster\n\n        local checker = {}\n\n        ---@return boolean\n        ---@return_cast self Player else Monster\n        function checker:is_player()\n            return true\n        end\n\n        local branch ---@type boolean\n        local creature = branch and checker or false\n\n        if type(creature) ~= \"table\" then\n            return\n        end\n\n        if not creature:is_player() then\n            return\n        end\n\n        after_guard = creature\n        ",
+    "expected": [
+      [
+        "after_guard",
+        "Player"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_pending_replay_order_with_three_guards_before_self_lookup",
+    "source": "\n        ---@class PlayerA\n\n        ---@class MonsterA\n\n        ---@class PlayerB\n\n        ---@class MonsterB\n\n        local checker_a = {\n            kind = \"checker_a\",\n        }\n\n        ---@return boolean\n        ---@return_cast self PlayerA else MonsterA\n        function checker_a:is_player()\n            return true\n        end\n\n        local checker_b = {\n            kind = \"checker_b\",\n        }\n\n        ---@return boolean\n        ---@return_cast self PlayerB else MonsterB\n        function checker_b:is_player()\n            return true\n        end\n\n        local allow_false ---@type boolean\n        local choose_a ---@type boolean\n        local creature = allow_false and false or (choose_a and checker_a or checker_b)\n\n        if type(creature) ~= \"table\" then\n            return\n        end\n\n        if creature.kind ~= \"checker_a\" then\n            return\n        end\n\n        if creature:is_player() == false then\n            return\n        end\n\n        after_guard = creature\n        ",
+    "expected": [
+      [
+        "after_guard",
+        "PlayerA"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_return_cast_self_guard_uses_prior_narrowing_for_method_lookup",
+    "source": "\n        ---@class Player\n\n        ---@class Monster\n\n        local checker = {\n            kind = \"checker\",\n        }\n\n        ---@return boolean\n        ---@return_cast self Player else Monster\n        function checker:is_player()\n            return true\n        end\n\n        local monster = {\n            kind = \"monster\",\n        }\n\n        local branch ---@type boolean\n        local creature = branch and checker or monster\n\n        if creature.kind ~= \"checker\" then\n            return\n        end\n\n        if not creature:is_player() then\n            return\n        end\n\n        after_guard = creature\n        ",
+    "expected": [
+      [
+        "after_guard",
+        "Player"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_return_cast_self_guard_with_multiple_method_candidates_uses_prior_narrowing",
+    "source": "\n        ---@class PlayerA\n\n        ---@class MonsterA\n\n        ---@class PlayerB\n\n        ---@class MonsterB\n\n        local checker_a = {\n            kind = \"checker_a\",\n        }\n\n        ---@return boolean\n        ---@return_cast self PlayerA else MonsterA\n        function checker_a:is_player()\n            return true\n        end\n\n        local checker_b = {\n            kind = \"checker_b\",\n        }\n\n        ---@return boolean\n        ---@return_cast self PlayerB else MonsterB\n        function checker_b:is_player()\n            return true\n        end\n\n        local branch ---@type boolean\n        local creature = branch and checker_a or checker_b\n\n        if creature.kind ~= \"checker_a\" then\n            return\n        end\n\n        if not creature:is_player() then\n            return\n        end\n\n        after_guard = creature\n        ",
+    "expected": [
+      [
+        "after_guard",
+        "PlayerA"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_return_cast_self_guard_with_non_callable_member_uses_prior_narrowing",
+    "source": "\n        ---@class Player\n\n        ---@class Monster\n\n        local checker = {\n            kind = \"checker\",\n        }\n\n        ---@return boolean\n        ---@return_cast self Player else Monster\n        function checker:is_player()\n            return true\n        end\n\n        local monster = {\n            kind = \"monster\",\n            is_player = false,\n        }\n\n        local branch ---@type boolean\n        local creature = branch and checker or monster\n\n        if creature.kind ~= \"checker\" then\n            return\n        end\n\n        if not creature:is_player() then\n            return\n        end\n\n        after_guard = creature\n        ",
+    "expected": [
+      [
+        "after_guard",
+        "Player"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_return_cast_self_guard_eq_false_uses_prior_narrowing_for_method_lookup",
+    "source": "\n        ---@class Player\n\n        ---@class Monster\n\n        local checker = {\n            kind = \"checker\",\n        }\n\n        ---@return boolean\n        ---@return_cast self Player else Monster\n        function checker:is_player()\n            return true\n        end\n\n        local monster = {\n            kind = \"monster\",\n            is_player = false,\n        }\n\n        local branch ---@type boolean\n        local creature = branch and checker or monster\n\n        if creature.kind ~= \"checker\" then\n            return\n        end\n\n        if creature:is_player() == false then\n            return\n        end\n\n        after_guard = creature\n        ",
+    "expected": [
+      [
+        "after_guard",
+        "Player"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_repeat_loop_post_flow_keeps_body_assignment",
+    "source": "\n        local condition ---@type boolean\n        local value ---@type string?\n\n        repeat\n            value = \"loop\"\n        until condition\n\n        after_loop = value\n        ",
+    "expected": [
+      [
+        "after_loop",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_issue_339",
+    "source": "\n        --- @class A\n\n        local a --- @type A|string\n\n        if type(a) == 'table' then\n            b = a -- a should be A\n        else\n            c = a -- a should be string\n        end\n        ",
+    "expected": [
+      [
+        "b",
+        "A"
+      ],
+      [
+        "c",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_unknown_type",
+    "source": "\n        local a\n        b = a\n        ",
+    "expected": [
+      [
+        "b",
+        "nil"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_issue_373",
+    "source": "\n            --- @alias myalias string|string[]\n\n            --- @param x myalias\n            function foo(x)\n                if type(x) == 'string' then\n                    a = x\n                elseif type(x) == 'table' then\n                    b = x\n                end\n            end\n        ",
+    "expected": [
+      [
+        "a",
+        "string"
+      ],
+      [
+        "b",
+        "string[]"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_call_cast",
+    "source": "\n\n            ---@return boolean\n            ---@return_cast n integer\n            local function isInteger(n)\n                return true\n            end\n\n            local a ---@type integer | string\n\n            if isInteger(a) then\n                d = a\n            else\n                e = a\n            end\n\n        ",
+    "expected": [
+      [
+        "d",
+        "integer"
+      ],
+      [
+        "e",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_call_cast2",
+    "source": "\n\n        ---@class My2\n\n        ---@class My1\n\n        ---@class My3:My2,My1\n        local m = {}\n\n\n        ---@return boolean\n        ---@return_cast self My1\n        function m:isMy1()\n        end\n\n        ---@return boolean\n        ---@return_cast self My2\n        function m:isMy2()\n        end\n\n        if m:isMy1() then\n            a = m\n        elseif m:isMy2() then\n            b = m\n        end\n        ",
+    "expected": [
+      [
+        "a",
+        "My1"
+      ],
+      [
+        "b",
+        "My2"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_issue_526",
+    "source": "\n            --- @alias A { kind: 'A'}\n            --- @alias B { kind: 'B'}\n\n            local x --- @type A|B\n\n            if x.kind == 'A' then\n                a = x\n                return\n            end\n\n            b = x\n            ",
+    "expected": [
+      [
+        "a",
+        "A"
+      ],
+      [
+        "b",
+        "B"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_feature_generic_type_guard",
+    "source": "\n            ---@generic T\n            ---@param type `T`\n            ---@return TypeGuard<T>\n            local function instanceOf(inst, type)\n                return true\n            end\n\n            local ret --- @type string | nil\n\n            if instanceOf(ret, \"string\") then\n                a = ret\n            end\n            ",
+    "expected": [
+      [
+        "a",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_feature_type_guard_narrows_parent_to_child",
+    "source": "\n            ---@alias TypeGuard<T> boolean\n\n            ---@class Parent\n            ---@class Child : Parent\n            ---@field test fun(): void\n\n            ---@param instance Parent\n            ---@return TypeGuard<Child>\n            local function instance_of_child(instance)\n                return true\n            end\n\n            local value ---@type Parent\n\n            if instance_of_child(value) then\n                narrowed = value\n            end\n            ",
+    "expected": [
+      [
+        "narrowed",
+        "Child"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_return_cast_with_fallback",
+    "source": "\n            ---@class Creature\n\n            ---@class Player: Creature\n\n            ---@class Monster: Creature\n\n            ---@return boolean\n            ---@return_cast creature Player else Monster\n            local function isPlayer(creature)\n                return true\n            end\n\n            local creature ---@type Creature\n\n            if isPlayer(creature) then\n                a = creature\n            else\n                b = creature\n            end\n            ",
+    "expected": [
+      [
+        "a",
+        "Player"
+      ],
+      [
+        "b",
+        "Monster"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_return_cast_with_fallback_self",
+    "source": "\n            ---@class Creature\n\n            ---@class Player: Creature\n\n            ---@class Monster: Creature\n            local m = {}\n\n            ---@return boolean\n            ---@return_cast self Player else Monster\n            function m:isPlayer()\n            end\n\n            if m:isPlayer() then\n                a = m\n            else\n                b = m\n            end\n            ",
+    "expected": [
+      [
+        "a",
+        "Player"
+      ],
+      [
+        "b",
+        "Monster"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_return_cast_backward_compatibility",
+    "source": "\n            ---@return boolean\n            ---@return_cast n integer\n            local function isInteger(n)\n                return true\n            end\n\n            local a ---@type integer | string\n\n            if isInteger(a) then\n                d = a\n            else\n                e = a\n            end\n            ",
+    "expected": [
+      [
+        "d",
+        "integer"
+      ],
+      [
+        "e",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_assignment_from_wider_single_return_call_drops_branch_narrowing",
+    "source": "\n            ---@class Foo\n            ---@field kind \"foo\"\n            ---@field a integer\n\n            ---@class Bar\n            ---@field kind \"bar\"\n            ---@field b integer\n\n            ---@param ok boolean\n            ---@return Foo|Bar\n            local function pick(ok)\n                if ok then\n                    return { kind = \"foo\", a = 1 }\n                end\n\n                return { kind = \"bar\", b = 2 }\n            end\n\n            local ok ---@type boolean\n            local x ---@type Foo|Bar\n\n            if x.kind == \"foo\" then\n                x = pick(ok)\n                after_assign = x\n            end\n            ",
+    "expected": [
+      [
+        "after_assign",
+        "Foo|Bar"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_assignment_from_call_index_rhs_keeps_precise_rhs_type",
+    "source": "\n            ---@class Foo\n            ---@field kind \"foo\"\n\n            ---@class Bar\n            ---@field kind \"bar\"\n\n            ---@class Baz\n            ---@field kind \"baz\"\n\n            ---@class Box\n            ---@field value Bar\n\n            ---@return Box\n            local function get_box()\n            end\n\n            local x ---@type Foo|Bar|Baz\n\n            if x.kind == \"foo\" then\n                x = get_box().value\n                after_assign = x\n            end\n            ",
+    "expected": [
+      [
+        "after_assign",
+        "Bar"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_assignment_table_rhs_keeps_multiple_narrowed_field_values",
+    "source": "\n            ---@class LeftFoo\n            ---@field kind \"foo\"\n\n            ---@class LeftBar\n            ---@field kind \"bar\"\n\n            ---@class RightBaz\n            ---@field kind \"baz\"\n\n            ---@class RightQux\n            ---@field kind \"qux\"\n\n            local left ---@type LeftFoo|LeftBar\n            local right ---@type RightBaz|RightQux\n\n            if left.kind == \"foo\" and right.kind == \"baz\" then\n                local pair = { left = left, right = right }\n                after_left = pair.left\n                after_right = pair.right\n            end\n            ",
+    "expected": [
+      [
+        "after_left",
+        "LeftFoo"
+      ],
+      [
+        "after_right",
+        "RightBaz"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_assignment_and_rhs_keeps_narrowed_index_on_second_operand",
+    "source": "\n            ---@class Left\n\n            ---@class RightFoo\n            ---@field kind \"foo\"\n            ---@field value string\n\n            ---@class RightBar\n            ---@field kind \"bar\"\n            ---@field value integer\n\n            local left ---@type Left?\n            local right ---@type RightFoo|RightBar\n\n            if left and right.kind == \"foo\" then\n                local result = left and right.value\n                after_assign = result\n            end\n            ",
+    "expected": [
+      [
+        "after_assign",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_issue_1180_self_assignment_replays_antecedent_type",
+    "source": "\n        local index = 1\n        index = index - 1\n        after_assign = index\n        ",
+    "expected": [
+      [
+        "after_assign",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_eq_uses_branch_narrowed_rhs_ref_type",
+    "source": "\n            local x ---@type string|integer\n            local y ---@type string|integer\n\n            if type(y) ~= \"string\" then\n                return\n            end\n\n            if x == y then\n                after_guard = x\n            end\n            ",
+    "expected": [
+      [
+        "after_guard",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_initializer_uses_branch_narrowed_dynamic_key",
+    "source": "\n            ---@class T\n            ---@field foo string\n            ---@field bar integer\n\n            local t ---@type T\n            local key ---@type \"foo\"|\"bar\"\n\n            if true then\n                key = \"foo\"\n                local value = t[key]\n                after_guard = value\n            end\n            ",
+    "expected": [
+      [
+        "after_guard",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_eq_uses_branch_narrowed_dynamic_rhs_key",
+    "source": "\n            ---@class T\n            ---@field foo string\n            ---@field bar integer\n\n            local t ---@type T\n            local key ---@type \"foo\"|\"bar\"\n            local x ---@type string|integer\n\n            key = \"foo\"\n            if x == t[key] then\n                after_guard = x\n            end\n            ",
+    "expected": [
+      [
+        "after_guard",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_field_literal_eq_uses_branch_narrowed_dynamic_key",
+    "source": "\n            ---@class Foo\n            ---@field kind \"foo\"\n            ---@field value_key string\n            ---@field value string\n\n            ---@class Bar\n            ---@field kind \"bar\"\n            ---@field value_key \"foo\"\n            ---@field value integer\n\n            local obj ---@type Foo|Bar\n            local key ---@type \"kind\"|\"value_key\"\n\n            key = \"kind\"\n            if obj[key] == \"foo\" then\n                after_guard = obj.value\n            end\n            ",
+    "expected": [
+      [
+        "after_guard",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_field_truthy_uses_branch_narrowed_dynamic_key",
+    "source": "\n            ---@class Present\n            ---@field present true\n            ---@field other true\n            ---@field value string\n\n            ---@class Missing\n            ---@field present false?\n            ---@field other true\n            ---@field value integer\n\n            local obj ---@type Present|Missing\n            local key ---@type \"present\"|\"other\"\n\n            key = \"present\"\n            if obj[key] then\n                after_guard = obj.value\n            end\n            ",
+    "expected": [
+      [
+        "after_guard",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_field_literal_eq_uses_branch_narrowed_dynamic_key_index_dependency",
+    "source": "\n            ---@class FooIndexKey\n            ---@field kind \"foo\"\n            ---@field value_key string\n            ---@field value string\n\n            ---@class BarIndexKey\n            ---@field kind \"bar\"\n            ---@field value_key \"foo\"\n            ---@field value integer\n\n            local obj ---@type FooIndexKey|BarIndexKey\n            local keys = { \"kind\", \"value_key\" }\n            local slot ---@type 1|2\n\n            slot = 1\n            if obj[keys[slot]] == \"foo\" then\n                after_guard = obj.value\n            end\n            ",
+    "expected": [
+      [
+        "after_guard",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_assignment_after_pending_return_cast_guard_drops_branch_narrowing",
+    "source": "\n            ---@class Creature\n\n            ---@class Player: Creature\n\n            ---@class Monster: Creature\n\n            ---@param creature Creature\n            ---@return boolean\n            ---@return_cast creature Player else Monster\n            local function is_player(creature)\n                return true\n            end\n\n            local creature ---@type Creature\n            local next_creature ---@type Creature\n\n            if not is_player(creature) then\n                return\n            end\n\n            before_assign = creature\n            creature = next_creature\n            after_assign = creature\n            ",
+    "expected": [
+      [
+        "before_assign",
+        "Player"
+      ],
+      [
+        "after_assign",
+        "Creature"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_assignment_after_binary_call_guard_eq_false_drops_branch_narrowing",
+    "source": "\n            ---@generic T\n            ---@param inst any\n            ---@param type `T`\n            ---@return TypeGuard<T>\n            local function instance_of(inst, type)\n                return true\n            end\n\n            local value ---@type string|integer|boolean\n            local next_value ---@type string|integer|boolean\n\n            if instance_of(value, 'string') == false then\n                return\n            end\n\n            before_assign = value\n            value = next_value\n            after_assign = value\n            ",
+    "expected": [
+      [
+        "before_assign",
+        "string"
+      ],
+      [
+        "after_assign",
+        "string|integer|boolean"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_assignment_after_mixed_eager_and_pending_guards_drops_branch_narrowing",
+    "source": "\n            ---@class Player\n            ---@field kind \"player\"\n\n            ---@class Monster\n            ---@field kind \"monster\"\n\n            ---@param creature Player|Monster\n            ---@return boolean\n            ---@return_cast creature Player else Monster\n            local function is_player(creature)\n                return true\n            end\n\n            local creature ---@type Player|Monster\n            local next_creature ---@type Player|Monster\n\n            if creature.kind ~= \"player\" then\n                return\n            end\n\n            if not is_player(creature) then\n                return\n            end\n\n            before_assign = creature\n            creature = next_creature\n            after_assign = creature\n            ",
+    "expected": [
+      [
+        "before_assign",
+        "Player"
+      ],
+      [
+        "after_assign",
+        "Player|Monster"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_assignment_missing_rhs_slot_drops_branch_narrowing",
+    "source": "\n            local cond ---@type boolean\n            local y = cond and \"s\" or 1\n\n            if type(y) == \"string\" then\n                local x\n                x, y = 1\n                after_assign = y\n            end\n            ",
+    "expected": [
+      [
+        "after_assign",
+        "nil"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_assignment_exhausted_return_slot_drops_branch_narrowing",
+    "source": "\n            ---@return string\n            local function one()\n            end\n\n            local cond ---@type boolean\n            local y = cond and \"s\" or 1\n\n            if type(y) == \"string\" then\n                local x\n                x, y = one()\n                after_assign = y\n            end\n            ",
+    "expected": [
+      [
+        "after_assign",
+        "nil"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_enum_flag_bitop_assignment_keeps_declared_field_type",
+    "source": "\n            ---@enum SubscriberFlags\n            local SubscriberFlags = {\n                Tracking = 1 << 0\n            }\n\n            ---@class Subscriber\n            ---@field flags SubscriberFlags\n\n            ---@type Subscriber\n            local subscriber\n\n            subscriber.flags = subscriber.flags & ~SubscriberFlags.Tracking\n            after_bitop = subscriber.flags\n            ",
+    "expected": [
+      [
+        "after_bitop",
+        "SubscriberFlags"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_assignment_from_partially_overlapping_union_keeps_rhs_members",
+    "source": "\n            local x ---@type string|number\n            local y ---@type integer|string\n\n            if x == 1 then\n                x = y\n                after_assign = x\n            end\n            ",
+    "expected": [
+      [
+        "after_assign",
+        "integer|string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_partial_table_reassignment_preserves_branch_narrowing",
+    "source": "\n            ---@class Foo\n            ---@field kind \"foo\"\n            ---@field a integer\n\n            ---@class Bar\n            ---@field kind \"bar\"\n            ---@field b integer\n\n            local x ---@type Foo|Bar\n\n            if x.kind == \"foo\" then\n                x = {}\n                x.kind = \"foo\"\n                x.a = 1\n                after_assign = x\n            end\n            ",
+    "expected": [
+      [
+        "after_assign",
+        "Foo"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_partial_table_reassignment_with_discriminant_preserves_branch_narrowing",
+    "source": "\n            ---@class Foo\n            ---@field kind \"foo\"\n            ---@field a integer\n\n            ---@class Bar\n            ---@field kind \"bar\"\n            ---@field b integer\n\n            local x ---@type Foo|Bar\n\n            if x.kind == \"foo\" then\n                x = { kind = \"foo\" }\n                x.a = 1\n                after_assign = x\n            end\n            ",
+    "expected": [
+      [
+        "after_assign",
+        "Foo"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_assignment_from_broad_string_drops_literal_branch_narrowing",
+    "source": "\n            local x ---@type \"a\"|boolean\n            local y ---@type string\n\n            if x == \"a\" then\n                x = y\n                after_assign = x\n            end\n            ",
+    "expected": [
+      [
+        "after_assign",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "flow.rs:test_partial_table_reassignment_with_conflicting_discriminant_drops_branch_narrowing",
+    "source": "\n            ---@class Foo\n            ---@field kind \"foo\"\n            ---@field a integer\n\n            ---@class Bar\n            ---@field kind \"bar\"\n            ---@field b integer\n\n            local x ---@type Foo|Bar\n\n            if x.kind == \"foo\" then\n                x = { kind = \"bar\" }\n                after_assign = x\n            end\n            ",
+    "expected": [
+      [
+        "after_assign",
+        "Foo|Bar"
+      ]
+    ]
+  },
+  {
+    "id": "generic_test.rs:test_local_generics_in_global_scope",
+    "source": "\n                --- @generic T\n                --- @param x T\n                function foo(x)\n                    a = x\n                end\n            ",
+    "expected": [
+      [
+        "a",
+        "unknown"
+      ]
+    ]
+  },
+  {
+    "id": "generic_test.rs:test_distributed_extract_keeps_matching_union_members",
+    "source": "\n                ---@alias Extract<T, U> T extends U and T or never\n\n                ---@generic T\n                ---@param value T\n                ---@return Extract<T, string|nil>\n                function extract(value) end\n\n                ---@type string|integer|nil\n                local value\n\n                A = extract(value)\n            ",
+    "expected": [
+      [
+        "A",
+        "string|nil"
+      ]
+    ]
+  },
+  {
+    "id": "generic_test.rs:test_distributed_non_nullable_removes_nil",
+    "source": "\n                ---@alias Exclude<T, U> T extends U and never or T\n\n                ---@generic T\n                ---@param value T\n                ---@return Exclude<T, nil>\n                function excludeNil(value) end\n\n                ---@type string|nil\n                local value\n\n                A = excludeNil(value)\n            ",
+    "expected": [
+      [
+        "A",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "generic_test.rs:test_wrapped_checked_type_does_not_distribute",
+    "source": "\n                ---@alias Wrapped<T, U> { value: T } extends { value: U } and T or never\n\n                ---@generic T\n                ---@param value T\n                ---@return Wrapped<T, nil>\n                function wrapped(value) end\n\n                ---@type string|nil\n                local value\n\n                A = wrapped(value)\n            ",
+    "expected": [
+      [
+        "A",
+        "string|nil"
+      ]
+    ]
+  },
+  {
+    "id": "generic_test.rs:test_tuple_wrapped_checked_type_does_not_distribute",
+    "source": "\n                ---@alias WrappedTuple<T, U> [T] extends [U] and T or never\n\n                ---@generic T\n                ---@param value T\n                ---@return WrappedTuple<T, nil>\n                function wrappedTuple(value) end\n\n                ---@type string|nil\n                local value\n\n                A = wrappedTuple(value)\n            ",
+    "expected": [
+      [
+        "A",
+        "string|nil"
+      ]
+    ]
+  },
+  {
+    "id": "generic_test.rs:test_distributed_conditional_infer_object_union",
+    "source": "\n                ---@alias ValueOf<T> T extends { value: infer P } and P or never\n\n                ---@generic T\n                ---@param value T\n                ---@return ValueOf<T>\n                function valueOf(value) end\n\n                ---@type { value: string } | { value: integer }\n                local value\n\n                A = valueOf(value)\n            ",
+    "expected": [
+      [
+        "A",
+        "string|integer"
+      ]
+    ]
+  },
+  {
+    "id": "multi_return.rs:test_issue_342",
+    "source": "\n        function bar()\n            local a, b = foo()\n            e = b\n        end\n\n        --- @return string, integer\n        function foo() end\n        ",
+    "expected": [
+      [
+        "e",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "pcall_test.rs:test_nested_pcall_like_without_return_overload",
+    "source": "\n        ---@generic T, R\n        ---@param f fun(...: T...): R...\n        ---@param ... T...\n        ---@return boolean, R...\n        local function safe_call(f, ...)\n            return true, f(...)\n        end\n\n        ---@return integer\n        local function produce()\n            return 1\n        end\n\n        ok, status, payload = safe_call(safe_call, produce)\n        ",
+    "expected": [
+      [
+        "status",
+        "boolean"
+      ],
+      [
+        "payload",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "pcall_test.rs:test_nested_pcall_like_without_return_overload2",
+    "source": "\n        ---@generic T, R, R1\n        ---@param f sync fun(...: T...): R1, R...\n        ---@param ... T...\n        ---@return boolean, R1|string, R...\n        local function pcall_like(f, ...) end\n\n        ---@return integer\n        local function produce()\n            return 1\n        end\n\n        ok, status, payload = pcall_like(pcall_like, produce)\n        ",
+    "expected": [
+      [
+        "ok",
+        "boolean"
+      ],
+      [
+        "status",
+        "boolean|string"
+      ],
+      [
+        "payload",
+        "integer|string"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_narrow_after_not",
+    "source": "\n            ---@generic T, E\n            ---@param ok boolean\n            ---@param success T\n            ---@param failure E\n            ---@return boolean\n            ---@return T|E\n            ---@return_overload true, T\n            ---@return_overload false, E\n            local function pick(ok, success, failure)\n                if ok then\n                    return true, success\n                end\n                return false, failure\n            end\n\n            local cond ---@type boolean\n            local ok, result = pick(cond, 1, \"error\")\n\n            if not ok then\n                error(result)\n            end\n\n            a = result\n            ",
+    "expected": [
+      [
+        "a",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_narrow_tracks_multiple_targets_from_same_call",
+    "source": "\n            ---@param ok boolean\n            ---@return boolean\n            ---@return integer|string\n            ---@return string|boolean\n            ---@return_overload true, integer, string\n            ---@return_overload false, string, boolean\n            local function pick(ok)\n                if ok then\n                    return true, 1, \"value\"\n                end\n                return false, \"error\", false\n            end\n\n            local cond ---@type boolean\n            local ok, result, extra = pick(cond)\n\n            if ok then\n                a = result\n                b = extra\n            else\n                c = result\n                d = extra\n            end\n            ",
+    "expected": [
+      [
+        "a",
+        "integer"
+      ],
+      [
+        "b",
+        "string"
+      ],
+      [
+        "c",
+        "string"
+      ],
+      [
+        "d",
+        "boolean"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_narrow_with_overlapping_target_union",
+    "source": "\n            ---@param ok boolean\n            ---@return boolean\n            ---@return string|number\n            ---@return_overload true, string\n            ---@return_overload false, string|number\n            local function pick(ok)\n                if ok then\n                    return true, \"value\"\n                end\n                return false, 1\n            end\n\n            local cond ---@type boolean\n            local ok, result = pick(cond)\n\n            if ok then\n                success_branch = result\n            else\n                failure_branch = result\n            end\n            ",
+    "expected": [
+      [
+        "success_branch",
+        "string"
+      ],
+      [
+        "failure_branch",
+        "string|number"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_narrow_with_overlapping_supertype_target",
+    "source": "\n            ---@param ok boolean\n            ---@return boolean\n            ---@return number\n            ---@return_overload true, integer\n            ---@return_overload false, number\n            local function pick(ok)\n                if ok then\n                    return true, 1\n                end\n                return false, 1.5\n            end\n\n            local cond ---@type boolean\n            local ok, result = pick(cond)\n\n            if ok then\n                success_branch = result\n            else\n                failure_branch = result\n            end\n            ",
+    "expected": [
+      [
+        "success_branch",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_reassign_clears_multi_return_mapping",
+    "source": "\n            ---@generic T, E\n            ---@param ok boolean\n            ---@param success T\n            ---@param failure E\n            ---@return boolean\n            ---@return T|E\n            ---@return_overload true, T\n            ---@return_overload false, E\n            local function pick(ok, success, failure)\n                if ok then\n                    return true, success\n                end\n                return false, failure\n            end\n\n            local cond ---@type boolean\n            local random ---@type boolean\n            local ok, result = pick(cond, 1, \"error\")\n            result = random and 1 or \"override\"\n\n            if not ok then\n                error(result)\n            end\n\n            f = result\n            ",
+    "expected": [
+      [
+        "f",
+        "integer|string"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_narrow_with_swapped_operand_eq",
+    "source": "\n            ---@generic T, E\n            ---@param ok boolean\n            ---@param success T\n            ---@param failure E\n            ---@return \"ok\"|\"err\"\n            ---@return T|E\n            ---@return_overload \"ok\", T\n            ---@return_overload \"err\", E\n            local function pick(ok, success, failure)\n                if ok then\n                    return \"ok\", success\n                end\n                return \"err\", failure\n            end\n\n            local cond ---@type boolean\n            local tag, result = pick(cond, 1, \"error\")\n\n            if \"err\" == tag then\n                error(result)\n            end\n\n            d = result\n            ",
+    "expected": [
+      [
+        "d",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_narrow_with_type_guard_broad_discriminant",
+    "source": "\n            ---@param ok boolean\n            ---@return string|integer\n            ---@return string|boolean\n            ---@return_overload string, string\n            ---@return_overload integer, boolean\n            local function pick(ok)\n                if ok then\n                    return \"ok\", \"value\"\n                end\n                return 1, false\n            end\n\n            local cond ---@type boolean\n            local tag, result = pick(cond)\n\n            if type(tag) == \"string\" then\n                string_branch = result\n            else\n                integer_branch = result\n            end\n            ",
+    "expected": [
+      [
+        "string_branch",
+        "string"
+      ],
+      [
+        "integer_branch",
+        "boolean"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_narrow_with_swapped_type_guard_alias",
+    "source": "\n            ---@param ok boolean\n            ---@return string|integer\n            ---@return string|boolean\n            ---@return_overload string, string\n            ---@return_overload integer, boolean\n            local function pick(ok)\n                if ok then\n                    return \"ok\", \"value\"\n                end\n                return 1, false\n            end\n\n            local cond ---@type boolean\n            local tag, result = pick(cond)\n            local kind = type(tag)\n\n            if \"string\" == kind then\n                string_branch = result\n            else\n                integer_branch = result\n            end\n            ",
+    "expected": [
+      [
+        "string_branch",
+        "string"
+      ],
+      [
+        "integer_branch",
+        "boolean"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_narrow_with_type_guard_number_matches_integer_row",
+    "source": "\n            ---@param ok boolean\n            ---@return integer|string\n            ---@return integer|boolean\n            ---@return_overload integer, boolean\n            ---@return_overload string, integer\n            local function pick(ok)\n                if ok then\n                    return 1, false\n                end\n                return \"err\", 2\n            end\n\n            local cond ---@type boolean\n            local tag, result = pick(cond)\n\n            if type(tag) == \"number\" then\n                number_branch = result\n            else\n                string_branch = result\n            end\n            ",
+    "expected": [
+      [
+        "number_branch",
+        "boolean"
+      ],
+      [
+        "string_branch",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_narrow_with_mixed_rhs_calls",
+    "source": "\n            ---@generic T, E\n            ---@param ok boolean\n            ---@param success T\n            ---@param failure E\n            ---@return boolean\n            ---@return T|E\n            ---@return_overload true, T\n            ---@return_overload false, E\n            local function pick(ok, success, failure)\n                if ok then\n                    return true, success\n                end\n                return false, failure\n            end\n\n            local cond ---@type boolean\n            local left_ok, right_ok, right_result = pick(cond, \"left-ok\", \"left-err\"), pick(cond, 1, \"right-err\")\n\n            if not left_ok then\n                error(\"left failed\")\n            end\n            a = right_result\n\n            if not right_ok then\n                error(right_result)\n            end\n            b = right_result\n            ",
+    "expected": [
+      [
+        "a",
+        "integer|string"
+      ],
+      [
+        "b",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_late_discriminant_rebind_does_not_affect_prior_narrowing",
+    "source": "\n            ---@generic T, E\n            ---@param ok boolean\n            ---@param success T\n            ---@param failure E\n            ---@return boolean\n            ---@return T|E\n            ---@return_overload true, T\n            ---@return_overload false, E\n            local function pick(ok, success, failure)\n                if ok then\n                    return true, success\n                end\n                return false, failure\n            end\n\n            local cond ---@type boolean\n            local ok, result = pick(cond, 1, \"error\")\n\n            if not ok then\n                error(result)\n            end\n\n            a = result\n            ok = cond\n            ",
+    "expected": [
+      [
+        "a",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_branch_reassign_should_not_override_join_mapping",
+    "source": "\n            ---@generic T, E\n            ---@param ok boolean\n            ---@param success T\n            ---@param failure E\n            ---@return boolean\n            ---@return T|E\n            ---@return_overload true, T\n            ---@return_overload false, E\n            local function pick(ok, success, failure)\n                if ok then\n                    return true, success\n                end\n                return false, failure\n            end\n\n            local cond ---@type boolean\n            local branch ---@type boolean\n\n            local ok, result = pick(cond, 1, \"left-err\")\n            if branch then\n                ok, result = pick(cond, \"branch-ok\", false)\n            end\n\n            if not ok then\n                error(result)\n            end\n\n            a = result\n            ",
+    "expected": [
+      [
+        "a",
+        "integer|string"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_direct_discriminant_rebind_after_join_breaks_correlation",
+    "source": "\n            ---@generic T, E\n            ---@param ok boolean\n            ---@param success T\n            ---@param failure E\n            ---@return boolean\n            ---@return T|E\n            ---@return_overload true, T\n            ---@return_overload false, E\n            local function pick(ok, success, failure)\n                if ok then\n                    return true, success\n                end\n                return false, failure\n            end\n\n            local cond ---@type boolean\n            local branch ---@type boolean\n            local ok, result = pick(cond, 1, \"err\")\n\n            if branch then\n                local noop = 1\n            end\n\n            ok = true\n\n            if not ok then\n                error(result)\n            end\n\n            after_guard = result\n            ",
+    "expected": [
+      [
+        "after_guard",
+        "integer|string"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_uncorrelated_later_guard_keeps_prior_narrowing",
+    "source": "\n            ---@generic T, E\n            ---@param ok boolean\n            ---@param success T\n            ---@param failure E\n            ---@return boolean\n            ---@return T|E\n            ---@return_overload true, T\n            ---@return_overload false, E\n            local function pick(ok, success, failure)\n                if ok then\n                    return true, success\n                end\n                return false, failure\n            end\n\n            local cond ---@type boolean\n            local ok, result = pick(cond, 1, \"err\")\n\n            if not ok then\n                error(result)\n            end\n\n            ok = cond\n\n            if not ok then\n                error(result)\n            end\n\n            narrowed = result\n            ",
+    "expected": [
+      [
+        "narrowed",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_unmatched_discriminant_call_keeps_target_wide",
+    "source": "\n            ---@param ok boolean\n            ---@return boolean\n            ---@return integer|string\n            ---@return_overload true, integer\n            ---@return_overload false, string\n            local function pick(ok)\n                if ok then\n                    return true, 1\n                end\n                return false, \"err\"\n            end\n\n            ---@param ok boolean\n            ---@return boolean\n            local function bounce(ok)\n                return ok\n            end\n\n            local cond ---@type boolean\n            local other ---@type boolean\n            local branch ---@type boolean\n            local ok, result = pick(cond)\n\n            if branch then\n                ok = bounce(other)\n            end\n\n            if not ok then\n                error(result)\n            end\n\n            after_guard = result\n            ",
+    "expected": [
+      [
+        "after_guard",
+        "integer|string"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_reassign_from_fresh_call_ignores_prior_guard",
+    "source": "\n            ---@generic T, E\n            ---@param ok boolean\n            ---@param success T\n            ---@param failure E\n            ---@return boolean\n            ---@return T|E\n            ---@return_overload true, T\n            ---@return_overload false, E\n            local function pick(ok, success, failure)\n                if ok then\n                    return true, success\n                end\n                return false, failure\n            end\n\n            local cond ---@type boolean\n            local branch ---@type boolean\n            local ok, result = pick(cond, 1, \"err\")\n\n            if not ok then\n                error(result)\n            end\n\n            if branch then\n                ok, result = pick(cond, \"x\", 2)\n                narrowed = result\n            end\n            ",
+    "expected": [
+      [
+        "narrowed",
+        "integer|string"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_flow_test.rs:test_return_overload_branch_reassign_to_different_call_narrows_alternate_matching_root",
+    "source": "\n            ---@param ok boolean\n            ---@return \"left_ok\"|\"left_err\"\n            ---@return integer|string\n            ---@return_overload \"left_ok\", integer\n            ---@return_overload \"left_err\", string\n            local function pick_left(ok)\n                if ok then\n                    return \"left_ok\", 1\n                end\n                return \"left_err\", \"err\"\n            end\n\n            ---@param ok boolean\n            ---@return \"right_ok\"|\"right_err\"\n            ---@return boolean|table\n            ---@return_overload \"right_ok\", boolean\n            ---@return_overload \"right_err\", table\n            local function pick_right(ok)\n                if ok then\n                    return \"right_ok\", true\n                end\n                return \"right_err\", {}\n            end\n\n            local cond ---@type boolean\n            local branch ---@type boolean\n            local tag, result = pick_left(cond)\n\n            if branch then\n                tag, result = pick_right(cond)\n            end\n\n            if tag == \"right_ok\" then\n                narrowed = result\n            end\n            ",
+    "expected": [
+      [
+        "narrowed",
+        "boolean"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_generic_test.rs:test_return_overload_variadic_tpl_tail_pads_missing_slots_with_nil",
+    "source": "\n            ---@generic T, R\n            ---@param f fun(...: T...): R...\n            ---@param ... T...\n            ---@return_overload true, R...\n            ---@return_overload false, string\n            local function wrap(f, ...)\n                return true, f(...)\n            end\n\n            ---@param n integer\n            ---@return integer, string, boolean\n            local function produce(n)\n                return n, tostring(n), n > 0\n            end\n\n            ok, first, second, third = wrap(produce, 1)\n            ",
+    "expected": [
+      [
+        "third",
+        "boolean|nil"
+      ]
+    ]
+  },
+  {
+    "id": "return_overload_generic_test.rs:test_return_overload_fallback_docs_keep_trailing_nil_slots",
+    "source": "\n            ---@return boolean\n            ---@return_overload true, integer\n            local function maybe_value()\n            end\n\n            status, value = maybe_value()\n            ",
+    "expected": [
+      [
+        "status",
+        "boolean"
+      ],
+      [
+        "value",
+        "integer|nil"
+      ]
+    ]
+  }
+]
