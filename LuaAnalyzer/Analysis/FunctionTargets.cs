@@ -29,11 +29,11 @@ public sealed partial class SemanticBuilder
                 case ClosureExpr:
                     return member == null ? (model, expr.Start) : null;
                 case RequireCallExpr:
-                    if (SemanticModel.ReadRequireModule(expr) is not string module || workspace.FindModule(module)?.Model is not { } imported ||
-                        imported.SyntaxTree.Root.FirstChild(Block)?.ChildrenOfKind(ReturnStat).ToArray() is not [var ret]) return null;
+                    if (model.Builder.ShadowsRequire(expr) || SemanticModel.ReadRequireModule(expr) is not string module || workspace.FindModule(module)?.Model is not { } imported ||
+                        imported.Builder.SingleExport() is not { } exported) return null;
                     model = imported;
-                    before = ret.Start;
-                    expr = Operands(ret).FirstOrDefault();
+                    before = exported.Start;
+                    expr = exported;
                     break;
                 case IndexExpr:
                     if (member != null || ExportKey(expr) is not { } key) return null;

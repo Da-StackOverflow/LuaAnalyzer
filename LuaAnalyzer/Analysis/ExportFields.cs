@@ -281,7 +281,7 @@ public sealed partial class SemanticBuilder
             var write = IsFieldWrite(index) || index.Parent?.SyntaxKind == FuncStat;
             var field = MemberToken(key).Name;
             ObjectType surface;
-            if (imported?.SyntaxKind == RequireCallExpr && SemanticModel.ReadRequireModule(imported) is { } module &&
+            if (imported?.SyntaxKind == RequireCallExpr && !ShadowsRequire(imported) && SemanticModel.ReadRequireModule(imported) is { } module &&
                 _workspace?.FindModule(module)?.ExportType is ObjectType export)
             {
                 surface = export;

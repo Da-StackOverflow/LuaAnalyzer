@@ -85,7 +85,7 @@ internal sealed class RequireIndex
         if(fields.Length!=1) return false;
         var fn=Values(fields[0]).LastOrDefault();
         if(Returned(fn) is not {SyntaxKind:RequireCallExpr} call || call.FirstChild(CallArgList) is not { } args ||
-           model.ResolveNameAt(call.Start) is {Kind:SymbolKind.Local or SymbolKind.Param}) return false;
+           model.Builder.ShadowsRequire(call)) return false;
         var key=fn.FirstChild(ParamList)?.ChildrenOfKind(ParamName).Skip(1).FirstOrDefault();
         return key!=null && Values(args).ToArray() is [{SyntaxKind:NameExpr} arg] && Name(arg)==Name(key)
             && model.ResolveNameAt(arg.Start) is not {Kind:SymbolKind.Local};
@@ -157,10 +157,11 @@ internal sealed class RequireIndex
                 if(symbol?.Kind!=SymbolKind.Local || symbol.Syntax?.Parent is not {SyntaxKind:LocalStat} local ||
                     local.ChildrenOfKind(LocalName).Count()!=1 || Values(local).ToArray() is not [var rhs]) return module;
                 if(block.DescendantsAndSelf().Any(n=>n.SyntaxKind==AssignStat && n.Start>local.Start && n.Start<ret.Start &&
-                    Values(n).FirstOrDefault() is {SyntaxKind:NameExpr} lhs && Name(lhs)==symbol.Name)) return module;
+                    Values(n).TakeWhile(lhs => lhs.Start < n.FirstToken(TkAssign)?.Start).Any(lhs =>
+                        lhs.SyntaxKind == NameExpr && module.Model.ResolveNameAt(lhs.Start) == symbol))) return module;
                 value=Unwrap(rhs);
             }
-            if(value?.SyntaxKind!=RequireCallExpr || module.Model.ResolveNameAt(value.Start) is {Kind:SymbolKind.Local or SymbolKind.Param} ||
+            if(value?.SyntaxKind!=RequireCallExpr || module.Model.Builder.ShadowsRequire(value) ||
                SemanticModel.ReadRequireModule(value) is not { } path || workspace.FindModule(path) is not { } next) return module;
             module=next;
         }
@@ -178,19 +179,7 @@ internal sealed class RequireIndex
         var root=index;
         while(root.Parent!=null) root=root.Parent;
         if(ReferenceEquals(root.Green,loader.File.Model.SyntaxTree.Root.Green) && index.Start<=loader.Start) return null;
-        if(workspace.FindModule(key,allowPathFallback:false) is { } direct) return direct;
-        // Rust compares ASCII case only and requires a complete module segment.
-        static bool Matches(string name,string suffix)
-        {
-            int start=name.Length-suffix.Length;
-            if(start<0 || start>0 && (start==1 || name[start-1]!='.')) return false;
-            static char Fold(char c)=>c is >= 'A' and <= 'Z' ? (char)(c+32) : c;
-            for(int i=0;i<suffix.Length;i++)
-                if(Fold(name[start+i])!=Fold(suffix[i])) return false;
-            return true;
-        }
-        return workspace.Files.Where(f=>Matches(f.ModuleName,key))
-            .OrderBy(f=>f.ModuleName.Count(c=>c=='.'))
-            .ThenBy(f=>f.ModuleName,StringComparer.Ordinal).FirstOrDefault() ?? workspace.FindModule(key);
+        // Dynamic imports must honor the same mapping priority, strict mode and package boundaries.
+        return workspace.FindModule(key);
     }
 }

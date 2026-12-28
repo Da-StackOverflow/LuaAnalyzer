@@ -40,7 +40,8 @@ public sealed partial class SemanticBuilder
         var name = member ? Operands(callee).FirstOrDefault() : callee;
         if (name?.SyntaxKind != NameExpr ||
             VisibleDeclaration(name) is not { Type: ModuleType module } symbol || (caller.ContainsKey(symbol) && !_receivers.ContainsKey(symbol)) ||
-            _workspace.FindModule(module.ModuleName)?.Model is not { } model || model.SyntaxTree == _tree ||
+            _workspace.FindModule(module.ModuleName) is not { } entry ||
+            RequireIndex.ForwardedOwner(_workspace, entry)?.Model is not { } model || model.SyntaxTree == _tree ||
             call.FirstChild(CallArgList) is not { } list) return;
         var visited = new HashSet<LuaSyntaxTree> { _tree };
         var pending = new Queue<SemanticModel>();
@@ -53,7 +54,7 @@ public sealed partial class SemanticBuilder
             {
                 if (current.Builder.ReachableModuleReturns?.Contains(ret.Start) == false) continue;
                 var expr = Operands(ret).FirstOrDefault();
-                if (expr?.SyntaxKind == RequireCallExpr && SemanticModel.ReadRequireModule(expr) is { } next &&
+                if (expr?.SyntaxKind == RequireCallExpr && !current.Builder.ShadowsRequire(expr) && SemanticModel.ReadRequireModule(expr) is { } next &&
                     _workspace.FindModule(next)?.Model is { } forwarded) pending.Enqueue(forwarded);
                 else returns.Add((current.SyntaxTree,ret));
             }

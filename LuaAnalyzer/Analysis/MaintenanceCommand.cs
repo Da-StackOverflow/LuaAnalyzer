@@ -51,6 +51,7 @@ public static class MaintenanceCommand
         }
         var runtime=Group("runtime",lists:"requirePattern requireLikeFunction extensions nonstandardSymbol",strings:"version");
         runtime["version"]["default"]="LuaLatest";
+        Group("strict", "requirePath")["requirePath"]["default"] = false;
         runtime["requirePattern"]["default"]=JsonSerializer.SerializeToNode(Emmyrc.Default.RequirePattern);
         runtime["special"]=new JsonObject { ["type"]="object",["additionalProperties"]=new JsonObject { ["type"]="string" } };
         var diag=Group("diagnostics","enable","disable enables globals globalsRegex");

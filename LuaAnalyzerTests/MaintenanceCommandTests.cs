@@ -7,6 +7,7 @@ public class MaintenanceCommandTests
 {
     [Theory]
     [InlineData("runtime","requirePattern","array")]
+    [InlineData("strict","requirePath","boolean")]
     [InlineData("completion","enable","boolean")]
     [InlineData("workspace","moduleMap","array")]
     [InlineData("diagnostics","severity","object")]

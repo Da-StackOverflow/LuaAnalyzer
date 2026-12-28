@@ -21,6 +21,15 @@ public sealed class Workspace
     public IReadOnlyList<SemanticDiagnostic> Diagnostics { get; private set; } = [];
 
     private readonly List<LuaFile> _files = [];
+    private readonly System.Text.RegularExpressions.Regex[] _extractPatterns;
+    private readonly Dictionary<string, HashSet<LuaFile>> _candidates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, HashSet<LuaFile>> _suffixes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, HashSet<LuaFile>> _pathLeaves = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, LuaFile> _lookups = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _extensions;
+    private readonly string[] _extractionRoots;
+    private bool _indexChanged = true;
+    private readonly Dictionary<LuaFile, SyntaxNode[]> _importSites = [];
     private readonly Dictionary<string, LuaFile> _byPath = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, LuaFile> _byModule = new(StringComparer.OrdinalIgnoreCase);
 
@@ -33,7 +42,19 @@ public sealed class Workspace
         _libraries = (libraryRoots ?? []).Select(NormalizeDir).Where(s => s.Length > 0).OrderByDescending(s => s.Length).ToArray();
         Config = emmyrc ?? Emmyrc.Default;
         Roots = (roots ?? []).Select(NormalizeDir).Where(d => d.Length > 0).ToArray();
-        Patterns = (patterns ?? Config.RequirePattern).ToArray();
+        var extensions = Config.Extensions.Select(e => e.TrimStart('*', '.')).Append("lua")
+            .Where(e => e.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        _extensions = extensions.Select(e => "." + e).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _extractionRoots = Roots.OrderByDescending(r => r.Length).ToArray();
+        var configured = (patterns ?? Config.RequirePattern).Select(p => p.Replace('\\', '/'))
+            .Where(p => p.Contains('?')).ToArray();
+        Patterns = configured.Concat(extensions.Select(e => "?." + e))
+            .Concat(extensions.Where(e => configured.Length == 0 || configured.Contains("?/init.lua"))
+                .Select(e => "?/init." + e)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        _extractPatterns = Patterns.OrderByDescending(p => p.Length).Select(p => new System.Text.RegularExpressions.Regex(
+            "^" + System.Text.RegularExpressions.Regex.Escape(p).Replace(@"\?", "(.*)") + "$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+            System.Text.RegularExpressions.RegexOptions.NonBacktracking)).ToArray();
         ParserConfig = parserConfig ?? Config.CreateParserConfig();
     }
 
@@ -144,8 +165,10 @@ public sealed class Workspace
             return;
         }
 
-        foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
-            .Where(f => Config.Extensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)))
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.ReparsePoint };
+        foreach (var file in Directory.EnumerateFiles(dir, "*", options)
+            .Where(f => _extensions.Contains(Path.GetExtension(f))).Order(StringComparer.OrdinalIgnoreCase))
         {
             var full = NormalizePath(file);
             var entry = EntryFor(full);
@@ -162,7 +185,8 @@ public sealed class Workspace
 
     private Dictionary<LuaFile, LuaFile[]> _previousImports;
     private static bool HasDeclarations(LuaFile file) => file.Model.Classes.Count > 0 ||
-        file.Model.Aliases.Count > 0 || file.Model.Enums.Count > 0;
+        file.Model.Aliases.Count > 0 || file.Model.Enums.Count > 0 ||
+        file.Model.RootScope.Symbols.Any(s => s.Kind == SymbolKind.Global);
 
     internal RequireIndex DynamicImports { get; private set; }
     public void Analyze() => AnalyzeCore(null);
@@ -211,24 +235,40 @@ public sealed class Workspace
         }
     }
 
-    private void AnalyzeCore(string changedPath)
+    private LuaFile[] ResolveImportSites(LuaFile file)
     {
-        var globals = new GlobalSymbolTable();
-        StdLib.Register(globals, Config.RuntimeVersion);
-        foreach (var file in _files)
+        if (!_importSites.TryGetValue(file, out var sites))
+            _importSites[file] = sites = file.Model.SyntaxTree.Root.DescendantsAndSelf()
+                .Where(n => n.SyntaxKind is LuaSyntaxKind.RequireCallExpr or LuaSyntaxKind.DocTagModule or LuaSyntaxKind.IndexExpr)
+                .ToArray();
+        LuaFile Resolve(SyntaxNode node)
         {
-            globals.AddFrom(file.Model, file.Path);
+            if (node.SyntaxKind == LuaSyntaxKind.IndexExpr)
+                return DynamicImports.Resolve(this, node, x => file.Model.ResolveNameAt(x.Start) is { Kind: SymbolKind.Local or SymbolKind.Param });
+            if (node.SyntaxKind == LuaSyntaxKind.DocTagModule) return FindModule(AnnotationModule(node));
+            return file.Model.Builder.ShadowsRequire(node) ? null : FindModule(SemanticModel.ReadRequireModule(node));
         }
+        return sites.Select(Resolve).ToArray();
+    }
 
-        Symbols = globals;
-
-        DynamicImports=new RequireIndex(_files);
-        var dependencies = _files.ToDictionary(f => f, f => f.Model.SyntaxTree.Root.DescendantsAndSelf()
-            .Where(n => n.SyntaxKind is LuaSyntaxKind.RequireCallExpr or LuaSyntaxKind.DocTagModule or LuaSyntaxKind.IndexExpr)
-            .Select(n => n.SyntaxKind==LuaSyntaxKind.IndexExpr
-                ? DynamicImports.Resolve(this,n,x=>f.Model.ResolveNameAt(x.Start) is {Kind:SymbolKind.Local or SymbolKind.Param})
-                : (n.SyntaxKind==LuaSyntaxKind.DocTagModule ? AnnotationModule(n) : SemanticModel.ReadRequireModule(n)) is { } module ? FindModule(module) : null)
-            .Where(d => d != null).Distinct().ToArray());
+    private void AnalyzeCore(IReadOnlySet<string> changedPaths)
+    {
+        if (!_indexChanged && changedPaths is { Count: 0 }) return;
+        var rebuildGlobals = changedPaths == null || _previousImports == null ||
+            _previousImports.Keys.Where(f => !_byPath.TryGetValue(f.Path, out var current) || current != f).Any(HasDeclarations) ||
+            _files.Any(f => (!_previousImports.ContainsKey(f) || changedPaths.Contains(f.Path)) && HasDeclarations(f));
+        if (rebuildGlobals)
+        {
+            var globals = new GlobalSymbolTable();
+            StdLib.Register(globals, Config.RuntimeVersion);
+            foreach (var file in _files) globals.AddFrom(file.Model, file.Path);
+            Symbols = globals;
+        }
+        if (_indexChanged || changedPaths == null) DynamicImports = new RequireIndex(_files);
+        // Keep unresolved positions in the snapshot: two sites can change targets
+        // even if the set of imported files stays identical.
+        var snapshot = _files.ToDictionary(f => f, ResolveImportSites);
+        var dependencies = snapshot.ToDictionary(p => p.Key, p => p.Value.Where(d => d != null).Distinct().ToArray());
         var reverse = _files.ToDictionary(f => f, _ => new List<LuaFile>());
         foreach (var (file, imports) in dependencies)
         {
@@ -238,14 +278,12 @@ public sealed class Workspace
         // Compare resolved file identities, not just names: removal, replacement and
         // a newly preferred root can all redirect an otherwise unchanged import.
         var dirty = new HashSet<LuaFile>();
-        if (changedPath == null || _previousImports == null ||
-            _previousImports.Keys.Except(dependencies.Keys).Any(HasDeclarations) ||
-            dependencies.Keys.Except(_previousImports.Keys).Any(HasDeclarations))
+        if (rebuildGlobals)
             dirty.UnionWith(_files);
         else
         {
-            foreach (var (file, imports) in dependencies)
-                if (SamePath(file.Path, changedPath) || !_previousImports.TryGetValue(file, out var prior) ||
+            foreach (var (file, imports) in snapshot)
+                if (changedPaths.Contains(file.Path) || !_previousImports.TryGetValue(file, out var prior) ||
                     !prior.SequenceEqual(imports)) dirty.Add(file);
             var affected = new Queue<LuaFile>(dirty);
             while (affected.TryDequeue(out var changed))
@@ -283,32 +321,49 @@ public sealed class Workspace
 
         // Each model already applied its file overrides and scoped suppressions.
         Diagnostics = allDiagnostics.ToArray();
-        _previousImports = dependencies;
+        _previousImports = snapshot;
+        _indexChanged = false;
     }
 
-    public void AnalyzeFile(string path) => AnalyzeCore(NormalizePath(path));
+    public void AnalyzeFile(string path) => AnalyzeFiles([path]);
 
-    public LuaFile FindModule(string modulePath) => FindModule(modulePath,true);
-
-    internal LuaFile FindModule(string modulePath,bool allowPathFallback)
+    public void AnalyzeFiles(IEnumerable<string> paths)
     {
-        if (string.IsNullOrEmpty(modulePath)) return null;
+        ArgumentNullException.ThrowIfNull(paths);
+        AnalyzeCore(paths.Select(NormalizePath).ToHashSet(StringComparer.OrdinalIgnoreCase));
+    }
+
+    public LuaFile FindModule(string modulePath)
+    {
+        if (string.IsNullOrWhiteSpace(modulePath)) return null;
         var key = NormalizeModule(modulePath);
         if (key.Length == 0) return null;
 
-        foreach (var candidate in ExpandModuleCandidates(key).Distinct(StringComparer.OrdinalIgnoreCase))
+        if (_byModule.TryGetValue(key, out var exact)) return exact;
+        if (_lookups.TryGetValue(key, out var cached)) return cached;
+        var mapped = RewriteModule(key);
+        if (mapped.Length == 0 || string.Equals(mapped, key, StringComparison.OrdinalIgnoreCase)) mapped = null;
+        if (mapped != null && _byModule.TryGetValue(mapped, out var rewritten)) return rewritten;
+        if (Config.StrictRequirePath) return null;
+        // Explicit rewrites precede fuzzy lookup. Cache misses as well as hits until the index changes.
+        LuaFile Fallback(string name)
         {
-            if (_byModule.TryGetValue(candidate, out var file))
+            if (name == null) return null;
+            if (_suffixes.TryGetValue(Leaf(name), out var bucket))
             {
-                return file;
+                var best = bucket.Where(f => f.ModuleName.EndsWith("." + name, StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(f => f.ModuleName.Count(c => c == '.')).ThenBy(f => f.ModuleName, StringComparer.Ordinal).FirstOrDefault();
+                if (best != null) return _byModule[best.ModuleName];
             }
-
-            if (allowPathFallback && SelectModule(candidate,
-                _files.Where(existing => MatchesPathPattern(existing.Path, candidate))) is { } match)
-                return match;
+            var path = name.Replace('.', '/');
+            var candidates = Patterns.Select(pattern => Path.GetFileName(pattern.Replace("?", path)))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Where(_pathLeaves.ContainsKey)
+                .SelectMany(leaf => _pathLeaves[leaf]).Distinct().Where(f => MatchesPathPattern(f.Path, name));
+            return SelectModule(name, candidates);
         }
-
-        return null;
+        var result = Fallback(mapped) ?? Fallback(key);
+        if (_lookups.Count >= 8192) _lookups.Clear();
+        return _lookups[key] = result;
     }
 
     public LuaFile FindFile(string path)
@@ -343,23 +398,24 @@ public sealed class Workspace
     {
         var full = NormalizePath(path);
         var library = LibraryOf(full);
-        foreach (var root in library == null ? Roots : new[] { library })
+        foreach (var root in library == null ? _extractionRoots : new[] { library })
         {
             if (full.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase))
             {
                 var relative = full[root.Length..].TrimStart('/', '\\').Replace('\\', '/');
                 var rootName = Path.GetFileName(root.TrimEnd('/', '\\'));
+                // Prefer the normalized module name. Legacy rules with a path separator
+                // may also target the raw relative path or the workspace folder name.
+                var extracted = PathToModule(relative);
+                var rewritten = RewriteModule(extracted);
+                if (rewritten != extracted || Config.ModuleMap.Count == 0) return rewritten;
                 var mapped = Config.ApplyModuleMap(rootName + "/" + relative);
-                if (mapped == rootName + "/" + relative)
-                {
-                    mapped = Config.ApplyModuleMap(relative);
-                }
-
-                return PathToModule(mapped);
+                if (mapped == rootName + "/" + relative) mapped = Config.ApplyModuleMap(relative);
+                return mapped == relative ? extracted : PathToModule(mapped);
             }
         }
 
-        return PathToModule(Path.GetFileName(full));
+        return RewriteModule(PathToModule(Path.GetFileName(full)));
     }
 
     internal static string AnnotationModule(SyntaxNode node) =>
@@ -368,9 +424,8 @@ public sealed class Workspace
     private void RefreshModule(string key)
     {
         if (key.Length == 0) return;
-        var candidates = _files.Where(f => key.Equals(f.ModuleName, StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (candidates.Length == 0) { _byModule.Remove(key); return; }
-        _byModule[key] = SelectModule(key, candidates);
+        if (!_candidates.TryGetValue(key, out var candidates)) { _byModule.Remove(key); return; }
+        _byModule[key] = candidates.Count == 1 ? candidates.First() : SelectModule(key, candidates);
     }
 
     private LuaFile SelectModule(string key, IEnumerable<LuaFile> candidates)
@@ -395,26 +450,52 @@ public sealed class Workspace
     {
         if (!_byPath.Remove(NormalizePath(path), out var file)) return false;
         _files.Remove(file);
-        RefreshModule(file.ModuleName);
+        UpdateIndex(file, false);
         return true;
     }
 
     private void Upsert(LuaFile file)
     {
-        RemoveFile(file.Path);
-        _files.Add(file);
+        if (_byPath.TryGetValue(file.Path, out var old))
+        {
+            _files[_files.IndexOf(old)] = file;
+            UpdateIndex(old, false);
+        }
+        else _files.Add(file);
         _byPath[file.Path] = file;
-        if (file.ModuleName.Length > 0 && !_byModule.TryAdd(file.ModuleName, file)) RefreshModule(file.ModuleName);
+        UpdateIndex(file, true);
     }
 
-    private IEnumerable<string> ExpandModuleCandidates(string modulePath)
+    private static string Leaf(string name) => name[(name.LastIndexOf('.') + 1)..];
+
+    private void UpdateIndex(LuaFile file, bool add)
     {
-        yield return modulePath;
-        foreach (var pattern in Patterns)
+        _lookups.Clear();
+        _indexChanged = true;
+        if (!add) _importSites.Remove(file);
+        Update(_pathLeaves, Path.GetFileName(file.Path));
+        if (file.ModuleName.Length == 0) return;
+        void Update(Dictionary<string, HashSet<LuaFile>> index, string name)
         {
-            var replaced = pattern.Replace("?", modulePath.Replace('.', '/'));
-            yield return PathToModule(replaced);
+            if (add)
+            {
+                if (!index.TryGetValue(name, out var entries)) index[name] = entries = [];
+                entries.Add(file);
+            }
+            else if (index.TryGetValue(name, out var existing) && existing.Remove(file) && existing.Count == 0)
+                index.Remove(name);
         }
+        Update(_candidates, file.ModuleName);
+        // A package's directory name is a mandatory namespace, not a fuzzy prefix.
+        if (EntryFor(file.Path) is not { } entry || SamePath(entry.Directory, entry.LibraryRoot))
+            Update(_suffixes, Leaf(file.ModuleName));
+        RefreshModule(file.ModuleName);
+    }
+
+    private string RewriteModule(string name)
+    {
+        foreach (var rule in Config.ModuleMap) name = rule.Pattern.Replace(name, rule.Replace);
+        return NormalizeModule(name);
     }
 
     private bool MatchesPathPattern(string filePath, string modulePath)
@@ -440,18 +521,16 @@ public sealed class Workspace
         return false;
     }
 
-    private static string PathToModule(string relative)
+    private string PathToModule(string relative)
     {
         var value = relative.Replace('\\', '/');
-        foreach (var suffix in new[] { "/init.lua", ".lua" })
+        foreach (var pattern in _extractPatterns)
         {
-            if (value.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-            {
-                value = value[..^suffix.Length];
-            }
+            var match = pattern.Match(value);
+            if (match.Success && match.Groups[1].Length > 0)
+                return NormalizeModule(match.Groups[1].Value);
         }
-
-        return NormalizeModule(value.Replace('/', '.'));
+        return NormalizeModule(value);
     }
 
     private static string NormalizeModule(string module) =>
@@ -465,9 +544,17 @@ public sealed class Workspace
         }
 
         var normalized = path.Replace('\\', '/');
-        if (normalized.StartsWith("/proj/", StringComparison.Ordinal) || normalized == "/proj")
+        // Virtual rooted paths must not acquire the current Windows drive letter.
+        if (normalized.StartsWith('/') && !normalized.StartsWith("//", StringComparison.Ordinal))
         {
-            return normalized;
+            var parts = new List<string>();
+            foreach (var part in normalized.Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (part == ".") continue;
+                if (part == "..") { if (parts.Count > 0) parts.RemoveAt(parts.Count - 1); }
+                else parts.Add(part);
+            }
+            return "/" + string.Join('/', parts);
         }
 
         try

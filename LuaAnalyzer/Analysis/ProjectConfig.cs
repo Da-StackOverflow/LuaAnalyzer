@@ -146,6 +146,7 @@ public static class ProjectConfig
             AutoRequireNamingConvention = Get("completion", "autoRequireNamingConvention")?.GetValue<string>() ?? "keep",
             AutoRequireFunction = Get("completion", "autoRequireFunction")?.GetValue<string>() ?? "require",
             AutoRequireSeparator = Get("completion", "autoRequireSeparator")?.GetValue<string>() ?? ".",
+            StrictRequirePath = Get("strict", "requirePath")?.GetValue<bool>() ?? false,
             RequirePattern = List("runtime", "requirePattern", defaults.RequirePattern.ToArray()),
             Extensions = List("runtime", "extensions").Select(s => "." + s.TrimStart('*', '.')).Append(".lua").Distinct().ToArray(),
             DiagnosticsEnabled = Get("diagnostics", "enable")?.GetValue<bool>() ?? true,

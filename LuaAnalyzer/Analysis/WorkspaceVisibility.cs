@@ -11,8 +11,19 @@ public sealed partial class SemanticBuilder
     internal bool HasModuleReturn { get; private set; }
     internal SyntaxNode SingleExport()
     {
-        var returns = OwnReturns(_tree.Root).Take(2).ToArray();
-        return returns.Length == 1 ? Operands(returns[0]).FirstOrDefault() : null;
+        SyntaxNode first = null;
+        Symbol binding = null;
+        foreach (var ret in OwnReturns(_tree.Root))
+        {
+            if (ReachableModuleReturns?.Contains(ret.Start) == false) continue;
+            var value = Operands(ret).FirstOrDefault();
+            if (value == null) return null;
+            var owner = value.SyntaxKind == NameExpr ? VisibleDeclaration(value) : null;
+            if (first != null && (owner == null || owner != binding)) return null;
+            first ??= value;
+            binding = owner;
+        }
+        return first;
     }
     internal bool CanImport(Workspace workspace, string source, string target) =>
         !_hiddenModule && (!_internalModule || workspace.LibraryOf(source) == workspace.LibraryOf(target));
@@ -30,7 +41,7 @@ public sealed partial class SemanticBuilder
         }
         foreach (var ret in OwnReturns(_tree.Root))
         {
-            if (Operands(ret).FirstOrDefault() is not { } value) continue;
+            if (ReachableModuleReturns?.Contains(ret.Start) == false || Operands(ret).FirstOrDefault() is not { } value) continue;
             HasModuleReturn = true;
             var owner = value.SyntaxKind == NameExpr ? VisibleDeclaration(value)?.Syntax?.Parent : ret;
             _internalModule = owner != null && FindLeadingDocs(owner).SelectMany(c => c.ChildrenOfKind(DocTagVisibility))
@@ -58,7 +69,7 @@ public sealed partial class SemanticBuilder
         foreach (var call in _tree.Root.DescendantsAndSelf().Where(n => n.SyntaxKind == RequireCallExpr))
         {
             var arg = call.FirstChild(CallArgList)?.ChildNodes().FirstOrDefault(n => IsExpr(n.SyntaxKind)) ?? call.FirstChild(LiteralExpr);
-            if (arg?.SyntaxKind != LiteralExpr || SemanticModel.ReadRequireModule(call) is not { } module) continue;
+            if (arg == null || ShadowsRequire(call) || SemanticModel.ReadRequireModule(call) is not { } module) continue;
             var target = _workspace.FindModule(module);
             if (target == null)
             {

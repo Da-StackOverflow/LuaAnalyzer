@@ -130,8 +130,7 @@ public sealed partial class SemanticBuilder
                     CheckAssignmentShape(node);
                     break;
                 case RequireCallExpr when node.Parent?.SyntaxKind is not (IndexExpr or SafeIndexExpr):
-                    var first = node.FirstChild(CallArgList)?.ChildNodes().FirstOrDefault(c => IsExpr(c.SyntaxKind));
-                    if (first != null && first.SyntaxKind != LiteralExpr) break;
+                    if (ShadowsRequire(node)) break;
                     var module = SemanticModel.ReadRequireModule(node);
                     if (module == null) break;
                     SyntaxNode nearest = null;

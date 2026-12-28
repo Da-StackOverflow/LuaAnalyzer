@@ -19,6 +19,21 @@ public class PackageWorkspaceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("luau")]
+    [InlineData(".luau")]
+    [InlineData("*.luau")]
+    public void ExtensionDiscoveryAndInitUseSamePatterns(string extension)
+    {
+        Put("lib/data/init.luau", "return {x=42}");
+        Put("main.lua", "local m=require('lib.data') local x=m.x");
+        Put("skip.txt");
+        var ws = Workspace.OpenProject(root.FullName, new Emmyrc { Extensions = [extension] });
+        ws.Analyze();
+        Assert.Equal(2, ws.Files.Count);
+        Assert.Equal("integer", ws.FindModule("main").Model.FindSymbol("x").Type.DisplayName);
+    }
+
+    [Theory]
     [InlineData("deps/game")]
     [InlineData("${workspaceFolder}/deps/game")]
     [InlineData("{workspaceFolder}/deps/game")]

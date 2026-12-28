@@ -77,8 +77,11 @@ public sealed class SemanticModel
     public static string ReadRequireModule(SyntaxNode call)
     {
         var argList = call.FirstChild(LuaSyntaxKind.CallArgList);
-        SyntaxNode literal = argList?.FirstChild(LuaSyntaxKind.LiteralExpr)
-                              ?? call.ChildNodes().FirstOrDefault(n => n.SyntaxKind == LuaSyntaxKind.LiteralExpr);
+        var literal = argList == null ? call.FirstChild(LuaSyntaxKind.LiteralExpr)
+            : argList.ChildNodes().FirstOrDefault(n => IsExpression(n.SyntaxKind));
+        while (literal?.SyntaxKind == LuaSyntaxKind.ParenExpr)
+            literal = literal.ChildNodes().FirstOrDefault(n => IsExpression(n.SyntaxKind));
+        if (literal?.SyntaxKind != LuaSyntaxKind.LiteralExpr) return null;
         var token = literal?.ChildTokens()
             .FirstOrDefault(t => t.TokenKind is LuaTokenKind.TkString or LuaTokenKind.TkLongString);
         if (token is null)
@@ -1287,7 +1290,7 @@ public sealed partial class SemanticBuilder
             return LuaType.String;
         }
 
-        if (expr.SyntaxKind == LuaSyntaxKind.RequireCallExpr)
+        if (expr.SyntaxKind == LuaSyntaxKind.RequireCallExpr && !ShadowsRequire(expr))
         {
             return InferRequire(expr);
         }
@@ -1317,7 +1320,7 @@ public sealed partial class SemanticBuilder
             var values = CollectAssignValues(node);
             for (var i = 0; i < names.Count && i < values.Count; i++)
             {
-                if (values[i].SyntaxKind != LuaSyntaxKind.RequireCallExpr)
+                if (values[i].SyntaxKind != LuaSyntaxKind.RequireCallExpr || ShadowsRequire(values[i]))
                 {
                     continue;
                 }
@@ -1329,7 +1332,8 @@ public sealed partial class SemanticBuilder
                 }
 
                 var type = InferRequire(values[i]);
-                var symbol = scope.Lookup(name);
+                var symbol = _root.InnermostAt(names[i].Start).Symbols.FirstOrDefault(s =>
+                    s.Kind == SymbolKind.Local && s.Name == name && s.Range.Start == names[i].Start);
                 if (symbol is not null)
                 {
                     symbol.Type = type;
@@ -1342,6 +1346,9 @@ public sealed partial class SemanticBuilder
             RebindRequireLocals(child, scope.InnermostAt(child.Range.Start));
         }
     }
+
+    internal bool ShadowsRequire(SyntaxNode call) => call.FirstChild(LuaSyntaxKind.NameExpr) is { } name &&
+        VisibleDeclaration(name) is { Kind: SymbolKind.Local or SymbolKind.Param };
 
     private LuaType InferRequire(SyntaxNode expr)
     {

@@ -62,6 +62,7 @@ public sealed class Emmyrc
     public IReadOnlyList<string>        PrivateName         { get; init; } = ["m_*", "_*"];
     public string                       Encoding            { get; init; } = "utf-8";
 
+    public bool StrictRequirePath { get; init; }
     public bool AllowContinue { get; init; }
     public bool DiagnosticsEnabled { get; init; } = true;
     public IReadOnlyList<string> RequireLikeFunction { get; init; } = [];

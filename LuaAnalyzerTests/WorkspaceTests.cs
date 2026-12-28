@@ -5,6 +5,95 @@ namespace LuaAnalyzer.Tests;
 public class WorkspaceTests
 {
     [Theory]
+    [InlineData("{}", false)]
+    [InlineData("{\"strict.requirePath\":true}", true)]
+    [InlineData("{\"strict\":{\"requirePath\":true}}", true)]
+    [InlineData("{\"strict\":{\"requirePath\":false}}", false)]
+    public void StrictPathsDisableBothFallbacks(string json, bool strict)
+    {
+        var ws = new Workspace(["/proj"], emmyrc: ProjectConfig.Parse(json));
+        var provider = ws.AddFile("/proj/vendor/net/client.lua", "return 1");
+        Assert.Same(provider, ws.FindModule("vendor/net/client"));
+        Assert.Equal(strict, ws.FindModule("net.client") == null);
+        Assert.Null(ws.FindModule("et.client"));
+        var alias = ws.AddFile("/proj/alt.lua", "return 2", "real");
+        Assert.Equal(strict, ws.FindModule("alt") == null);
+        Assert.Same(alias, ws.FindModule("real"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FuzzyLookupUsesSegmentsThenOrdinalName(bool reverse)
+    {
+        var ws = new Workspace(["/proj"]);
+        string[] names = ["a.deep.lib", "c.lib", "b.lib", "otherlib"];
+        foreach (var name in reverse ? names.Reverse() : names) ws.AddFile("/proj/" + name + ".lua", "return 42", name);
+        Assert.Equal("b.lib", ws.FindModule("lib").ModuleName);
+        ws.RemoveFile("/proj/b.lib.lua");
+        Assert.Equal("c.lib", ws.FindModule("lib").ModuleName);
+        ws.RemoveFile("/proj/c.lib.lua");
+        Assert.Equal("a.deep.lib", ws.FindModule("lib").ModuleName);
+        ws.RemoveFile("/proj/a.deep.lib.lua");
+        Assert.Null(ws.FindModule("lib"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RewritePrioritySurvivesRemovalAndRestoration(bool strict)
+    {
+        var cfg = new Emmyrc { StrictRequirePath = strict, ModuleMap = [new(@"^old\.", "mid."), new(@"^mid\.", "api.")] };
+        var ws = new Workspace(["/proj"], emmyrc: cfg);
+        var use = ws.AddFile("/proj/use.lua", "local m=require('old.data') local x=m.x");
+        Assert.Null(ws.FindModule("old.data"));
+        var fuzzy = ws.AddFile("/proj/vendor/api/data.lua", "return {x=false}");
+        ws.AddFile("/proj/a.lua", "return {}", "a.old.data");
+        Assert.Same(strict ? null : fuzzy, ws.FindModule("old.data"));
+        var mapped = ws.AddFile("/proj/api/data.lua", "return {x='s'}");
+        Assert.Same(mapped, ws.FindModule("old/data"));
+        ws.Analyze();
+        Assert.Equal("string", use.Model.FindSymbol("x").Type.DisplayName);
+        var exact = ws.AddFile("/proj/exact.lua", "return {x=1}", "old.data");
+        ws.AnalyzeFile(exact.Path);
+        Assert.Equal("integer", use.Model.FindSymbol("x").Type.DisplayName);
+        ws.RemoveFile(exact.Path);
+        ws.AnalyzeFile(exact.Path);
+        Assert.Equal("string", use.Model.FindSymbol("x").Type.DisplayName);
+        ws.Analyze();
+        Assert.Equal("string", use.Model.FindSymbol("x").Type.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("pkg/x.luau", "pkg.x")]
+    [InlineData("pkg/x/init.luau", "pkg.x")]
+    [InlineData("src/pkg/x.mod.lua", "pkg.x")]
+    [InlineData("src/pkg/x.mod.lua.bak", "src.pkg.x.mod.lua.bak")]
+    [InlineData("pkg/x/init.lua", "pkg.x")]
+    public void MostSpecificPatternAndNestedRoot(string relative, string name)
+    {
+        var ws = new Workspace(["/proj", "/proj/game"], ["?.lua", "?/init.lua", "src/?.mod.lua"],
+            emmyrc: new Emmyrc { Extensions = ["*.luau"] });
+        Assert.Equal(name, ws.InferModuleName("/proj/game/" + relative));
+    }
+
+    [Theory]
+    [InlineData("/proj/./pkg/data.lua")]
+    [InlineData("/proj/pkg/temp/../data.lua")]
+    [InlineData(@"\proj\pkg\data.lua")]
+    public void EquivalentPathsReplaceOneEntry(string path)
+    {
+        var ws = new Workspace(["/proj"]);
+        var first = ws.AddFile("/proj/pkg/data.lua", "return 1");
+        var next = ws.AddFile(path, "return 's'");
+        Assert.Same(next, Assert.Single(ws.Files));
+        Assert.Same(next, ws.FindFile(first.Path));
+        Assert.Same(next, ws.FindModule("pkg.data"));
+        Assert.True(ws.RemoveFile(path));
+        Assert.Null(ws.FindModule("pkg.data"));
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("./")]

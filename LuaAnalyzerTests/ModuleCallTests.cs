@@ -5,6 +5,9 @@ public class ModuleCallTests
     [Theory]
     [InlineData("return require('reader')")]
     [InlineData("return require('bridge')")]
+    [InlineData("local f=require('reader') return f")]
+    [InlineData("local f=require('bridge') local g=f return g")]
+    [InlineData("return (require('reader'))")]
     public void ForwardedClosureReadsUpdatedModule(string forward)
     {
         var ws = new Workspace(["/proj"]);

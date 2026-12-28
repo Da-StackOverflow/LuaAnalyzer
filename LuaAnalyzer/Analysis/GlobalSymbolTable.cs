@@ -138,8 +138,10 @@ public sealed class GlobalSymbolTable
     {
         if (!_classes.TryGetValue(incoming.Name, out var existing))
         {
-            _classes[incoming.Name] = incoming;
-            return;
+            // Merge into an index-owned shell, never into a file's declaration lists.
+            existing = new ClassSymbol { Name = incoming.Name, Range = incoming.Range,
+                IsInterface = incoming.IsInterface, FilePath = incoming.FilePath, Description = incoming.Description };
+            _classes[incoming.Name] = existing;
         }
 
         foreach (var index in incoming.Indexers)
@@ -187,8 +189,8 @@ public sealed class GlobalSymbolTable
     {
         if (!_enums.TryGetValue(incoming.Name, out var existing))
         {
-            _enums[incoming.Name] = incoming;
-            return;
+            existing = new EnumSymbol { Name = incoming.Name, Range = incoming.Range, FilePath = incoming.FilePath };
+            _enums[incoming.Name] = existing;
         }
 
         existing.BaseType ??= incoming.BaseType;
