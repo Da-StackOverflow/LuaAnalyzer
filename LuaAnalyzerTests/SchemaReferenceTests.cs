@@ -74,6 +74,29 @@ public class SchemaReferenceTests
         try { File.WriteAllText(main,"{\"$ref\":\""+target+"\"}"); Assert.Throws<JsonException>(()=>SchemaAnnotations.ConvertFile(main)); }
         finally { File.Delete(main); dir.Delete(); }
     }
+    [Theory]
+    [InlineData("child.json")]
+    [InlineData("https://example.org/types/child.json#node")]
+    [InlineData("child.json#/$defs/self")]
+    public void EmbeddedResource(string reference)
+    {
+        var result=SchemaAnnotations.Convert("""
+        {"$id":"https://example.org/types/main.json","$anchor":"node",
+         "$defs":{"Child":{"$id":"child.json","$anchor":"node","$defs":{"self":{"$ref":"#"}},
+          "properties":{"self":{"$ref":"#node"},"parent":{"$ref":"main.json#node"}}}},
+         "properties":{"value":{"$ref":"REF"}}}
+        """.Replace("REF",reference));
+        Assert.Contains("---@field self? Child",result);
+        Assert.Contains("---@field parent? Root",result);
+        if(reference.Contains("$defs")) Assert.Contains("---@alias Child_self Child",result);
+        else Assert.Contains("---@field value? Child",result);
+    }
+    [Theory]
+    [InlineData("{\"$id\":42}")]
+    [InlineData("{\"$id\":\"a.json#bad\"}")]
+    [InlineData("{\"$defs\":{\"a\":{\"$id\":\"x\"},\"b\":{\"$id\":\"x\"}}}")]
+    [InlineData("{\"$id\":\"https://example.org/main\",\"$ref\":\"remote.json\"}")]
+    public void InvalidResource(string schema)=>Assert.Throws<JsonException>(()=>SchemaAnnotations.Convert(schema));
     [Fact] public void NullableObject()
     {
         var result=SchemaAnnotations.Convert("""{"title":"Point","type":["object","null"],"properties":{"x":{"type":"number"}}}""");

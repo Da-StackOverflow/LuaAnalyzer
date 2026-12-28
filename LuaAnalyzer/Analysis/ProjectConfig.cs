@@ -17,6 +17,15 @@ public static class ProjectConfig
         var data = file == null ? new JsonObject() : JsonNode.Parse(File.ReadAllText(file),
             documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }) as JsonObject
             ?? throw new JsonException("Expected a configuration object.");
+        return Combine([data,settings]);
+    }
+
+    internal static Emmyrc LoadFiles(IEnumerable<string> paths) => Combine(paths.Select(path =>
+        JsonNode.Parse(File.ReadAllText(path),documentOptions:new JsonDocumentOptions {AllowTrailingCommas=true,CommentHandling=JsonCommentHandling.Skip}) as JsonObject
+        ?? throw new JsonException("Expected configuration object: "+path)));
+
+    private static Emmyrc Combine(IEnumerable<JsonObject> layers)
+    {
         static JsonObject Expand(JsonObject source)
         {
             var result = new JsonObject();
@@ -42,8 +51,8 @@ public static class ProjectConfig
                 else target[key] = value?.DeepClone();
             }
         }
-        data = Expand(data);
-        Merge(data, Expand(settings));
+        var data=new JsonObject();
+        foreach(var layer in layers) Merge(data,Expand(layer));
         return Parse(data.ToJsonString());
     }
 

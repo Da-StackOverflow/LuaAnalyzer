@@ -164,6 +164,7 @@ public sealed class Workspace
     private static bool HasDeclarations(LuaFile file) => file.Model.Classes.Count > 0 ||
         file.Model.Aliases.Count > 0 || file.Model.Enums.Count > 0;
 
+    internal RequireIndex DynamicImports { get; private set; }
     public void Analyze() => AnalyzeCore(null);
 
     private void AnalyzeCore(string changedPath)
@@ -177,10 +178,13 @@ public sealed class Workspace
 
         Symbols = globals;
 
+        DynamicImports=new RequireIndex(_files);
         var dependencies = _files.ToDictionary(f => f, f => f.Model.SyntaxTree.Root.DescendantsAndSelf()
-            .Where(n => n.SyntaxKind is LuaSyntaxKind.RequireCallExpr or LuaSyntaxKind.DocTagModule)
-            .Select(n => n.SyntaxKind == LuaSyntaxKind.DocTagModule ? AnnotationModule(n) : SemanticModel.ReadRequireModule(n))
-            .Where(m => m != null).Select(FindModule).Where(d => d != null).Distinct().ToArray());
+            .Where(n => n.SyntaxKind is LuaSyntaxKind.RequireCallExpr or LuaSyntaxKind.DocTagModule or LuaSyntaxKind.IndexExpr)
+            .Select(n => n.SyntaxKind==LuaSyntaxKind.IndexExpr
+                ? DynamicImports.Resolve(this,n,x=>f.Model.ResolveNameAt(x.Start) is {Kind:SymbolKind.Local or SymbolKind.Param})
+                : (n.SyntaxKind==LuaSyntaxKind.DocTagModule ? AnnotationModule(n) : SemanticModel.ReadRequireModule(n)) is { } module ? FindModule(module) : null)
+            .Where(d => d != null).Distinct().ToArray());
         var reverse = _files.ToDictionary(f => f, _ => new List<LuaFile>());
         foreach (var (file, imports) in dependencies)
         {
@@ -236,7 +240,9 @@ public sealed class Workspace
 
     public void AnalyzeFile(string path) => AnalyzeCore(NormalizePath(path));
 
-    public LuaFile FindModule(string modulePath)
+    public LuaFile FindModule(string modulePath) => FindModule(modulePath,true);
+
+    internal LuaFile FindModule(string modulePath,bool allowPathFallback)
     {
         var key = NormalizeModule(modulePath);
         if (_byModule.TryGetValue(key, out var file))
@@ -258,7 +264,7 @@ public sealed class Workspace
                     return existing;
                 }
 
-                if (MatchesPathPattern(existing.Path, candidate))
+                if (allowPathFallback && MatchesPathPattern(existing.Path, candidate))
                 {
                     return existing;
                 }

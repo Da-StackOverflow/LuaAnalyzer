@@ -24,14 +24,37 @@ public static class SchemaAnnotations
         var documents=new Dictionary<string,JsonNode>(OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal);
         var origins=new Dictionary<JsonNode,string>(ReferenceEqualityComparer.Instance);
         var anchorSets=new Dictionary<JsonNode,Dictionary<string,JsonNode>>(ReferenceEqualityComparer.Instance);
+        var resources=new Dictionary<Uri,JsonNode>();
+        var bases=new Dictionary<JsonNode,Uri>(ReferenceEqualityComparer.Instance);
+        var virtualRoot=new Uri("https://schema.invalid/");
+        Uri BaseOf(JsonNode node)
+        {
+            while(node!=null)
+            {
+                if(bases.TryGetValue(node,out var address)) return address;
+                node=node.Parent;
+            }
+            throw new JsonException("Missing schema resource scope");
+        }
         void CollectAnchors(JsonNode node,Dictionary<string,JsonNode> anchors)
         {
             if(node is not JsonObject obj) return;
+            if(obj.TryGetPropertyValue("$id",out var identifier))
+            {
+                if(identifier is not JsonValue id || !id.TryGetValue<string>(out var text) ||
+                   !Uri.TryCreate(BaseOf(obj),text,out var address) || address.Fragment.Length>1)
+                    throw new JsonException("Invalid schema $id");
+                address=new Uri(address.GetLeftPart(UriPartial.Query));
+                if(!resources.TryAdd(address,obj) && resources[address]!=obj)
+                    throw new JsonException("Duplicate schema $id: "+text);
+                bases[obj]=address;
+                anchors=anchorSets[obj]=new();
+            }
             if(obj["$anchor"] is JsonValue a && a.TryGetValue<string>(out var anchor) && !anchors.TryAdd("#"+anchor,obj))
                 throw new JsonException("Duplicate schema anchor: "+anchor);
             foreach(var key in new[]{"properties","$defs","definitions","patternProperties","dependentSchemas"})
                 if(obj[key] is JsonObject map) foreach(var child in map) CollectAnchors(child.Value,anchors);
-            foreach(var key in new[]{"items","additionalProperties","contains","not","if","then","else"}) CollectAnchors(obj[key],anchors);
+            foreach(var key in new[]{"items","additionalItems","additionalProperties","contains","not","if","then","else"}) CollectAnchors(obj[key],anchors);
             foreach(var key in new[]{"anyOf","allOf","oneOf","prefixItems","items"})
                 if(obj[key] is JsonArray array) foreach(var child in array) CollectAnchors(child,anchors);
         }
@@ -39,6 +62,9 @@ public static class SchemaAnnotations
         {
             documents[path]=document;
             origins[document]=path;
+            var retrieval=path.Length==0 ? virtualRoot : new Uri(path);
+            bases[document]=retrieval;
+            if(!resources.TryAdd(retrieval,document)) throw new JsonException("Duplicate schema resource: "+path);
             CollectAnchors(document,anchorSets[document]=new());
         }
         Track(root,rootFile ?? "");
@@ -65,8 +91,18 @@ public static class SchemaAnnotations
             var document=source.Root;
             var path=origins[document];
             var parts=raw.Split('#',2);
-            if(parts[0].Length>0)
+            var scope=BaseOf(source);
+            if(!Uri.TryCreate(scope,parts[0],out var address)) throw new JsonException("Invalid schema reference: "+raw);
+            if(resources.TryGetValue(address,out var embedded))
             {
+                document=embedded;
+                path=origins[document.Root];
+            }
+            else
+            {
+                // Identifiers are metadata, never permission to fetch a URL or change the disk sandbox.
+                if(!scope.IsFile || !address.IsFile || scope!=new Uri(path))
+                    throw new JsonException("Unresolved schema resource: "+raw);
                 var relative=Uri.UnescapeDataString(parts[0]);
                 if(rootFile==null || Path.IsPathRooted(relative) || relative.IndexOfAny([':', '?', '\\'])>=0 || !relative.EndsWith(".json",StringComparison.OrdinalIgnoreCase))
                     throw new JsonException("Expected a relative JSON schema path: "+raw);
@@ -91,7 +127,7 @@ public static class SchemaAnnotations
             }
             var id=parts.Length==1 ? "#" : "#"+Uri.UnescapeDataString(parts[1]);
             if(document==root && refs.TryGetValue(id,out var known)) return known;
-            string hint=document==root ? "Root" : Path.GetFileNameWithoutExtension(path);
+            string hint=document==root ? "Root" : names.TryGetValue(document,out var registered) ? registered : Path.GetFileNameWithoutExtension(address.AbsolutePath);
             if(id=="#") return Register(document is JsonObject o ? o["title"]?.GetValue<string>() ?? hint : hint,document);
             if(anchorSets[document].TryGetValue(id,out var anchor)) return Register(id[1..],anchor);
             if(!id.StartsWith("#/",StringComparison.Ordinal)) throw new JsonException("Unknown schema anchor: "+raw);
@@ -117,9 +153,61 @@ public static class SchemaAnnotations
             "null"=>"nil", "integer" or "number" or "string" or "boolean"=>type, "object"=>"table", "array"=>"any[]", _=>"any"
         };
         static string Literal(JsonNode n) => n==null ? "nil" : n is JsonValue ? n.ToJsonString() : throw new JsonException("Non-scalar enum value.");
+        // Keep original nodes: cloning a branch would lose its resource URI and anchors.
+        bool ObjectParts(JsonObject schema,List<JsonObject> parts,HashSet<JsonObject> visited)
+        {
+            if(!visited.Add(schema)) return true;
+            if(visited.Count>256) throw new JsonException("Too many composed schema branches");
+            if(schema["type"] is { } type && type.ToString()!="object" || schema.ContainsKey("enum") || schema.ContainsKey("const") || schema.ContainsKey("anyOf") || schema.ContainsKey("oneOf")) return false;
+            if(schema["$ref"] is JsonValue reference)
+            {
+                var resolved=Resolve(reference.GetValue<string>(),schema);
+                if(names.FirstOrDefault(p=>p.Value==resolved).Key is not JsonObject target || !ObjectParts(target,parts,visited)) return false;
+            }
+            if(schema["allOf"] is JsonArray branches)
+                foreach(var branch in branches)
+                    if(branch is not JsonObject obj || !ObjectParts(obj,parts,visited)) return false;
+            parts.Add(schema);
+            return true;
+        }
+        List<JsonObject> Combined(JsonObject schema)
+        {
+            var parts=new List<JsonObject>();
+            if((schema.ContainsKey("allOf") || schema.ContainsKey("$ref") && schema.ContainsKey("properties")) &&
+                ObjectParts(schema,parts,new()) && parts.Any(p=>p["properties"] is JsonObject)) return parts;
+            return null;
+        }
+        static string Note(JsonObject prop)
+        {
+            if(prop==null) return "";
+            var notes=new List<string>();
+            if((prop["description"] ?? prop["markdownDescription"]) is JsonValue note) notes.Add(note.ToString().ReplaceLineEndings(" "));
+            if(prop.ContainsKey("default")) notes.Add("Default: "+(prop["default"]?.ToJsonString() ?? "null"));
+            if(prop["deprecated"] is JsonValue d && d.TryGetValue<bool>(out var old) && old) notes.Add("Deprecated");
+            return notes.Count==0 ? "" : " # "+string.Join("; ",notes);
+        }
+        string ArrayTypeOf(JsonObject s,string hint)
+        {
+            var prefix=s["prefixItems"] as JsonArray ?? s["items"] as JsonArray;
+            if(prefix==null)
+            {
+                var item=Describe(s["items"],hint+"_Item");
+                return item.Contains(' ') ? "("+item+")[]" : item+"[]";
+            }
+            var elements=prefix.Select((p,i)=>Describe(p,hint+"_Item"+(i+1))).ToList();
+            var tail=s[s["prefixItems"]!=null ? "items" : "additionalItems"];
+            if(tail is JsonValue v && v.TryGetValue<bool>(out var allowed) && !allowed && s["minItems"] is JsonValue min && min.TryGetValue<int>(out var count) && count==prefix.Count && count>0)
+                return "["+string.Join(", ",elements)+"]";
+            var extra=Describe(tail,hint+"_Tail");
+            if(extra=="any") return "any[]";
+            if(extra!="never") elements.Add(extra);
+            var union=elements.Distinct().ToArray();
+            return union.Length switch {0=>"never[]",1 when !union[0].Contains(' ')=>union[0]+"[]",_=>"("+string.Join(" | ",union)+")[]"};
+        }
         string Describe(JsonNode n,string hint,bool declaration=false)
         {
             if(n is not JsonObject s) return n is JsonValue v && v.TryGetValue<bool>(out var allow) && !allow ? "never" : "any";
+            if(!declaration && Combined(s)!=null) return Register(hint,s);
             if(s["$ref"] is JsonValue reference)
             {
                 var id=reference.GetValue<string>();
@@ -141,11 +229,7 @@ public static class SchemaAnnotations
                 foreach(var item in types)
                 {
                     if(item is not JsonValue valueType || !valueType.TryGetValue<string>(out var kind)) throw new JsonException("Invalid schema type");
-                    if(kind=="array" && s["items"]!=null)
-                    {
-                        var element=Describe(s["items"],hint+"_Item");
-                        variants.Add(element.Contains(' ') ? "("+element+")[]" : element+"[]");
-                    }
+                    if(kind=="array") variants.Add(ArrayTypeOf(s,hint));
                     else if(kind=="object" && s["properties"] is JsonObject)
                     {
                         if(!declaration) variants.Add(Register(hint,s));
@@ -164,11 +248,7 @@ public static class SchemaAnnotations
                 return variants.Count==0?"never":string.Join(" | ",variants.Distinct());
             }
             if(s["properties"] is JsonObject && !declaration) return Register(hint,s);
-            if(s["type"]?.ToString()=="array")
-            {
-                var element=Describe(s["items"],hint+"_Item");
-                return element.Contains(' ') ? "("+element+")[]" : element+"[]";
-            }
+            if(s["type"]?.ToString()=="array" || s["prefixItems"]!=null) return ArrayTypeOf(s,hint);
             if(s["additionalProperties"] is JsonObject value) return "table<string, "+Describe(value,hint+"_Value")+">";
             return Primitive(s["type"]?.ToString());
         }
@@ -177,16 +257,23 @@ public static class SchemaAnnotations
             var (name,schema)=entry;
             if(schema is JsonObject obj && obj["description"] is JsonValue desc)
                 foreach(var line in desc.ToString().ReplaceLineEndings("\n").Split('\n')) output.AppendLine("--- "+line);
-            if(schema is JsonObject s && s["properties"] is JsonObject properties && (s["type"] is not JsonArray || shapes.Contains(name)) && s["$ref"]==null)
+            var combined=schema is JsonObject candidate ? Combined(candidate) : null;
+            if(schema is JsonObject s && (combined!=null || s["properties"] is JsonObject && (s["type"] is not JsonArray || shapes.Contains(name)) && s["$ref"]==null))
             {
                 output.AppendLine("---@class "+name);
-                var required=(s["required"] as JsonArray)?.Select(x=>x.GetValue<string>()).ToHashSet() ?? [];
-                foreach(var (key,child) in properties)
+                var parts=combined ?? [s];
+                var required=parts.SelectMany(p=>(p["required"] as JsonArray)?.Select(x=>x.GetValue<string>()) ?? []).ToHashSet();
+                var fields=parts.SelectMany(p=>p["properties"] as JsonObject ?? new JsonObject()).GroupBy(p=>p.Key);
+                foreach(var group in fields)
                 {
+                    var key=group.Key;
                     var field=Regex.IsMatch(key,@"^[A-Za-z_]\w*$")?key:"["+JsonSerializer.Serialize(key)+"]";
-                    var description=child is JsonObject prop && prop["description"] is JsonValue note ? " # "+note.ToString().ReplaceLineEndings(" ") : "";
-                    output.AppendLine($"---@field {field}{(required.Contains(key)?"":"?")} {Describe(child,name+"_"+key)}{description}");
+                    var description=group.Select(p=>Note(p.Value as JsonObject)).LastOrDefault(v=>v.Length>0) ?? "";
+                    var types=group.Select(p=>Describe(p.Value,name+"_"+key)).Distinct().Where(t=>t!="any").ToArray();
+                    var type=types.Contains("never") ? "never" : types.Length switch {0=>"any",1=>types[0],_=>string.Join(" & ",types.Select(t=>t.Contains(" | ") ? "("+t+")" : t))};
+                    output.AppendLine($"---@field {field}{(required.Contains(key)?"":"?")} {type}{description}");
                 }
+                if(s["additionalProperties"] is JsonObject extra) output.AppendLine("---@field [string] "+Describe(extra,name+"_Value"));
             }
             else output.AppendLine($"---@alias {name} {Describe(schema,name,true)}");
             output.AppendLine();

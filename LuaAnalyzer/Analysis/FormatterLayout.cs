@@ -38,6 +38,71 @@ public static partial class LuaFormatter
             gaps[i].Space=newline+string.Concat(Enumerable.Repeat(unit,Math.Min(256,gaps[i].Depth+extra)));
             gaps[i].First=true;
         }
+        if(layout.PreferCallArgsLayoutFromSource || layout.PreferTableLayoutFromSource || layout.PreferChainBreakOnStatementTail)
+        {
+            var positions=gaps.Select((g,i)=>(g.Token.Range.Start,i)).ToDictionary(x=>x.Start,x=>x.i);
+            bool Editable(int start,int end) => (selection is not { } r || start>=r.Start && end<=r.End) &&
+                !disabled.Any(d=>d.Start<end && d.End>start);
+            void NewLineAt(int i,int extra=0)
+            {
+                if(!gaps[i].First) Break(i,extra);
+                else if(extra>0) gaps[i].Space=string.Concat(Enumerable.Repeat(unit,Math.Min(256,gaps[i].Depth+extra)));
+            }
+            foreach(var n in root.DescendantsAndSelf())
+            {
+                bool table=n.SyntaxKind is TableObjectExpr or TableArrayExpr;
+                if(table && layout.PreferTableLayoutFromSource || n.SyntaxKind==CallArgList && layout.PreferCallArgsLayoutFromSource)
+                {
+                    var open=n.FirstToken(table ? TkLeftBrace : TkLeftParen);
+                    if(open==null || !groups.TryGetValue(open.Start,out var group) || group.Mode==Expansion.Never ||
+                        !positions.TryGetValue(open.Start,out int left) || !positions.TryGetValue(group.End,out int right) || right<=left+1 ||
+                        !Editable(open.Start,group.End+1) || !source.AsSpan(open.Start,group.End-open.Start).ContainsAny('\r','\n')) continue;
+                    // Only direct children are boundaries; commas inside closures and nested lists belong to their own nodes.
+                    foreach(var item in n.ChildNodes())
+                        if(positions.TryGetValue(item.Start,out int i) && i>left && i<right && gaps[i].Token.Kind is not (TkShortComment or TkLongComment)) NewLineAt(i);
+                    NewLineAt(right);
+                }
+                if(!layout.PreferChainBreakOnStatementTail || n.SyntaxKind is not (CallExprStat or ReturnStat or LocalStat or AssignStat or TableFieldAssign)) continue;
+                var tail=n.ChildNodes().LastOrDefault(x=>x.SyntaxKind!=Comment);
+                if(tail?.SyntaxKind!=CallExpr || !Editable(tail.Start,tail.End)) continue;
+                int extra=n.SyntaxKind is ReturnStat or LocalStat or AssignStat ? 2 : 1;
+                // Walk the receiver spine only. Never split a namespace or a call inside an argument.
+                for(var call=tail;call?.SyntaxKind==CallExpr;)
+                {
+                    var member=call.ChildNodes().FirstOrDefault();
+                    if(member?.SyntaxKind!=IndexExpr) break;
+                    var receiver=member.ChildNodes().FirstOrDefault();
+                    if(receiver?.FirstChild(CallArgList)==null) break;
+                    var separator=member.ChildTokens().FirstOrDefault(t=>t.TokenKind is TkColon or TkDot);
+                    if(separator==null || !positions.TryGetValue(separator.Start,out int i)) break;
+                    NewLineAt(i,extra);
+                    call=receiver;
+                }
+            }
+        }
+        // Collect method boundaries from the receiver spine, not from argument subtrees.
+        var methods=new Dictionary<int,int[]>();
+        var continuations=new HashSet<int>();
+        if(!layout.PreferChainBreakOnStatementTail)
+        {
+            foreach(var tail in root.DescendantsAndSelf().Where(n=>n.SyntaxKind==CallExpr && n.Parent?.SyntaxKind!=IndexExpr))
+            {
+                var starts=new List<int>();
+                for(var call=tail;call?.SyntaxKind==CallExpr;)
+                {
+                    var member=call.ChildNodes().FirstOrDefault();
+                    if(member?.SyntaxKind!=IndexExpr || member.FirstToken(TkColon) is not { } colon) break;
+                    starts.Add(colon.Start);
+                    call=member.ChildNodes().FirstOrDefault();
+                }
+                if(starts.Count<2) continue;
+                starts.Reverse();
+                methods[starts[0]]=starts.ToArray();
+                continuations.UnionWith(starts);
+            }
+            foreach(var gap in gaps)
+                if(gap.First && continuations.Contains(gap.Token.Range.Start)) gap.Space+=unit;
+        }
         for(int a=0;a<gaps.Count;)
         {
             int b=a+1;
@@ -50,10 +115,36 @@ public static partial class LuaFormatter
             {
                 var chain = Enumerable.Range(a+1,b-a-1).Where(i => gaps[i].Depth == gaps[a].Depth &&
                     gaps[i].Token.Kind is TkAnd or TkOr && operators.Contains(gaps[i].Token.Range.Start)).ToArray();
+                if(chain.Length>=2 && chain.Any(i=>gaps[i].Token.Kind==TkOr) && chain.Any(i=>gaps[i].Token.Kind==TkAnd))
+                {
+                    foreach(var op in chain.Where(i=>gaps[i].Token.Kind==TkOr)) Break(op,1);
+                    continue;
+                }
                 if (chain.Length >= 2 && chain.All(i => gaps[i].Token.Kind == gaps[chain[0]].Token.Kind))
                 {
                     foreach (var op in chain) Break(op,1);
                     continue;
+                }
+            }
+            if(overflow && methods.Count>0)
+            {
+                for(int i=a+1;i<b;i++)
+                {
+                    if(gaps[i].Depth!=gaps[a].Depth || !methods.TryGetValue(gaps[i].Token.Range.Start,out var starts)) continue;
+                    var parts=new List<int>();
+                    for(int j=i;j<b && parts.Count<starts.Length;j++)
+                        if(gaps[j].Token.Range.Start==starts[parts.Count]) parts.Add(j);
+                    if(parts.Count!=starts.Length) continue;
+                    int indent=(gaps[i].Depth+1)*(unit=="\t" ? tabSize : unit.Length);
+                    int used=0;
+                    for(int j=0;j<parts.Count;j++)
+                    {
+                        int size=Length(parts[j],j+1<parts.Count ? parts[j+1] : b);
+                        if(j==0 || used+size>limit) { Break(parts[j],1); used=indent; }
+                        used+=size;
+                    }
+                    b=i;
+                    break;
                 }
             }
             bool split=false;
@@ -81,12 +172,18 @@ public static partial class LuaFormatter
                 break;
             }
             if(split) continue;
-            int last=-1, column=0;
+            int best=-1, column=0;
+            // Prefer outer, weakly binding operators; pack equal-precedence runs from the left.
+            (int Depth,int Priority) rank=(int.MaxValue,int.MaxValue);
             for(int i=a;i<b;i++)
             {
-                if(i>a && operators.Contains(gaps[i].Token.Range.Start)) last=i;
+                if(i>a && operators.Contains(gaps[i].Token.Range.Start))
+                {
+                    var candidate=(gaps[i].Depth,LuaOperators.ToBinaryOperator(gaps[i].Token.Kind).GetPriority().Left);
+                    if(candidate.CompareTo(rank)<=0) { rank=candidate; best=i; }
+                }
                 column+=Size(i);
-                if(column>limit && last>a) { Break(last,1); b=last; break; }
+                if(column>limit && best>a) { Break(best,1); b=best; break; }
             }
             a=b;
         }

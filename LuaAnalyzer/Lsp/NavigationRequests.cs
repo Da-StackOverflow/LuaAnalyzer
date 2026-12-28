@@ -42,8 +42,12 @@ public sealed partial class LspServer
         int Number(string key,int fallback) => options?[key] is JsonValue v && v.TryGetValue<int>(out var n) && n>=0 ? n : fallback;
         LuaFormatter.Expansion Mode(string key,LuaFormatter.Expansion fallback) => options?[key] is JsonValue v && v.TryGetValue<string>(out var s) &&
             Enum.TryParse<LuaFormatter.Expansion>(s,true,out var mode) && Enum.IsDefined(mode) ? mode : fallback;
+        bool Flag(string key,bool fallback) => options?[key] is JsonValue value && value.TryGetValue<bool>(out var result) ? result : fallback;
         var defaults=settings.Layout;
         var layout = defaults with {
+            PreferCallArgsLayoutFromSource=Flag("preferCallArgsLayoutFromSource",defaults.PreferCallArgsLayoutFromSource),
+            PreferTableLayoutFromSource=Flag("preferTableLayoutFromSource",defaults.PreferTableLayoutFromSource),
+            PreferChainBreakOnStatementTail=Flag("preferChainBreakOnStatementTail",defaults.PreferChainBreakOnStatementTail),
             MaxBlankLines=Number("maxBlankLines",defaults.MaxBlankLines),
             PreferBinaryChainOperandPerLine=options?["preferBinaryChainOperandPerLine"] is JsonValue flag && flag.TryGetValue<bool>(out var enabled) ? enabled : defaults.PreferBinaryChainOperandPerLine,
             TableExpand=Mode("tableExpand",defaults.TableExpand),CallArgsExpand=Mode("callArgsExpand",defaults.CallArgsExpand),

@@ -25,10 +25,24 @@ public class HtmlDocumentationTests
     {
         var model=SemanticModel.Analyze("local function helper() end\n---@param n integer\n---@return string\nlocal function hidden(n) return 'a' end\n"+tail);
         var html=HtmlDocumentation.Render([("test",model)]);
+        var markdown=ApiDocumentation.Markdown([("test",model)]);
+        Assert.Contains("### Function `"+label+"`",markdown);
+        Assert.DoesNotContain("`helper`",markdown);
+        Assert.DoesNotContain("`hidden`",markdown);
         Assert.Contains("<h3>"+label+"</h3>",html);
         Assert.Contains("n: integer",html);
         Assert.DoesNotContain("<h3>helper</h3>",html);
         Assert.DoesNotContain("<h3>hidden</h3>",html);
+    }
+    [Fact] public void CorrelatedReturns()
+    {
+        var model=SemanticModel.Analyze("---@return_overload integer\n---@return_overload nil, string\nlocal function read() end\nreturn {read=read}");
+        foreach(var doc in new[]{ApiDocumentation.Markdown([("io",model)]),HtmlDocumentation.Render([("io",model)])})
+        {
+            Assert.Contains("Return variant",doc);
+            Assert.Contains("(integer)",doc);
+            Assert.Contains("(nil, string)",doc);
+        }
     }
     [Fact] public void Stable()
     {

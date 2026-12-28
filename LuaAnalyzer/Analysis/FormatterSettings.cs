@@ -18,12 +18,17 @@ public sealed record FormatterSettings
     {
         string eol=Layout.Newline switch {"\n"=>"lf","\r\n"=>"crlf",_=>"preserve"};
         var s=Layout.Spacing;
+        var c=Layout.Comments;
+        static string Toggle(string key,bool? value)=>value.HasValue ? key+" = "+value.Value.ToString().ToLowerInvariant() : "";
         var result = $"""
             [indent]
             kind = "{(Spaces ? "space" : "tab")}"
             width = {Width}
 
             [layout]
+            {Toggle("prefer_call_args_layout_from_source",Layout.PreferCallArgsLayoutFromSource)}
+            {Toggle("prefer_table_layout_from_source",Layout.PreferTableLayoutFromSource)}
+            {Toggle("prefer_chain_break_on_statement_tail",Layout.PreferChainBreakOnStatementTail)}
             max_line_width = {MaxLineWidth}
             max_blank_lines = {Layout.MaxBlankLines}
             table_expand = "{Layout.TableExpand.ToString().ToLowerInvariant()}"
@@ -44,11 +49,38 @@ public sealed record FormatterSettings
 
             [comments]
             line_comment_min_spaces_before = {Layout.CommentSpaces}
+            line_comment_min_column = {c.Column}
+            {Toggle("align_line_comments",c.Align)}
+            {Toggle("align_in_statements",c.Statements)}
+            {Toggle("align_in_table_fields",c.Tables)}
+            {Toggle("align_in_call_args",c.Calls)}
+            {Toggle("align_in_params",c.Parameters)}
+            {Toggle("align_across_standalone_comments",c.Across)}
+            {Toggle("align_same_kind_only",c.SameKind)}
+            {Toggle("space_after_comment_dash",c.Space)}
+
+            [emmy_doc]
+            {Toggle("align_tag_columns",Layout.Docs.Align)}
+            {Toggle("align_reference_tags",Layout.Docs.References)}
+            {Toggle("align_declaration_tags",Layout.Docs.Declarations)}
+            {Toggle("align_multiline_alias_descriptions",Layout.Docs.Aliases)}
+            {Toggle("space_between_tag_columns",Layout.Docs.Spaced)}
+            {Toggle("compact_type_or",Layout.Docs.Compact)}
+            {Toggle("space_after_description_dash",c.DescriptionSpace)}
+
+            [align]
+            continuous_assign_statement = {Layout.AlignAssignments.ToString().ToLowerInvariant()}
+            table_field = {Layout.AlignFields.ToString().ToLowerInvariant()}
 
             [output]
+            preserve_statement_semicolon = {Layout.PreserveSemicolon.ToString().ToLowerInvariant()}
+            single_arg_call_parens = "{Layout.CallParens.ToString().ToLowerInvariant()}"
+            simple_lambda_single_line = "{Layout.SimpleLambda.ToString().ToLowerInvariant()}"
+            trailing_table_separator = "{Layout.TableSeparator?.ToString().ToLowerInvariant() ?? "inherit"}"
             end_of_line = "{eol}"
             quote_style = "{Layout.QuoteStyle}"
             """ + Environment.NewLine;
+        if(Layout.TrailingComma is { } comma) result+="trailing_comma = \""+comma.ToString().ToLowerInvariant()+"\""+Environment.NewLine;
         return Layout.FinalNewline is bool flag ? result+"insert_final_newline = "+flag.ToString().ToLowerInvariant()+Environment.NewLine : result;
     }
 
@@ -82,7 +114,7 @@ public sealed record FormatterSettings
         return new();
     }
 
-    private static bool Known(string name) => name is "layout" or "output" or "indent" or "spacing" or "comments";
+    private static bool Known(string name) => name is "layout" or "output" or "indent" or "spacing" or "comments" or "align" or "emmy_doc";
     public static FormatterSettings Parse(string text)
     {
         var doc=Toml.Parse(text);
@@ -155,8 +187,33 @@ public sealed record FormatterSettings
             bool Flag()=>value is bool b ? b : throw Invalid();
             string Word()=>value is string word ? word.ToLowerInvariant() : throw Invalid();
             LuaFormatter.Expansion Mode()=>Word() switch {"auto"=>LuaFormatter.Expansion.Auto,"never"=>LuaFormatter.Expansion.Never,"always"=>LuaFormatter.Expansion.Always,_=>throw Invalid()};
+            T Choice<T>() where T:struct,Enum => Enum.GetNames<T>().Any(n=>n.ToLowerInvariant()==Word()) ? Enum.Parse<T>(Word(),true) : throw Invalid();
+            var c=layout.Comments;
             switch(key)
             {
+                case "comments.align_line_comments": layout=layout with {Comments=c with {Align=Flag()}}; break;
+                case "comments.align_in_statements": layout=layout with {Comments=c with {Statements=Flag()}}; break;
+                case "comments.align_in_table_fields": layout=layout with {Comments=c with {Tables=Flag()}}; break;
+                case "comments.align_in_call_args": layout=layout with {Comments=c with {Calls=Flag()}}; break;
+                case "comments.align_in_params": layout=layout with {Comments=c with {Parameters=Flag()}}; break;
+                case "comments.align_across_standalone_comments": layout=layout with {Comments=c with {Across=Flag()}}; break;
+                case "comments.align_same_kind_only": layout=layout with {Comments=c with {SameKind=Flag()}}; break;
+                case "comments.space_after_comment_dash": layout=layout with {Comments=c with {Space=Flag()}}; break;
+                case "comments.line_comment_min_column": layout=layout with {Comments=c with {Column=Integer(0,65536)}}; break;
+                case "emmy_doc.align_tag_columns": layout=layout with {Docs=layout.Docs with {Align=Flag()}}; break;
+                case "emmy_doc.align_reference_tags": layout=layout with {Docs=layout.Docs with {References=Flag()}}; break;
+                case "emmy_doc.align_declaration_tags": layout=layout with {Docs=layout.Docs with {Declarations=Flag()}}; break;
+                case "emmy_doc.align_multiline_alias_descriptions": layout=layout with {Docs=layout.Docs with {Aliases=Flag()}}; break;
+                case "emmy_doc.space_between_tag_columns": layout=layout with {Docs=layout.Docs with {Spaced=Flag()}}; break;
+                case "emmy_doc.compact_type_or": layout=layout with {Docs=layout.Docs with {Compact=Flag()}}; break;
+                case "emmy_doc.space_after_description_dash": layout=layout with {Comments=c with {DescriptionSpace=Flag()}}; break;
+                case "output.trailing_comma": layout=layout with {TrailingComma=Choice<LuaFormatter.Separator>()}; break;
+                case "output.trailing_table_separator": layout=layout with {TableSeparator=Word()=="inherit" ? null : Choice<LuaFormatter.Separator>()}; break;
+                case "output.single_arg_call_parens": layout=layout with {CallParens=Choice<LuaFormatter.CallStyle>()}; break;
+                case "output.simple_lambda_single_line": layout=layout with {SimpleLambda=Choice<LuaFormatter.LambdaStyle>()}; break;
+                case "output.preserve_statement_semicolon": layout=layout with {PreserveSemicolon=Flag()}; break;
+                case "align.continuous_assign_statement": layout=layout with {AlignAssignments=Flag()}; break;
+                case "align.table_field": layout=layout with {AlignFields=Flag()}; break;
                 case "indent.width": current=current with {Width=Integer(1,32)}; break;
                 case "indent.kind": current=current with {Spaces=Word() switch {"space"=>true,"tab"=>false,_=>throw Invalid()}}; break;
                 case "layout.max_line_width": current=current with {MaxLineWidth=Integer()}; break;
@@ -164,6 +221,9 @@ public sealed record FormatterSettings
                 case "layout.table_expand": layout=layout with {TableExpand=Mode()}; break;
                 case "layout.call_args_expand": layout=layout with {CallArgsExpand=Mode()}; break;
                 case "layout.func_params_expand": layout=layout with {FuncParamsExpand=Mode()}; break;
+                case "layout.prefer_call_args_layout_from_source": layout=layout with {PreferCallArgsLayoutFromSource=Flag()}; break;
+                case "layout.prefer_table_layout_from_source": layout=layout with {PreferTableLayoutFromSource=Flag()}; break;
+                case "layout.prefer_chain_break_on_statement_tail": layout=layout with {PreferChainBreakOnStatementTail=Flag()}; break;
                 case "layout.prefer_binary_chain_operand_per_line": layout=layout with {PreferBinaryChainOperandPerLine=Flag()}; break;
                 case "output.end_of_line": layout=layout with {Newline=Word() switch {"lf"=>"\n","crlf"=>"\r\n","preserve"=>null,_=>throw Invalid()}}; break;
                 case "output.insert_final_newline": layout=layout with {FinalNewline=Flag()}; break;

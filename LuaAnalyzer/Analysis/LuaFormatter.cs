@@ -11,15 +11,36 @@ public static partial class LuaFormatter
     public sealed record Layout(int MaxBlankLines = 1, bool PreferBinaryChainOperandPerLine = false,
         Expansion TableExpand = Expansion.Auto, Expansion CallArgsExpand = Expansion.Auto, Expansion FuncParamsExpand = Expansion.Auto)
     {
+        public Separator? TrailingComma { get; init; }
+        public Separator? TableSeparator { get; init; }
+        public CallStyle CallParens { get; init; }
+        public LambdaStyle SimpleLambda { get; init; }
+        public bool PreserveSemicolon { get; init; } = true;
+        public bool AlignAssignments { get; init; }
+        public bool AlignFields { get; init; }
+        public bool PreferCallArgsLayoutFromSource { get; init; }
+        public bool PreferTableLayoutFromSource { get; init; }
+        public bool PreferChainBreakOnStatementTail { get; init; }
         public string Newline { get; init; }
         public bool? FinalNewline { get; init; }
         public string QuoteStyle { get; init; } = "preserve";
         public int CommentSpaces { get; init; } = 1;
+        public CommentOptions Comments { get; init; } = new();
+        public DocOptions Docs { get; init; } = new();
+        internal bool SkipDocs { get; init; }
+        internal bool AcrossComments { get; init; }
         public SpacingOptions Spacing { get; init; } = new();
     }
     public static IReadOnlyList<Change> Edits(string source, ParserConfig config = null, int width = 4, bool spaces = true, SourceRange? selection = null, int maxLineWidth = 120, Layout layout = null)
     {
         config ??= ParserConfig.Default;
+        layout ??= new Layout();
+        if(!layout.SkipDocs && source.Contains("---",StringComparison.Ordinal))
+            return DocEdits(source,config,width,spaces,selection,maxLineWidth,layout);
+        if(layout.Comments is { } options && options!=new CommentOptions() && source.Contains("--",StringComparison.Ordinal))
+            return CommentEdits(source,config,width,spaces,selection,maxLineWidth,layout);
+        if (selection == null && layout != null && NeedsStructure(layout) && !source.Contains("fmt:", StringComparison.Ordinal))
+            return StructuralEdits(source,config,width,spaces,maxLineWidth,layout);
         var unit = spaces ? new string(' ', Math.Clamp(width,1,32)) : "\t";
         var tokens = new LuaLexer(source,config.LexerConfig).Tokenize();
         var changes = new List<Change>();
@@ -56,14 +77,18 @@ public static partial class LuaFormatter
         var gaps = new List<LayoutGap>();
         var operators = root.DescendantsAndSelf().Where(n => n.SyntaxKind == LuaSyntaxKind.BinaryExpr)
             .SelectMany(n => n.ChildTokens()).Where(t => LuaOperators.ToBinaryOperator(t.TokenKind) != BinaryOperator.OpNop).Select(t => t.Start).ToHashSet();
-        layout ??= new Layout();
         var functionBodies = root.DescendantsAndSelf().Where(n => n.SyntaxKind == LuaSyntaxKind.ParamList)
             .Select(n => n.FirstToken(TkRightParen)).Where(t => t != null).Select(t => t.Start).ToHashSet();
         var parameters=root.DescendantsAndSelf().Where(n=>n.SyntaxKind==LuaSyntaxKind.ParamList)
             .Select(n=>n.FirstToken(TkLeftParen)).Where(t=>t!=null).Select(t=>t.Start).ToHashSet();
         var spacing=layout.Spacing;
         var rewrites=new Dictionary<int,string>();
-        int previousStart=-1, lastContent=0;
+        int previousStart=-1;
+        int lastContent=tokens.Where(Significant).Select(t=>t.Range.End).LastOrDefault();
+        var calls=root.DescendantsAndSelf().Where(n=>n.SyntaxKind==LuaSyntaxKind.CallArgList)
+            .Select(n=>n.FirstToken(TkLeftParen)).Where(t=>t!=null).Select(t=>t.Start).ToHashSet();
+        var newline=layout.Newline ?? (source.Contains("\r\n") ? "\r\n" : source.Contains('\n') ? "\n" : source.Contains('\r') ? "\r" : Environment.NewLine);
+        bool manageTail=layout.FinalNewline.HasValue && selection==null && disabled.Count==0;
         bool Compact(LuaTokenKind k,int offset) => k switch
         {
             TkAssign => !spacing.Assign,
@@ -85,6 +110,19 @@ public static partial class LuaFormatter
             var kind=token.Kind;
             if (kind is TkWhitespace or TkEof) continue;
             int start=token.Range.Start;
+            if (manageTail && start>=lastContent) break;
+            if (kind==TkString && layout.QuoteStyle is "single" or "double")
+            {
+                var raw=source[start..token.Range.End];
+                char target=layout.QuoteStyle=="single" ? '\'' : '"';
+                if (CanRequote(raw,target))
+                {
+                    var replacement=target+raw[1..^1]+target;
+                    int count=changes.Count;
+                    Replace(start,token.Range.End,replacement);
+                    if(changes.Count!=count) rewrites[start]=replacement;
+                }
+            }
             if (kind is TkEndOfLine)
             {
                 bool excess=prev==LuaTokenKind.None && ++blankLines > Math.Max(0,layout.MaxBlankLines);
@@ -103,8 +141,16 @@ public static partial class LuaFormatter
             blankLines=0;
             var gap=source[end..start];
             var desired=prev==LuaTokenKind.None ? string.Concat(Enumerable.Repeat(unit,Math.Min(depth,256))) :
-                kind is TkShortComment or TkLongComment ? " " :
-                prev==TkMinus && kind==TkMinus ? " " :
+                kind==TkShortComment ? new string(' ',Math.Max(prev==TkMinus ? 1 : 0,layout.CommentSpaces)) :
+                kind==TkLongComment || prev==TkMinus && kind==TkMinus ? " " :
+                prev is TkInt or TkFloat && kind==TkConcat || prev==TkConcat && source[start]=='.' ? " " :
+                (prev,kind) is (TkLeftParen,TkRightParen) or (TkLeftBrace,TkRightBrace) or (TkLeftBracket,TkRightBracket) ? "" :
+                spacing.Parens && (prev==TkLeftParen || kind==TkRightParen) ||
+                spacing.Braces && (prev==TkLeftBrace || kind==TkRightBrace) ||
+                spacing.Brackets && (prev==TkLeftBracket || kind==TkRightBracket) ? " " :
+                parameters.Contains(start) ? ((prev==TkFunction ? spacing.Lambda : spacing.Function) ? " " : "") :
+                calls.Contains(start) ? (spacing.Call ? " " : "") :
+                Compact(prev,previousStart) || Compact(kind,start) ? "" :
                 prefix || prev is TkLeftParen or TkLeftBrace or TkLeftBracket or TkDot or TkColon or TkSafeNavigation ||
                 kind is TkComma or TkSemicolon or TkRightParen or TkRightBrace or TkRightBracket or TkDot or TkColon or TkSafeNavigation ? "" :
                 kind is TkLeftParen or TkLeftBracket && prev is TkName or TkFunction or TkRightParen or TkRightBracket ? "" : " ";
@@ -113,19 +159,38 @@ public static partial class LuaFormatter
             if (kind is TkThen or TkDo or TkRepeat or TkElse or TkLeftBrace or TkLeftParen or TkLeftBracket || functionBodies.Contains(start)) depth++;
             prefix=unary.Contains(start);
             prev=kind;
+            previousStart=start;
             end=token.Range.End;
         }
-        if (source.AsSpan(end).Trim().IsEmpty && !source.AsSpan(end).ContainsAny('\n','\r')) Replace(end,source.Length,"");
+        if (manageTail) Replace(lastContent,source.Length,layout.FinalNewline==true && lastContent>0 ? newline : "");
+        else if (source.AsSpan(end).Trim().IsEmpty && !source.AsSpan(end).ContainsAny('\n','\r')) Replace(end,source.Length,"");
         WrapLines(source,root,gaps,operators,unit,width,maxLineWidth > 0 ? maxLineWidth : int.MaxValue,selection,protectedRanges,layout);
         foreach (var gap in gaps) Replace(gap.Begin,gap.Token.Range.Start,gap.Space);
-        changes.Sort((a,b) => a.Range.Start.CompareTo(b.Range.Start));
+        // Insert a missing gap before replacing a literal at the same offset.
+        changes.Sort((a,b) => a.Range.Start==b.Range.Start ? a.Range.Length.CompareTo(b.Range.Length) : a.Range.Start.CompareTo(b.Range.Start));
         if (changes.Count==0) return changes;
         // Whitespace must not turn separate tokens into a comment, long string or another operator.
         var formatted=Apply(source,changes);
         static bool Significant(LuaTokenData t) => t.Kind is not (TkWhitespace or TkEndOfLine or TkEof);
-        var before=tokens.Where(Significant).Select(t=>(t.Kind,source.Substring(t.Range.Start,t.Range.Length)));
+        var before=tokens.Where(Significant).Select(t=>(t.Kind,rewrites.TryGetValue(t.Range.Start,out var text) ? text : source.Substring(t.Range.Start,t.Range.Length)));
         var after=new LuaLexer(formatted,config.LexerConfig).Tokenize().Where(Significant).Select(t=>(t.Kind,formatted.Substring(t.Range.Start,t.Range.Length)));
-        return before.SequenceEqual(after) ? changes : [];
+        if(!before.SequenceEqual(after)) return [];
+        if(changes.Any(c=>c.Text.Contains('\n') || c.Text.Contains('\r')) &&
+            !Shape(root).SequenceEqual(Shape(LuaParser.Parse(formatted,config).Root))) return [];
+        return changes;
+    }
+    private static bool CanRequote(string raw,char target)
+    {
+        if(raw.Length<2 || raw[0] is not ('\'' or '"') || raw[0]==target || raw[^1]!=raw[0]) return false;
+        for(int i=1;i<raw.Length-1;i++)
+        {
+            if(raw[i]=='\\')
+            {
+                if(++i==raw.Length-1) return false;
+            }
+            else if(raw[i]==target || raw[i]==raw[0]) return false;
+        }
+        return true;
     }
     private static string Apply(string source,IReadOnlyList<Change> edits)
     {

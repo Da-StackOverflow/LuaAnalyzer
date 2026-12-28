@@ -50,6 +50,17 @@ public class DocumentLinkProtocolTests
         Assert.Equal("  ",edits[0].GetProperty("newText").GetString());
         if(id==12) Assert.All(edits,e=>Assert.Equal(1,e.GetProperty("range").GetProperty("start").GetProperty("line").GetInt32()));
     }
+    [Theory]
+    [InlineData(11)]
+    [InlineData(12)]
+    public async Task ExpressionWidthProtocol(int id)
+    {
+        var (replies,_)=await Request("if x then\n  Builder:new():a():b()\nend");
+        var edits=replies[id].EnumerateArray().ToArray();
+        Assert.Equal(2,edits.Length);
+        Assert.Equal(new[]{15,19},edits.Select(e=>e.GetProperty("range").GetProperty("start").GetProperty("character").GetInt32()));
+        Assert.All(edits,e=>Assert.Equal("\n    ",e.GetProperty("newText").GetString()));
+    }
     [Fact]
     public async Task ResolveOverloads()
     {
@@ -210,7 +221,7 @@ public class DocumentLinkProtocolTests
         {
             var textDocument=new {uri};
             var range=new {start=new {line=1,character=0},end=new {line=2,character=0}};
-            var options=new {tabSize=2,insertSpaces=true};
+            var options=new {tabSize=2,insertSpaces=true,preferChainBreakOnStatementTail=text.Contains("Builder:new()")};
             Send(new {jsonrpc="2.0",id=11,method="textDocument/formatting",@params=new {textDocument,options}});
             Send(new {jsonrpc="2.0",id=12,method="textDocument/rangeFormatting",@params=new {textDocument,range,options}});
         }

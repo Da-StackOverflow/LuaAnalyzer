@@ -42,7 +42,14 @@ public sealed class Emmyrc
     public IReadOnlySet<string> KnownTags { get; init; } = new HashSet<string>(StringComparer.Ordinal);
     public static Emmyrc Default { get; } = CreateDefault();
 
-    public LuaLanguageLevel             RuntimeVersion      { get; init; } = LuaLanguageLevel.Lua53;
+    private LuaLanguageLevel _version=LuaLanguageLevel.Lua53;
+    public LuaLanguageLevel RuntimeVersion { get=>_version; init=>_version=value; }
+    internal Emmyrc WithVersion(LuaLanguageLevel version)
+    {
+        var copy=(Emmyrc)MemberwiseClone();
+        copy._version=version;
+        return copy;
+    }
     public IReadOnlyList<string>        RequirePattern      { get; init; } = ["?.lua", "?/init.lua"];
     public IReadOnlyList<string>        Extensions          { get; init; } = [".lua"];
     public IReadOnlyList<string>        WorkspaceRoots      { get; init; } = [];

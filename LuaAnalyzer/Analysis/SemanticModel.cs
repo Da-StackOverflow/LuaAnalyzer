@@ -1343,6 +1343,8 @@ public sealed partial class SemanticBuilder
         if (table.SyntaxKind == LuaSyntaxKind.NameExpr && table.NameText() is { } library && StdLib.IsLibrary(library) && VisibleDeclaration(table) == null &&
             IndexKey(expr) is string memberName && StdLib.FindMember(library,memberName,_emmyrc.RuntimeVersion) is { } builtinMember)
             return builtinMember;
+        if (_workspace?.DynamicImports?.Resolve(_workspace,expr,n=>VisibleDeclaration(n) is {Kind:SymbolKind.Local or SymbolKind.Param}) is { } loaded)
+            return LuaType.Module(loaded.ModuleName,loaded.ExportType);
         var tableType = DiagnosticBound(UnwrapModule(InferExpr(table, scope)), expr);
         if (table.SyntaxKind == LuaSyntaxKind.NameExpr && VisibleDeclaration(table)?.Syntax?.Parent is { } declaration &&
             IndexKey(expr) is string enumKey && FindLeadingDocs(declaration).SelectMany(c => c.ChildrenOfKind(LuaSyntaxKind.DocTagEnum)).FirstOrDefault() is { } enumTag &&

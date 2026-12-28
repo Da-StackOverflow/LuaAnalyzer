@@ -136,7 +136,7 @@ public sealed class CodeAction
     public IReadOnlyList<TextEdit> Edits { get; init; } = [];
 }
 
-public sealed class LanguageService
+public sealed partial class LanguageService
 {
     private static readonly string[] Keywords =
     [
@@ -360,7 +360,8 @@ public sealed class LanguageService
         if (text.Length == 0) return [];
         var model = NavigationModel(text,ref filePath);
         if (NavigationIdentifier(model,text,Math.Clamp(offset,0,text.Length-1)) is not { } id) return [];
-        return FieldOrigins(model,id.Name,id.Start).Select(t=>DeclaredLocation(model,filePath,t))
+        if (DynamicMember(model,id.Start,id.Name) is { } dynamicField) return [dynamicField.Location];
+        return FieldOrigins(model,id.Name,id.Start).Select(t=>FieldDestination(model,filePath,t))
             .Where(loc=>loc != null).ToArray();
     }
 
@@ -451,6 +452,50 @@ public sealed class LanguageService
         return Dedup(items);
     }
 
+    private HoverInfo DynamicMember(SemanticModel model,int start,string name)
+    {
+        var imports=Workspace.DynamicImports;
+        if(imports==null) return null;
+        bool Shadowed(SyntaxNode n)=>model.ResolveNameAt(n.Start) is {Kind:SymbolKind.Local or SymbolKind.Param};
+        static SyntaxToken StringKey(SyntaxNode n)
+        {
+            var key=n.FirstChild(LuaSyntaxKind.LiteralExpr);
+            return key?.FirstToken(LuaTokenKind.TkString) ?? key?.FirstToken(LuaTokenKind.TkLongString);
+        }
+        var access=model.SyntaxTree.Root.DescendantsAndSelf().FirstOrDefault(n=>n.SyntaxKind==LuaSyntaxKind.IndexExpr &&
+            (n.FirstToken(LuaTokenKind.TkName)?.Start==start || StringKey(n) is { } token && token.Start<start && start<token.Range.End));
+        if(access==null) return null;
+        if(StringKey(access) is { } literal) name=SemanticModel.UnquoteLuaString(literal.Text);
+        var file=imports.Resolve(Workspace,access,Shadowed);
+        if(file!=null)
+        {
+            var title=Path.GetFileNameWithoutExtension(file.Path);
+            var description=file.Text.TrimStart().Split(['\r','\n'],2)[0];
+            var note=description.StartsWith("--") ? "\n\n"+System.Text.RegularExpressions.Regex.Replace(description.TrimStart('-',' '),@"([\\`*_{}\[\]()<>#+.!|~-])",@"\$1") : "";
+            return new HoverInfo { Name=name,Kind="field",Type=file.ExportType,Location=Loc(file.Path,SourceRange.Empty,name),
+                Contents=$"```lua\n(field) {name}: {title}\n```"+note };
+        }
+        var prefix=access.FirstChild(LuaSyntaxKind.IndexExpr);
+        if(prefix==null || imports.Resolve(Workspace,prefix,Shadowed) is not { } facade ||
+           RequireIndex.ForwardedOwner(Workspace,facade) is not { } module) return null;
+        var root=module.Model.SyntaxTree.Root;
+        var exports=root.FirstChild(LuaSyntaxKind.Block)?.ChildrenOfKind(LuaSyntaxKind.ReturnStat)
+            .Select(r=>r.FirstChild(LuaSyntaxKind.NameExpr)?.NameText()).Distinct().ToArray();
+        if(exports is not [string owner]) return null;
+        foreach(var fn in root.FirstChild(LuaSyntaxKind.Block).ChildrenOfKind(LuaSyntaxKind.FuncStat))
+        {
+            var method=fn.FirstChild(LuaSyntaxKind.IndexExpr);
+            if(method?.FirstChild(LuaSyntaxKind.NameExpr)?.NameText()!=owner || method.FirstToken(LuaTokenKind.TkName) is not { } token || token.Text!=name) continue;
+            var args=fn.FirstChild(LuaSyntaxKind.ClosureExpr)?.FirstChild(LuaSyntaxKind.ParamList);
+            var parameters=args?.ChildrenOfKind(LuaSyntaxKind.ParamName).Select(p=>new FunctionParam(p.NameText(),LuaType.Unknown)).ToArray() ?? [];
+            var type=module.Model.FindClass(owner)?.Fields.FirstOrDefault(f=>f.Name==name)?.Type ?? new FunctionType(parameters,[]);
+            var separator=method.FirstToken(LuaTokenKind.TkColon)!=null ? ":" : ".";
+            return new HoverInfo { Name=name,Kind="method",Type=type,Location=Loc(module.Path,token.Range,name),
+                Contents=$"```lua\nfunction {owner}{separator}{name}{args?.GetText()}\n```" };
+        }
+        return null;
+    }
+
     private Location GotoInModel(SemanticModel model, string text, int offset, string filePath)
     {
         if (text.Length == 0)
@@ -467,9 +512,11 @@ public sealed class LanguageService
 
         var (start, name) = ident.Value;
 
+        if (DynamicMember(model,start,name) is { } dynamicField) return dynamicField.Location;
         var origins = FieldOrigins(model,name,start);
         if (origins.Length > 0)
-            return origins.Length == 1 ? DeclaredLocation(model,filePath,origins[0]) : null;
+            return origins.Length == 1 ? FieldDestination(model,filePath,origins[0]) : null;
+        if (FindFactoryMethod(model,filePath,start,name) is { } inherited) return inherited.Location;
         if (model.Builder.FieldAt(start) is { } member) return Loc(filePath, member.Definition, name);
         if (model.ResolveNameAt(start) is { } resolved)
         {
@@ -859,6 +906,7 @@ public sealed class LanguageService
 
         var (start, name) = ident.Value;
         var scope = model.RootScope.InnermostAt(start);
+        if (DynamicMember(model,start,name) is { } dynamicField) return dynamicField;
         LuaType type = null;
         string kind = "variable";
         if (model.Builder.DeclaredFields(name,start:start).FirstOrDefault() is { Definition:not null } declared)
@@ -899,6 +947,9 @@ public sealed class LanguageService
             kind = builtin is FunctionType ? "function" : "variable";
         }
 
+        if ((type==null || type==LuaType.Unknown) && FindFactoryMethod(model,Workspace.Files.FirstOrDefault(f=>f.Model==model)?.Path,start,name) is { } inherited)
+            return new HoverInfo { Name=name,Kind="method",Type=inherited.Type,Location=inherited.Location,
+                Contents=$"```lua\nfunction {inherited.Signature}\n```" };
         type ??= LuaType.Unknown;
         return new HoverInfo
         {
@@ -1095,6 +1146,22 @@ public sealed class LanguageService
         var node=token.Parent;
         while (node.Parent!=null) node=node.Parent;
         return node.Green;
+    }
+
+    // A re-export has two identities: navigation follows the module, edits keep the field.
+    private Location FieldDestination(SemanticModel model,string filePath,SyntaxToken token)
+    {
+        var declaration=DeclaredLocation(model,filePath,token);
+        if(declaration==null || token.Parent is not { SyntaxKind: LuaSyntaxKind.TableFieldAssign } field ||
+           field.ChildNodes().LastOrDefault(n=>SemanticModel.IsExpression(n.SyntaxKind)) is not { SyntaxKind: LuaSyntaxKind.CallExpr or LuaSyntaxKind.RequireCallExpr } call ||
+           call.ChildNodes().FirstOrDefault(n=>SemanticModel.IsExpression(n.SyntaxKind)) is not { SyntaxKind: LuaSyntaxKind.NameExpr } callee ||
+           callee.GetText().Trim()!="require" || SemanticModel.ReadRequireModule(call) is not { } module)
+            return declaration;
+        var owner=ReferenceEquals(DefinitionTree(token),model.SyntaxTree.Root.Green) ? model : Workspace.FindFile(declaration.FilePath)?.Model;
+        if(owner==null || owner.ResolveNameAt(callee.Start) is { Kind: SymbolKind.Local or SymbolKind.Param } ||
+           owner.InferExpression(call) is not ModuleType imported || imported.ModuleName!=module)
+            return declaration;
+        return Workspace.FindModule(module) is { } target ? Loc(target.Path,SourceRange.Empty,module) : declaration;
     }
 
     private Location DeclaredLocation(SemanticModel model,string filePath,SyntaxToken token)

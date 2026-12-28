@@ -9,7 +9,7 @@ internal sealed class FormatterFiles
     internal readonly List<string> Include=[], Exclude=[];
     private static readonly StringComparer Paths=OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    private static Regex Compile(string pattern)
+    internal static Regex Compile(string pattern)
     {
         var glob=pattern.Replace('\\','/');
         var re=new StringBuilder(@"\A");

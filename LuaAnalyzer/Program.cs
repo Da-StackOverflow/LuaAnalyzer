@@ -8,14 +8,21 @@ if (args.Length == 0)
     return 0;
 }
 
+if (args[0] is "--schema-json-gen" or "--edit-version" or "--std-i18n")
+    return MaintenanceCommand.Run(args,Console.Out,Console.Error);
+
 if (args[0] is "--schema" or "--docs")
 {
     bool html=args[0]=="--docs" && args.Length>=3 && args[1]=="--html";
-    if (html ? args.Length!=3 && !(args.Length==5 && args[3]=="-o") : args.Length!=2) { PrintHelp(); return 2; }
+    int first=html ? 2 : 1;
+    bool positional=args[0]=="--schema" && args.Length==3 && args[2]!="-o";
+    bool toFile=positional || args.Length==first+3 && args[first+1]=="-o";
+    if (!toFile && args.Length!=first+1) { PrintHelp(); return 2; }
     try
     {
-        var source=args[html?2:1];
-        if (args[0] == "--schema") Console.Write(SchemaAnnotations.ConvertFile(source));
+        var source=args[first];
+        string content;
+        if (args[0] == "--schema") content=SchemaAnnotations.ConvertFile(source);
         else
         {
             IEnumerable<(string Module,SemanticModel Model)> modules;
@@ -26,15 +33,15 @@ if (args[0] is "--schema" or "--docs")
                 modules=project.Files.Select(f=>(string.IsNullOrEmpty(f.ModuleName)?Path.GetRelativePath(source,f.Path):f.ModuleName,f.Model));
             }
             else modules=[(Path.GetFileName(source),SemanticModel.Analyze(File.ReadAllText(source)))];
-            var content=html ? HtmlDocumentation.Render(modules) : ApiDocumentation.Markdown(modules);
-            if(html && args.Length==5)
-            {
-                using var stream=new FileStream(args[4],FileMode.CreateNew,FileAccess.Write);
-                using var writer=new StreamWriter(stream);
-                writer.Write(content);
-            }
-            else Console.Write(content);
+            content=html ? HtmlDocumentation.Render(modules) : ApiDocumentation.Markdown(modules);
         }
+        if(toFile)
+        {
+            using var stream=new FileStream(args[^1],FileMode.CreateNew,FileAccess.Write);
+            using var writer=new StreamWriter(stream);
+            writer.Write(content);
+        }
+        else Console.Write(content);
         return 0;
     }
     catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or ArgumentException)
@@ -46,8 +53,13 @@ if (args[0] is "--schema" or "--docs")
 
 if (args.Contains("--format") && !args.Contains("--help") && !args.Contains("-h"))
     return FormatterCommand.Run(args,Console.In,Console.Out,Console.Error);
-var check = false;
-var json = false;
+if (args.Contains("--check") && !args.Contains("--help") && !args.Contains("-h"))
+    return CheckCommand.Run(args,Console.Out,Console.Error);
+if (args is ["--version" or "-V"])
+{
+    Console.WriteLine("LuaAnalyzer "+typeof(CheckCommand).Assembly.GetName().Version);
+    return 0;
+}
 var dumpTokens = false;
 var dumpTree = false;
 var dumpSemantic = false;
@@ -65,8 +77,8 @@ for (var i = 0; i < args.Length; i++)
         case "--help" or "-h":
             PrintHelp();
             return 0;
-        case "--check": check = true; break;
-        case "--json": json = true; break;
+        case "--check": PrintHelp(); return 0;
+        case "--json": PrintHelp(); return 2;
         case "--lua55": level = LuaLanguageLevel.Lua55; break;
         case "--format": PrintHelp(); return 0;
         case "--dump-tokens":
@@ -118,27 +130,6 @@ if (path is null && workspaceRoot is null)
 }
 
 var config = new ParserConfig(level);
-if (check || json)
-{
-    if (!check || (path != null && workspaceRoot != null)) { PrintHelp(); return 2; }
-    try
-    {
-        if (workspaceRoot != null)
-        {
-            if (!Directory.Exists(workspaceRoot)) { Console.Error.WriteLine("Workspace not found: " + workspaceRoot); return 2; }
-            var project = Workspace.OpenProject(Path.GetFullPath(workspaceRoot));
-            project.Analyze();
-            return DiagnosticReport.Write(project.Files.Select(f => (f.Path,f.Model)),Console.Out,json);
-        }
-        var model = SemanticModel.Analyze(File.ReadAllText(path),config,new Emmyrc { RuntimeVersion=level });
-        return DiagnosticReport.Write([(Path.GetFullPath(path),model)],Console.Out,json);
-    }
-    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
-    {
-        Console.Error.WriteLine(e.Message);
-        return 2;
-    }
-}
 var text = path is not null && File.Exists(path) ? File.ReadAllText(path) : "";
 if (path is not null && !File.Exists(path) && workspaceRoot is null)
 {
@@ -225,25 +216,33 @@ static void PrintHelp()
           (no args)       run language server over stdio
           --lsp           same as no args
           --dump-tokens   print lexer tokens (default if --dump-tree is omitted)
+          --schema-json-gen [-o NEW_FILE]  generate C# Emmyrc configuration schema
+          --edit-version VERSION [ROOT] [--apply]  preview or apply workspace version changes
+          --std-i18n STD_DIR NEW_DIR [LOCALE_DIR]  extract docs and merge zh_CN translations
           --dump-tree     parse and print the syntax tree
           --dump-semantic analyze symbols, types, diagnostics
           --workspace <dir>  LuaScripts root; uses built-in .emmyrc defaults
-          --schema <schema.json>  emit EmmyLua annotations to stdout
-          --docs <file.lua|dir>  emit Markdown API documentation to stdout
+          --schema <schema.json> [output.lua]  emit annotations to stdout or a new file (-o also accepted)
+          --docs <file.lua|dir> [-o api.md]  emit Markdown to stdout or a new file
           --docs --html <file.lua|dir> [-o api.html]  offline API index; output file must be new
           --format [files...]  print formatted Lua; defaults to stdin
           --stdin [--stdin-filename PATH]  read Lua from standard input
           --format --check | --list-different [--json]  report formatting differences
           --verify             check formatting idempotence
           --write | -o FILE    update inputs explicitly or write one output
-          --config FILE        read formatter TOML/JSON scalar options
+          --config FILE        read formatter TOML/JSON/YAML settings
           --dump-default-config | --init [PATH] | --explain-config PATH
           --include GLOB | --exclude GLOB   filter Lua and Luau paths
           --include-hidden --no-ignore --follow-symlinks --no-recursive
           --level VERSION      formatter syntax level, e.g. lua55 or lua-jit3
           --tab | --spaces N   override indentation
           --max-line-width N   wrap long Lua lines (default 120, 0 disables wrapping)
-          --check [--json] <file.lua> | --check [--json] --workspace <dir>
+          --check <file.lua|directory>... | --check --workspace <dir>
+          -f, --output-format text|json|sarif|github    --json for legacy flat JSON
+          --severity error|warn|info|hint    --warnings-as-errors
+          -c, --config FILE[,FILE]    -i, --ignore GLOB[,GLOB]
+          --output stdout|NEW_FILE (JSON or SARIF)    --verbose    --locale en|zh-CN
+          -V, --version    print the C# assembly version
           --lua51|--lua52|--lua53|--lua54|--lua55|--luajit
           <file.lua>
         """);

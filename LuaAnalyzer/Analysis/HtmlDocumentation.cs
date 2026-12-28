@@ -18,16 +18,10 @@ public static class HtmlDocumentation
         }
         foreach(var e in model.Enums) yield return new("Enum",e.Name,e.Name,null,e.Fields.Select(f=>(f.Name,"")).ToList());
         foreach(var a in model.Aliases) yield return new("Alias",a.Name,a.Name,null,[("Type",a.Type.DisplayName)]);
-        static Entry Function(string name,FunctionType fn)=>new("Function",name,name,null,
-            fn.Overloads.Prepend(fn).Select((s,i)=>(i==0?"Signature":"Overload",s.DisplayName)).ToList());
-        var exported=Workspace.InferExportType(model);
-        if(exported is ModuleType module) exported=module.ExportType;
-        if(exported is FunctionType direct) yield return Function("default",direct);
-        if(exported is ObjectType table)
-            foreach(var field in table.Fields.Where(f=>f.Name!=null).OrderBy(f=>f.Name,StringComparer.Ordinal))
-                yield return field.ValueType is FunctionType fn ? Function(field.Name,fn) : new("Export",field.Name,field.Name,null,[("Type",field.ValueType.DisplayName)]);
-        foreach(var global in model.RootScope.Symbols.Where(s=>s.Kind==SymbolKind.Global && s.Type is FunctionType))
-            yield return Function(global.Name,(FunctionType)global.Type);
+        foreach(var (name,type) in ApiDocumentation.PublicValues(model))
+            yield return type is FunctionType fn
+                ? new("Function",name,name,null,ApiDocumentation.Signatures(fn).ToList())
+                : new("Export",name,name,null,[("Type",type.DisplayName)]);
     }
 
     public static string Render(IEnumerable<(string Module,SemanticModel Model)> modules)
