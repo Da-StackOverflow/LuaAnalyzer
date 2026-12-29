@@ -30,6 +30,8 @@ public sealed partial class SemanticBuilder
         return null;
     }
 
+    internal string MethodPath(SyntaxNode expr) => MemberIdentity(expr)?.path;
+
     private (int root, string path)? MemberIdentity(SyntaxNode expr)
     {
         var parts = new Stack<string>();

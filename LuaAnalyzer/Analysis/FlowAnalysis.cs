@@ -176,7 +176,8 @@ public sealed partial class SemanticBuilder
             if (value.SyntaxKind == SetmetatableCallExpr && value.FirstChild(CallArgList) is { } arguments &&
                 value.FirstChild(NameExpr) is { } builtin && VisibleDeclaration(builtin) == null)
             {
-                if (TableIdentity(Operands(arguments).FirstOrDefault(), input) is int existing)
+                if (Operands(arguments).FirstOrDefault() is {} sourceTable && !IsGlobalTableArgument(sourceTable) &&
+                    TableIdentity(sourceTable, input) is int existing)
                 {
                     state.Tables[symbol] = existing;
                     state.UpdateTable(symbol, InferMetatable(value, _root.InnermostAt(value.Start)));
@@ -369,6 +370,32 @@ public sealed partial class SemanticBuilder
 
     private void RecordReads(SyntaxNode node, State state)
     {
+        var work=new Stack<(SyntaxNode Node,State Input,SyntaxNode Guard,bool Post)>();
+        work.Push((node,state,null,false));
+        while(work.TryPop(out var item))
+        {
+            node=item.Node;
+            state=item.Input;
+            if(item.Post) { ReadHook(node,state); continue; }
+            if(item.Guard!=null)
+            {
+                state=new State(state);
+                Refine(item.Guard,state,IsAnd(node.Parent));
+            }
+            if(!RecordReadSite(node,state)) continue;
+            if(node.SyntaxKind==BinaryExpr && (IsAnd(node)||IsOr(node)) && Operands(node).ToArray() is [var left,var right])
+            {
+                work.Push((right,state,left,false));
+                work.Push((left,state,null,false));
+                continue;
+            }
+            if(node.SyntaxKind==IndexExpr && !IsFieldWrite(node)) work.Push((node,state,null,true));
+            foreach(var child in node.ChildNodes().Reverse()) work.Push((child,state,null,false));
+        }
+    }
+
+    private bool RecordReadSite(SyntaxNode node,State state)
+    {
         if (node?.SyntaxKind==ClosureExpr && _context==0 && _foreignAllocation==null)
         {
             // Capture a narrowed local only when no subsequent assignment can invalidate it.
@@ -380,7 +407,7 @@ public sealed partial class SemanticBuilder
             if(snapshot.Count>0) _closureNarrowings[node.Start]=snapshot;
             else _closureNarrowings.Remove(node.Start);
         }
-        if (node == null || node.SyntaxKind is ClosureExpr or Block or ElseClauseStat or ElseIfClauseStat) return;
+        if (node == null || node.SyntaxKind is ClosureExpr or Block or ElseClauseStat or ElseIfClauseStat) return false;
         if (node.SyntaxKind is NameExpr or IndexExpr) RecordCast(node,state);
         if (node.SyntaxKind == CallExpr) RecordRawField(node, state);
         if (node.SyntaxKind == IndexExpr && _context == 0 && _foreignAllocation == null)
@@ -416,24 +443,14 @@ public sealed partial class SemanticBuilder
                 _flowReads[node.Start] = LivePrototype(state, source, state.GetValueOrDefault(s, s.Type));
             else if (state.TryGetValue(s, out var t)) _flowReads[node.Start] = t;
         }
-        if (node.SyntaxKind == BinaryExpr && (node.FirstToken(TkAnd) != null || node.FirstToken(TkOr) != null))
-        {
-            var parts = Operands(node).ToArray();
-            if (parts.Length == 2)
-            {
-                RecordReads(parts[0],state);
-                var right = new State(state);
-                Refine(parts[0],right,node.FirstToken(TkAnd) != null);
-                RecordReads(parts[1],right);
-                return;
-            }
-        }
-        foreach (var child in node.ChildNodes()) RecordReads(child,state);
-        if (node.SyntaxKind == IndexExpr && !IsFieldWrite(node)) ReadHook(node,state);
+        return true;
     }
 
     private bool UnshadowedCall(SyntaxNode call) =>
         call?.FirstChild(NameExpr) is { } name && VisibleDeclaration(name) == null;
+
+    private static bool IsAnd(SyntaxNode n)=>n.FirstToken(TkAnd)!=null || n.FirstToken(TkLogicalAnd)!=null;
+    private static bool IsOr(SyntaxNode n)=>n.FirstToken(TkOr)!=null || n.FirstToken(TkLogicalOr)!=null;
 
     private void Refine(SyntaxNode cond, State state, bool truth)
     {
@@ -444,7 +461,7 @@ public sealed partial class SemanticBuilder
             Refine(parts.FirstOrDefault(),state,cond.SyntaxKind == ParenExpr ? truth : !truth);
             return;
         }
-        if (cond.SyntaxKind == BinaryExpr && cond.FirstToken(truth ? TkAnd : TkOr) != null)
+        if (cond.SyntaxKind == BinaryExpr && (truth ? IsAnd(cond) : IsOr(cond)))
         {
             foreach (var p in parts) Refine(p,state,truth);
             return;
@@ -577,6 +594,8 @@ public sealed partial class SemanticBuilder
         }
         if (exact != null)
         {
+            // Reverse singleton comparisons refine correlated return rows, not ordinary nullable locals.
+            if (parts.Length==2 && subject==parts[1] && exact is string && MayBeNil(current) && !state.Rows.ContainsKey(symbol)) return;
             if (truth && Possible(current)) state[symbol]=new LiteralType(exact);
             else if (current is UnionType variants && variants.Types.Where(Possible).ToArray() is { Length:>0 } kept)
                 state[symbol]=LuaType.UnionOf(kept);
@@ -822,6 +841,14 @@ public sealed partial class SemanticBuilder
                         state[symbol] = computed;
                         continue;
                     }
+                    // Keep an annotated global's contract visible to subsequent reads in this file.
+                    if (symbol.Kind==SymbolKind.Global && symbol.Range.Start==lhs[i].Start &&
+                        AnnotationSlot(stmt,i,TypeFromDocs(stmt)) is NamedType or IntersectionType)
+                    {
+                        TrackTable(state,symbol,null,input);
+                        state[symbol]=symbol.Type;
+                        continue;
+                    }
                     if (i == 0 && TypeFromDocs(stmt) is ModuleType moduleRef)
                     {
                         TrackTable(state, symbol, null, input);
@@ -839,6 +866,16 @@ public sealed partial class SemanticBuilder
                     }
                     state[symbol] = rhs[i].SyntaxKind is TableObjectExpr or TableArrayExpr
                         ? InitializeTable(rhs[i], state, input) : InferExpr(rhs[i],_root.InnermostAt(rhs[i].Start));
+                    if (rhs[i].SyntaxKind == BinaryExpr && symbol.Kind == SymbolKind.Local &&
+                        rhs[i].ChildTokens().Any(t=>t.TokenKind is TkPlus or TkMinus or TkMul or TkDiv or TkIDiv or TkMod or TkPow) &&
+                        Operands(rhs[i]).Any(n=>n.SyntaxKind == IndexExpr && InferExpr(n,_root.InnermostAt(n.Start)).Equals(LuaType.Unknown)
+                            && Operands(n).FirstOrDefault() is { SyntaxKind:NameExpr } owner && ResolveValueDeclaration(owner)==null))
+                        state[symbol] = input.GetValueOrDefault(symbol,symbol.Type);
+                    if (rhs[i].SyntaxKind == TableEmptyExpr && state[symbol].Equals(LuaType.Table))
+                    {
+                        var declared = symbol.Type is NullableType opt ? opt.Inner : symbol.Type;
+                        if (declared is GenericType map && map.Base.Equals(LuaType.Table)) state[symbol] = map;
+                    }
                     if (state[symbol] is ObjectType assignedShape && symbol.Type is NamedType or GenericType &&
                         rhs[i].SyntaxKind is CallExpr or TableObjectExpr && (_classByName.ContainsKey(ClassMembers.Name(symbol.Type)) || _globals?.FindClass(ClassMembers.Name(symbol.Type))!=null))
                     {
@@ -864,7 +901,9 @@ public sealed partial class SemanticBuilder
                 if (_context == 0 && TypeFromDocs(stmt) == null)
                     foreach (var globalSite in lhs.Where(n=>n.SyntaxKind==NameExpr))
                         if (VisibleDeclaration(globalSite) is { Kind:SymbolKind.Global } declared && declared.Range.Start==globalSite.Start &&
-                            state.TryGetValue(declared,out var resultType) && !resultType.Equals(LuaType.Unknown))
+                            state.TryGetValue(declared,out var resultType) && (!resultType.Equals(LuaType.Unknown) ||
+                            rhs.ElementAtOrDefault(Array.IndexOf(lhs,globalSite)) is {} origin && MemberIdentity(origin) is {} sourceKey &&
+                            input.Casts.TryGetValue(sourceKey,out var explicitCast) && explicitCast.Equals(LuaType.Unknown)))
                             declared.Type=GlobalResult(stmt,rhs.ElementAtOrDefault(Array.IndexOf(lhs,globalSite)),input,resultType);
             }
             else if (stmt.SyntaxKind == LocalStat && TypeFromDocs(stmt) == null)
@@ -921,7 +960,7 @@ public sealed partial class SemanticBuilder
                     else if (value.SyntaxKind == NameExpr && _flowReads.TryGetValue(value.Start, out var read)) inferred = read;
                     else if (value.SyntaxKind == CallExpr && value.FirstChild(CallArgList)?.FirstChild(ClosureExpr) != null)
                         inferred = InferExpr(value, _root.InnermostAt(value.Start));
-                    else if (value.SyntaxKind == BinaryExpr && value.FirstToken(TkAnd) != null)
+                    else if (value.SyntaxKind == BinaryExpr && IsAnd(value))
                         inferred = InferExpr(value, _root.InnermostAt(value.Start));
                     else if (value.SyntaxKind is IndexExpr or CallExpr or SetmetatableCallExpr &&
                         value.Descendants().Any(n => n.SyntaxKind == NameExpr && _flowReads.ContainsKey(n.Start)))
@@ -986,8 +1025,8 @@ public sealed partial class SemanticBuilder
                 }
                 return known;
             case BinaryExpr when Operands(expr).ToArray() is [var left,var right]:
-                if (expr.FirstToken(TkAnd)!=null) return ConditionTruth(left, state) & ConditionTruth(right, state);
-                if (expr.FirstToken(TkOr)!=null) return ConditionTruth(left, state) | ConditionTruth(right, state);
+                if (IsAnd(expr)) return ConditionTruth(left, state) & ConditionTruth(right, state);
+                if (IsOr(expr)) return ConditionTruth(left, state) | ConditionTruth(right, state);
                 break;
         }
         return null;

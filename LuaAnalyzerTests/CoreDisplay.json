@@ -1,0 +1,722 @@
+[
+  {
+    "id": "compilation/test/and_or_test.rs:test_issue_230",
+    "source": "\n            local b = true ---@type boolean\n            a = b and 2 or nil\n            ",
+    "expected": [
+      [
+        "a",
+        "2?"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/and_or_test.rs:test_issue_258",
+    "source": "\n            local a            --- @type string|nil\n            local b            --- @type string|nil\n            c = a or b\n            ",
+    "expected": [
+      [
+        "c",
+        "string?"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/and_or_test.rs:test_issue_470",
+    "source": "\n            ---@class Player : PlayerBase\n\n            ---@class PlayerBase\n            local Player = {}\n\n            ---@return boolean\n            ---@return_cast self Player\n            function Player:isPlayer()\n                return true\n            end\n\n            local topCreature ---@type PlayerBase?\n\n\n            if not topCreature or not topCreature:isPlayer() then\n                return\n            end\n\n            a = topCreature\n            ",
+    "expected": [
+      [
+        "a",
+        "Player"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/callable_return_infer_test.rs:test_apply_return_infer_keeps_only_arity_compatible_fallbacks",
+    "source": "\n            ---@generic A, B, R\n            ---@param f fun(x: A, y: B): R\n            ---@param x A\n            ---@param y B\n            ---@return R\n            local function apply2(f, x, y)\n                return f(x, y)\n            end\n\n            ---@overload fun(x: integer): integer\n            ---@param x integer\n            ---@param y string\n            ---@return string\n            local function run(x, y) end\n\n            local source ---@type table\n\n            result = apply2(run, 1, source.missing)\n            ",
+    "expected": [
+      [
+        "result",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/callable_return_infer_test.rs:test_union_call_ignores_non_matching_generic_callable_member",
+    "source": "\n            ---@type (fun<T: string>(x: T): T) | fun(x: integer): integer\n            local run\n\n            result = run(1)\n            ",
+    "expected": [
+      [
+        "result",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/callable_return_infer_test.rs:test_union_call_ignores_non_matching_generic_alias_member",
+    "source": "\n            ---@alias GenericStr<T: string> fun(x: T): T\n\n            ---@type GenericStr | fun(x: integer): integer\n            local run\n\n            result = run(1)\n            ",
+    "expected": [
+      [
+        "result",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/closure_generic.rs:test_issue_240",
+    "source": "\n        --- @generic T\n        --- @param fn fun(...:T...)\n        --- @return fun(...:T...)\n        local function wrap(fn)\n            return fn\n        end\n\n        --- @param a integer\n        foo = wrap(function(a)\n        end) -- type unknown\n\n        --- @param a integer\n        bar = wrap(function(a)\n            _ = a\n        end) -- type fun(a: integer)\n        ",
+    "expected": [
+      [
+        "foo",
+        "fun(a: integer)"
+      ],
+      [
+        "bar",
+        "fun(a: integer)"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_false_call_condition_assignment_does_not_contribute_to_merge",
+    "source": "\n        ---@return false\n        local function always_false()\n            return false\n        end\n\n        local value = \"before\"\n        if always_false() then\n            value = 1\n        end\n        after = value\n        ",
+    "expected": [
+      [
+        "after",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_false_call_condition_missing_field_assignment_does_not_contribute_to_merge",
+    "source": "\n        ---@return false\n        local function is_windows()\n            return false\n        end\n\n        local command = \"ls\"\n        local config = {}\n        if is_windows() then\n            command = config.windows_command\n        end\n        after = command\n        ",
+    "expected": [
+      [
+        "after",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_277",
+    "source": "\n        ---@param t? table\n        function myfun3(t)\n            if type(t) ~= 'table' then\n                return\n            end\n\n            a = t\n        end\n        ",
+    "expected": [
+      [
+        "a",
+        "table"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_docint",
+    "source": "\n            local stack = 0\n            if stack ~= 0 then\n                a = stack\n            end\n        ",
+    "expected": [
+      [
+        "a",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_921_or_with_empty_table",
+    "source": "\n            --- @class Opts\n            --- @field a? string\n\n            local opts --- @type Opts?\n\n            -- Test expression type: opts or {} should narrow to Opts\n            E = opts or {}\n            ",
+    "expected": [
+      [
+        "E",
+        "Opts"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_921_or_with_table_type",
+    "source": "\n            local opts --- @type table?\n\n            -- Test with plain table? type\n            E = opts or {}\n            ",
+    "expected": [
+      [
+        "E",
+        "table"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_921_self_assignment_with_table",
+    "source": "\n            local opts --- @type table?\n\n            opts = opts or {}\n\n            E = opts\n            ",
+    "expected": [
+      [
+        "E",
+        "table"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_921_self_assignment_with_class_empty_table",
+    "source": "\n            --- @class Opts\n            --- @field a? string\n\n            local opts0 --- @type Opts?\n            local opts1 --- @type Opts?\n\n            opts0 = opts0 or {}\n            opts1 = opts0 or { a = 'a' }\n\n            E0 = opts0\n            E1 = opts1\n            ",
+    "expected": [
+      [
+        "E0",
+        "Opts"
+      ],
+      [
+        "E1",
+        "Opts"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_1045",
+    "source": "\n            local f = {\n                [8] = function(aaa)\n                    ---@cast aaa number\n                    b = aaa\n                end\n            }\n            ",
+    "expected": [
+      [
+        "b",
+        "number"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_nil_1",
+    "source": "\n            ---@type number?\n            local angle\n\n            if angle ~= nil and angle >= 0 then\n                A = angle\n            end\n\n            ",
+    "expected": [
+      [
+        "A",
+        "number"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_or_empty_table_non_table_compatible",
+    "source": "\n            local a --- @type string?\n\n            -- When left type is NOT table-compatible, should not narrow\n            E = a or {}\n            ",
+    "expected": [
+      [
+        "E",
+        "(string|table)"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_or_empty_table_with_nonempty_class",
+    "source": "\n            --- @class MyClass\n            --- @field x number\n\n            local obj --- @type MyClass?\n\n            E = obj or {}\n            ",
+    "expected": [
+      [
+        "E",
+        "(MyClass|table)"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_or_table_literal_with_required_fields_narrows_to_class",
+    "source": "\n            --- @class Foo\n            --- @field [integer] string\n            --- @field other number\n\n            local foo --- @type Foo?\n\n            E = foo or { other = 5 }\n            ",
+    "expected": [
+      [
+        "E",
+        "Foo"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_assignment_binary_rhs_replays_non_self_dependency",
+    "source": "\n        ---@class FooValue\n        ---@field kind \"foo\"\n        ---@field value integer\n\n        ---@class BarValue\n        ---@field kind \"bar\"\n        ---@field value string\n\n        local right ---@type FooValue|BarValue\n\n        if right.kind == \"foo\" then\n            local value\n            value = right.value + 1\n            after_assign = value\n        end\n        ",
+    "expected": [
+      [
+        "after_assign",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_assignment_rhs_keeps_flow_dependent_concat_operator",
+    "source": "\n        ---@class Rope\n        ---@operator concat(Rope): Rope\n\n        local left ---@type Rope?\n        local right ---@type Rope?\n\n        if not left then return end\n        if not right then return end\n        left = left .. right\n        after_assign = left\n        ",
+    "expected": [
+      [
+        "after_assign",
+        "Rope"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_assignment_rhs_keeps_flow_dependent_add_operator",
+    "source": "\n        ---@class Counter\n        ---@operator add(Counter): Counter\n\n        local left ---@type Counter?\n        local right ---@type Counter?\n\n        if not left then return end\n        if not right then return end\n        left = left + right\n        after_assign = left\n        ",
+    "expected": [
+      [
+        "after_assign",
+        "Counter"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_binary_assignment_infer_error_keeps_previous_type",
+    "source": "\n        local value = \"prior\"\n        value = config.pic + 1\n        after_assign = value\n        ",
+    "expected": [
+      [
+        "after_assign",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_empty_table_fallback_assignment_keeps_indexed_table_type",
+    "source": "\n            ---@type table<int, table<int, table>>\n            local archiveCache = {}\n\n            local playerCache = archiveCache[0]\n            if not playerCache then\n                playerCache = {}\n            end\n\n            A = playerCache\n            ",
+    "expected": [
+      [
+        "A",
+        "table<integer,table>"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_empty_table_fallback_assignment_keeps_nullable_table_type",
+    "source": "\n            local playerCache ---@type table<int, table>?\n            if not playerCache then\n                playerCache = {}\n            end\n\n            A = playerCache\n            ",
+    "expected": [
+      [
+        "A",
+        "table<integer,table>"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_infer_test.rs:test_object_literal_infer_basic",
+    "source": "\n            ---@alias ExtractFoo<T> T extends { foo: infer F } and F or never\n\n            ---@generic T\n            ---@param v T\n            ---@return ExtractFoo<T>\n            function extractFoo(v) end\n\n            ---@type { foo: string, bar: number }\n            local myTable\n\n            A = extractFoo(myTable)\n            ",
+    "expected": [
+      [
+        "A",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_infer_test.rs:test_object_literal_infer_from_class",
+    "source": "\n            ---@alias ExtractFoo<T> T extends { foo: infer F } and F or never\n\n            ---@class MyClass\n            ---@field foo number\n            ---@field bar string\n\n            ---@generic T\n            ---@param v T\n            ---@return ExtractFoo<T>\n            function extractFoo(v) end\n\n            ---@type MyClass\n            local myObj\n\n            B = extractFoo(myObj)\n            ",
+    "expected": [
+      [
+        "B",
+        "number"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_infer_test.rs:test_object_literal_infer_constructor_params_multiple",
+    "source": "\n            ---@alias ConstructorParams<T> T extends { constructor: fun(self: any, ...: infer P): any } and P or never\n\n            ---@class Widget\n            ---@field constructor fun(self: Widget, name: string, width: number): Widget\n\n            ---@generic T\n            ---@param v T\n            ---@return ConstructorParams<T>\n            function getParams(v) end\n\n            ---@type Widget\n            local widget\n\n            C = getParams(widget)\n            ",
+    "expected": [
+      [
+        "C",
+        "(string,number)"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_infer_test.rs:test_object_literal_infer_nested",
+    "source": "\n            ---@alias ExtractNested<T> T extends { outer: { inner: infer I } } and I or never\n\n            ---@generic T\n            ---@param v T\n            ---@return ExtractNested<T>\n            function extractNested(v) end\n\n            ---@type { outer: { inner: boolean } }\n            local nested\n\n            D = extractNested(nested)\n            ",
+    "expected": [
+      [
+        "D",
+        "boolean"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_infer_test.rs:test_object_literal_infer_no_match",
+    "source": "\n            ---@alias ExtractFoo<T> T extends { foo: infer F } and F or never\n\n            ---@generic T\n            ---@param v T\n            ---@return ExtractFoo<T>\n            function extractFoo(v) end\n\n            ---@type { bar: string }\n            local noFoo\n\n            E = extractFoo(noFoo)\n            ",
+    "expected": [
+      [
+        "E",
+        "never"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_infer_test.rs:test_object_literal_infer_function_field",
+    "source": "\n            ---@alias ExtractCallback<T> T extends { callback: infer C } and C or never\n\n            ---@generic T\n            ---@param v T\n            ---@return ExtractCallback<T>\n            function extractCallback(v) end\n\n            ---@type { callback: fun(x: number): string }\n            local obj\n\n            F = extractCallback(obj)\n            ",
+    "expected": [
+      [
+        "F",
+        "fun(x: number) -> string"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_infer_test.rs:test_conditional_infer_shadowed_name_uses_inner_scope",
+    "source": "\n            ---@alias Shadow<T> T extends { outer: infer P } and (P extends { inner: infer P } and P or never) or never\n\n            ---@generic T\n            ---@param value T\n            ---@return Shadow<T>\n            function shadow(value) end\n\n            ---@type { outer: { inner: string } }\n            local value\n\n            A = shadow(value)\n            ",
+    "expected": [
+      [
+        "A",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_infer_test.rs:test_conditional_infer_false_branch_uses_outer_scope",
+    "source": "\n            ---@alias Choose<P, T> T extends { foo: infer P } and P or P\n\n            ---@generic P, T\n            ---@param fallback P\n            ---@param value T\n            ---@return Choose<P, T>\n            function choose(fallback, value) end\n\n            ---@type { bar: string }\n            local value\n\n            A = choose(1, value)\n            ",
+    "expected": [
+      [
+        "A",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_explicit_call_generic_literal_used_as_index_key",
+    "source": "\n            ---@class A\n            ---@field one 1\n            ---@field two 2\n\n            ---@generic T, K extends keyof T\n            ---@return T[K]\n            function get_explicit()\n            end\n\n            Result = get_explicit--[[@<A, \"one\">]]()\n            ",
+    "expected": [
+      [
+        "Result",
+        "1"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_function_generic_constraint_references_later_param",
+    "source": "\n            ---@class A\n            ---@field one 1\n\n            ---@generic K extends keyof T, T\n            ---@param object T\n            ---@param key K\n            ---@return T[K]\n            function pick(object, key)\n            end\n\n            ---@type A\n            local a\n            Result = pick(a, \"one\")\n            ",
+    "expected": [
+      [
+        "Result",
+        "1"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_inline_function_generic_constraint_references_later_param",
+    "source": "\n            ---@class A\n            ---@field one 1\n\n            ---@type fun<K extends keyof T, T>(object: T, key: K): T[K]\n            local pick\n\n            ---@type A\n            local a\n            Result = pick(a, \"one\")\n            ",
+    "expected": [
+      [
+        "Result",
+        "1"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_call_overload_self_generic",
+    "source": "\n            ---@class Callable\n            ---@overload fun<T>(self: self, value: T): T\n            ---@type Callable\n            local c\n\n            result = c(c, 1)\n            ",
+    "expected": [
+      [
+        "result",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_call_operator_self_infer_on_index",
+    "source": "\n            ---@class Factory\n            ---@overload fun(): self\n\n            ---@class Mod\n            ---@field Factory Factory\n            ---@type Mod\n            local Mod\n\n            result = Mod.Factory()\n            ",
+    "expected": [
+      [
+        "result",
+        "Factory"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_call_operator_self_infer_filters_union_receiver",
+    "source": "\n            ---@class Callable\n            ---@overload fun(): self\n\n            ---@type Callable|string\n            local value\n\n            result = value()\n            ",
+    "expected": [
+      [
+        "result",
+        "Callable"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_call_operator_self_infer_through_generic_alias",
+    "source": "\n            ---@class Callable\n            ---@overload fun(): self\n\n            ---@alias Box<T> T\n\n            ---@type Box<Callable>\n            local value\n\n            result = value()\n            ",
+    "expected": [
+      [
+        "result",
+        "Callable"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_call_operator_self_infer_through_intersection",
+    "source": "\n            ---@class Callable\n            ---@overload fun(): self\n\n            ---@class Extra\n\n            ---@type Callable & Extra\n            local value\n\n            result = value()\n            ",
+    "expected": [
+      [
+        "result",
+        "(Callable & Extra)"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_colon_call_generic_uses_receiver_when_member_is_callable",
+    "source": "\n            ---@class Owner\n            ---@field run CallableMethod\n\n            ---@class CallableMethod\n            ---@overload fun<T>(owner: T): T\n\n            ---@type Owner\n            local owner\n\n            result = owner:run()\n            ",
+    "expected": [
+      [
+        "result",
+        "Owner"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_method_generic_constraint_references_class_generic",
+    "source": "\n            ---@class A\n            ---@field one 1\n\n            ---@class Box<T>\n            local Box = {}\n\n            ---@generic K extends keyof T\n            ---@param key K\n            ---@return T[K]\n            function Box:get(key)\n            end\n\n            ---@type Box<A>\n            local box\n\n            Result = box:get(\"one\")\n            ",
+    "expected": [
+      [
+        "Result",
+        "1"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_method_generic_default_references_class_generic",
+    "source": "\n            ---@class Box<T>\n            local Box = {}\n\n            ---@generic U = T\n            ---@return U\n            function Box:getDefault()\n            end\n\n            ---@type Box<string>\n            local box\n\n            Result = box:getDefault()\n            ",
+    "expected": [
+      [
+        "Result",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_bare_generic_type_uses_default_with_extends",
+    "source": "\n            ---@class Base<T extends number = string>\n            ---@type Base\n            Base_A = {}\n            ",
+    "expected": [
+      [
+        "Base_A",
+        "Base<string>"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_partial_generic_type_fills_trailing_default",
+    "source": "\n            ---@class Pair<T, U = string>\n\n            ---@type Pair<number>\n            PairValue = {}\n            ",
+    "expected": [
+      [
+        "PairValue",
+        "Pair<number,string>"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_generic_default_can_reference_earlier_param",
+    "source": "\n            ---@class Pair<T = string, U = T[]>\n\n            ---@type Pair<number>\n            PairValue = {}\n            ",
+    "expected": [
+      [
+        "PairValue",
+        "Pair<number,number[]>"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_generic_default_can_reference_later_param_default",
+    "source": "\n            ---@class Pair<K = T, T = string>\n\n            ---@type Pair\n            PairValue = {}\n            ",
+    "expected": [
+      [
+        "PairValue",
+        "Pair<string,string>"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_generic_default_can_resolve_long_local_dependency_chain",
+    "source": "\n            ---@class Chain<A = B[], B = C, C = integer>\n\n            ---@type Chain\n            ChainValue = {}\n            ",
+    "expected": [
+      [
+        "ChainValue",
+        "Chain<integer[],integer,integer>"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_generic_default_cycle_does_not_expand_forever",
+    "source": "\n            ---@class A<T = B>\n\n            ---@class B<U = A>\n\n            ---@type A\n            AValue = {}\n            ",
+    "expected": [
+      [
+        "AValue",
+        "A<B>"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_class_super_reuses_pre_resolved_generic_metadata",
+    "source": "\n            ---@class Parent<T>\n            ---@field value T\n\n            ---@class Box<T = string>: Parent<T>\n\n            ---@type Box\n            local box\n            BoxValue = box.value\n            ",
+    "expected": [
+      [
+        "BoxValue",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_function_generic_defaults_at_call_sites",
+    "source": "\n            ---@generic T = string\n            ---@return T\n            function use_default()\n            end\n\n            ---@generic T = string\n            ---@return T\n            function use_explicit()\n            end\n\n            ---@generic T = string\n            ---@param value T\n            ---@return T\n            function use_inferred(value)\n            end\n\n            DefaultResult = use_default()\n            ExplicitResult = use_explicit--[[@<number>]]()\n            InferredResult = use_inferred(1)\n            ",
+    "expected": [
+      [
+        "DefaultResult",
+        "string"
+      ],
+      [
+        "ExplicitResult",
+        "number"
+      ],
+      [
+        "InferredResult",
+        "integer"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_non_const_generic_call_inference_widens_literal_return",
+    "source": "\n            ---@generic T\n            ---@param value T\n            ---@return T\n            function identity(value)\n            end\n\n            Result = identity(\"literal\")\n            ",
+    "expected": [
+      [
+        "Result",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_const_generic_call_inference_preserves_literal_return",
+    "source": "\n            ---@generic const T\n            ---@param value T\n            ---@return T\n            function identity(value)\n            end\n\n            Result = identity(\"literal\")\n            ",
+    "expected": [
+      [
+        "Result",
+        "\"literal\""
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_function_generic_default_can_reference_earlier_param_at_call_sites",
+    "source": "\n            ---@generic T = string, U = T[]\n            ---@return U\n            function use_nested_default()\n            end\n\n            DefaultResult = use_nested_default()\n            ExplicitResult = use_nested_default--[[@<number>]]()\n            ",
+    "expected": [
+      [
+        "DefaultResult",
+        "string[]"
+      ],
+      [
+        "ExplicitResult",
+        "number[]"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_function_variadic_generic_default_at_call_sites",
+    "source": "\n            ---@generic T = string\n            ---@return T...\n            function use_default_vararg_ret()\n            end\n\n            ---@generic T: string\n            ---@return T...\n            function use_constraint_vararg_ret()\n            end\n\n            DefaultA, DefaultB = use_default_vararg_ret()\n            ConstraintResult = use_constraint_vararg_ret()\n            ",
+    "expected": [
+      [
+        "DefaultA",
+        "string"
+      ],
+      [
+        "DefaultB",
+        "string"
+      ],
+      [
+        "ConstraintResult",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_nested_function_keeps_unresolved_variadic_return_generic",
+    "source": "\n            ---@generic R\n            ---@return fun(): R...\n            function make()\n            end\n\n            local f = make()\n            Result = f()\n            ",
+    "expected": [
+      [
+        "Result",
+        "unknown"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_issue_986",
+    "source": "\n            ---@class Foo\n            ---@field cost number\n\n            ---@generic K extends keyof Foo\n            ---@param key K\n            ---@return Foo[K]\n            function get(key)\n            end\n\n            A = get('cost')\n        ",
+    "expected": [
+      [
+        "A",
+        "number"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_extends_conditional_generic",
+    "source": "\n            ---@alias Procedure fun(...: any...): any\n\n            ---@alias MockContextCalls<T> T extends any... and any[] or T\n\n            ---@alias ParametersNew<T extends function> T extends (fun(...: infer P): any) and P or never\n\n            ---@alias MockParameters<T> T extends Procedure and ParametersNew<T> or never\n\n            ---@class MockContext<T>\n            ---@field calls (MockContextCalls<MockParameters<T>>)[]\n\n            ---@class Mock<T>\n            ---@field ctx MockContext<T>\n\n            ---@type Mock<fun(...: any...): any>\n            local mock\n\n            Calls = mock.ctx.calls\n\n        ",
+    "expected": [
+      [
+        "Calls",
+        "any[][]"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_overload_self_return_infers_class_generic_from_arg",
+    "source": "\n            ---@class BaseClass\n\n            ---@class ExtendedClass: BaseClass\n\n            ---@class GenericClass<T: BaseClass>\n            ---@overload fun(t: T): self\n            local GenericClass\n\n            return_val = GenericClass(\n                {} --[[@as ExtendedClass]]\n            )\n            ",
+    "expected": [
+      [
+        "return_val",
+        "GenericClass<ExtendedClass>"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_conditional_generic_concrete_type_extends_any_selects_true_branch",
+    "source": "\n            ---@alias ExtendsAny<T> T extends any and number or boolean\n\n            ---@generic T\n            ---@param value T\n            ---@return ExtendsAny<T>\n            function getExtendsAny(value) end\n\n            ---@type string\n            local value\n\n            Result = getExtendsAny(value)\n            ",
+    "expected": [
+      [
+        "Result",
+        "number"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_distributed_literal_union_keeps_literal_member",
+    "source": "\n                ---@alias Extract<T, U> T extends U and T or never\n\n                ---@generic T\n                ---@param value T\n                ---@return Extract<T, \"a\">\n                function extract(value) end\n\n                ---@type \"a\"|\"b\"\n                local value\n\n                A = extract(value)\n            ",
+    "expected": [
+      [
+        "A",
+        "\"a\""
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/metatable_test.rs:test_metatable_2",
+    "source": "\n            ---@class switch\n            ---@field map table\n            ---@field cachedCases table\n            local switchMT = {}\n            switchMT.__index = switchMT\n\n            ---@return switch\n            local function switch()\n                local obj = setmetatable({\n                    map = {},\n                    cachedCases = {},\n                }, switchMT)\n                a =  obj\n            end\n            ",
+    "expected": [
+      [
+        "a",
+        "switch"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/metatable_test.rs:test_issue_599",
+    "source": "\n            ---@class Class.Config\n            ---@field abc string\n            local ClassConfigMeta = {}\n\n            ---@type table<string, Class.Config>\n            local _classConfigMap = {}\n\n\n            ---@param name string\n            ---@return Class.Config\n            local function getConfig(name)\n                local config = _classConfigMap[name]\n                if not config then\n                    A = setmetatable({ name = name }, { __index = ClassConfigMeta })\n                end\n            end\n            ",
+    "expected": [
+      [
+        "A",
+        "Class.Config"
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/static_cal_cmp.rs:test_and",
+    "source": "\n        local a\n        d = a and 1\n        ",
+    "expected": [
+      [
+        "d",
+        "nil"
+      ]
+    ]
+  },
+  {
+    "id": "semantic/infer/infer_call/mod.rs:test_generic_main_signature_preferred_for_callback_arg_overload",
+    "source": "\n            ---@generic T\n            ---@param fov (fun(): T?)\n            ---@return T?\n            ---@overload fun(fov: T): T\n            function fn_or_val(fov)\n            end\n\n            ---@type fun(): string?\n            local fn\n\n            local foo = fn_or_val(fn)\n            result = foo\n            value_result = fn_or_val(\"bar\")\n\n            ---@generic U\n            ---@param fov (fun(...): U?)\n            ---@param ... unknown\n            ---@return U?\n            ---@overload fun(fov: U): U\n            function fn_or_val_args(fov, ...)\n            end\n\n            local foo_args = fn_or_val_args(fn)\n            result_args = foo_args\n            ",
+    "expected": [
+      [
+        "result",
+        "string?"
+      ],
+      [
+        "value_result",
+        "string"
+      ],
+      [
+        "result_args",
+        "string?"
+      ]
+    ]
+  },
+  {
+    "id": "semantic/infer/infer_call/mod.rs:test_literal_overload_preferred_over_broad_main_signature",
+    "source": "\n            ---@class Root\n            local Root\n\n            ---@overload fun(idx: 0): \"IgnoreNetwork\"\n            ---@overload fun(idx: 1): \"StructureLocked\"\n            ---@param idx int\n            ---@return string\n            function Root:PropertyName(idx) end\n\n            A = Root:PropertyName(1)\n\n            ---@type int\n            local idx\n            B = Root:PropertyName(idx)\n            ",
+    "expected": [
+      [
+        "A",
+        "\"StructureLocked\""
+      ],
+      [
+        "B",
+        "string"
+      ]
+    ]
+  }
+]

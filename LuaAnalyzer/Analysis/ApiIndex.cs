@@ -132,7 +132,7 @@ public static partial class ApiDocumentation
             foreach(var c in model.Classes.OrderBy(c=>c.Name,StringComparer.Ordinal))
                 types.Add(new {type="class",name=c.Name,is_interface=c.IsInterface,description=c.Description,loc=new[]{Loc(c.Range.Start)},bases=c.BaseTypes.Select(t=>t.DisplayName),
                     generics=c.Generics.Select(g=>new {name=g,@base=c.GenericBounds.GetValueOrDefault(g)?.DisplayName,@default=c.GenericDefaults.GetValueOrDefault(g)?.DisplayName}),
-                    members=c.Fields.Where(f=>f.Visibility!="private").Select(f=>Member(f.Name,f.Type,f.Range.Start,f.Optional,f.Visibility)),
+                    members=global::LuaAnalyzer.Analysis.ClassMembers.DeclaredFields(c,publicOnly:true).Select(f=>Member(f.Name,f.Type,f.Range.Start,f.Optional,f.Visibility)),
                     indexers=c.Indexers.Select(i=>new {key=i.KeyType?.DisplayName,typ=i.ValueType.DisplayName}),operators=c.Operators.Select(o=>new {name=o.Name,operand=o.Operand?.DisplayName,result=o.Result?.DisplayName})});
             foreach(var e in model.Enums.OrderBy(e=>e.Name,StringComparer.Ordinal))
                 types.Add(new {type="enum",name=e.Name,typ=e.BaseType?.DisplayName,loc=new[]{Loc(e.Range.Start)},description=SourceNotes.Description(notes.Leading(e.Range.Start)),members=EnumMembers(e).Select(f=>new {type="field",name=f.Name,literal=EnumValue(e,f.Name),loc=Loc(f.Range.Start)})});

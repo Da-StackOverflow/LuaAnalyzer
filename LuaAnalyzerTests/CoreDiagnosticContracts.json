@@ -1,0 +1,532 @@
+[
+  {
+    "id": "compilation/test/and_or_test.rs:test_issue_221",
+    "checks": [
+      [
+        "need-check-nil",
+        "\n        --- @param opts table|nil\n        --- @return any\n        function foo(opts)\n        opts = opts or {}\n        return opts.field\n        end\n\n        --- @param opts table?\n        --- @return any\n        function bar(opts)\n        opts = opts or {}\n        return opts.field\n        end\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/and_or_test.rs:test_issue_222",
+    "checks": [
+      [
+        "assign-type-mismatch",
+        "\n            local a --- @type boolean\n            local b --- @type true?\n            a = b or false\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/and_or_test.rs:test_issue_482",
+    "checks": [
+      [
+        "assign-type-mismatch",
+        "\n            local command_provider --- @type {commands: string[]}?\n\n            --- @type string[]\n            local commands = type(command_provider) == 'table' and command_provider.commands or {}\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/and_or_test.rs:test_issue_644",
+    "checks": [
+      [
+        "need-check-nil",
+        "\n            --- @alias mapfn fun()\n\n            local f1 --- @type string|mapfn\n            local _ = type(f1) ~= 'function' and f1 or f1()\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/annotation_test.rs:test_generic_type_inference",
+    "checks": [
+      [
+        "type-not-found",
+        "\n            ---@class AnonymousObserver<T>: Observer<T>\n        ",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/annotation_test.rs:test_class_super_cycle_filters_query_supers",
+    "checks": [
+      [
+        "circle-doc-class",
+        "\n            ---@class ClassCycleA: ClassCycleB\n            ---@class ClassCycleB: ClassCycleA\n            ",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/annotation_test.rs:test_generic_class_super_cycle_reports_diagnostic",
+    "checks": [
+      [
+        "circle-doc-class",
+        "\n            ---@class GenericCycleA<T>: GenericCycleB<T>\n            ---@class GenericCycleB<T>: GenericCycleA<T>\n            ",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/annotation_test.rs:test_type_return_usage",
+    "checks": [
+      [
+        "annotation-usage-error",
+        "\n            ---@type string\n            return \"\"\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/array_test.rs:test_array_for_flow",
+    "checks": [
+      [
+        "need-check-nil",
+        "\n        --- @param _x string\n        local function foo(_x) end\n\n        local list = {} --- @type string[]\n\n        for i = #list, 1, -1 do\n            foo(list[i])\n        end\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/attribute_test.rs:test_attribute_overload_uses_arg_type_for_diagnostic",
+    "checks": [
+      [
+        "attribute-param-type-mismatch",
+        "\n        ---@class Attribute\n        ---@class custom_attribute: Attribute\n        ---@overload fun(value: string)\n        ---@overload fun(value: integer)\n\n        ---@[custom_attribute(1)]\n        local value\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/closure_return_test.rs:test_issue_265",
+    "checks": [
+      [
+        "return-type-mismatch",
+        "\n        local function bar()\n            return ''\n        end\n\n        --- @return integer\n        function foo()\n            return bar() --[[@as integer]]\n        end\n\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/decl_test.rs:test_3",
+    "checks": [
+      [
+        "param-type-mismatch",
+        "\n                ---@return any ...\n                ---@return integer offset\n                local function unpack() end\n\n                ---@param a nil|integer|'l'|'L'\n                local function test(a) end\n                local len = unpack()\n                test(len)\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/decl_test.rs:test_repeat_closure_in_until_can_access_body_locals",
+    "checks": [
+      [
+        "undefined-global",
+        "\n                repeat\n                    local x = 1\n                until (function() return x end)() > 0\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/decl_test.rs:test_repeat_closure_in_body_can_access_body_locals",
+    "checks": [
+      [
+        "undefined-global",
+        "\n                repeat\n                    local x = 1\n                    local f = function() return x + 1 end\n                until f() > 0\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/decl_test.rs:test_repeat_body_local_visible_in_until",
+    "checks": [
+      [
+        "undefined-global",
+        "\n                repeat\n                    local x = 1\n                until x > 0\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/decl_test.rs:test_repeat_closure_in_until_type_infer",
+    "checks": [
+      [
+        "assign-type-mismatch",
+        "\n                ---@param n integer\n                local function check(n) end\n                repeat\n                    local x = 1\n                until (function()\n                    check(x)\n                    return x\n                end)() > 0\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/decl_test.rs:test_repeat_body_local_not_visible_after_until",
+    "checks": [
+      [
+        "undefined-global",
+        "\n                repeat\n                    local x = 12\n                until false\n                print(x)\n            ",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/decl_test.rs:test_do_block_local_not_visible_outside",
+    "checks": [
+      [
+        "undefined-global",
+        "\n                do\n                    local x = 1\n                end\n                print(x)\n            ",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/decl_test.rs:test_local_assignment_closure_cannot_see_self",
+    "checks": [
+      [
+        "undefined-global",
+        "\n                local x = function()\n                    return x\n                end\n            ",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/diagnostic_disable_test.rs:test_disable_nextline",
+    "checks": [
+      [
+        "syntax-error",
+        "\n        ---@diagnostic disable-next-line: syntax-error\n        ---@param\n        local function f() end\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_140_2",
+    "checks": [
+      [
+        "need-check-nil",
+        "\n        local msgBody ---@type { _hgQuiteMsg : 1 }?\n        if not msgBody or not msgBody._hgQuiteMsg then\n        end\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_140_3",
+    "checks": [
+      [
+        "need-check-nil",
+        "\n        local SELF ---@type unknown\n        if SELF ~= nil then\n            SELF:OnDestroy()\n        end\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_107",
+    "checks": [
+      [
+        "need-check-nil",
+        "\n        ---@type {bar?: fun():string}\n        local props\n        if props.bar then\n            local foo = props.bar()\n        end\n\n        if type(props.bar) == 'function' then\n            local foo = props.bar()\n        end\n\n        local foo = props.bar and props.bar() or nil\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_162",
+    "checks": [
+      [
+        "param-type-mismatch",
+        "\n            --- @class Foo\n            --- @field a? fun()\n\n            --- @param _o Foo\n            function bar(_o) end\n\n            bar({})\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_redefine",
+    "checks": [
+      [
+        "undefined-field",
+        "\n            ---@class AA\n            ---@field b string\n\n            local a = 1\n            a = 1\n\n            ---@type AA\n            local a\n\n            print(a.b)\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_165",
+    "checks": [
+      [
+        "need-check-nil",
+        "\nlocal a --- @type table?\nif not a or #a == 0 then\n    return\nend\n\nprint(a.h)\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_160",
+    "checks": [
+      [
+        "need-check-nil",
+        "\nlocal a --- @type table?\n\nif not a then\n    assert(a)\nend\n\nprint(a.field)\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_210",
+    "checks": [
+      [
+        "param-type-mismatch",
+        "\n        --- @class A\n        --- @field b integer\n\n        local a = {}\n\n        --- @type A\n        a = { b = 1 }\n\n        --- @param _a A\n        local function foo(_a) end\n\n        foo(a)\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_224",
+    "checks": [
+      [
+        "return-type-mismatch",
+        "\n        --- @class A\n\n        --- @param opts? A\n        --- @return A\n        function foo(opts)\n            opts = opts or {}\n            return opts\n        end\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_elseif",
+    "checks": [
+      [
+        "need-check-nil",
+        "\n---@class D11\n---@field public a string\n\n---@type D11|nil\nlocal a\n\nif not a then\nelseif a.a then\n    print(a.a)\nend\n\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_not_logical_and_return_narrows_rhs_to_truthy",
+    "checks": [
+      [
+        "need-check-nil",
+        "\nlocal n ---@type number?\nif not (n and n > 0) then\n    return\nend\nn = n + 1\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_347",
+    "checks": [
+      [
+        "return-type-mismatch",
+        "\n        --- @param x 'a'|'b'\n        --- @return 'a'|'b'\n        function foo(x)\n        if x ~= 'a' and x ~= 'b' then\n            error('invalid behavior')\n        end\n\n        return x\n        end\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_364",
+    "checks": [
+      [
+        "need-check-nil",
+        "\n            ---@param k integer\n            ---@param t table<integer,integer>\n            function foo(k, t)\n                if t and t[k] then\n                    return t[k]\n                end\n\n                if t then\n                    -- t is nil -- incorrect\n                    t[k] = 1 -- t may be nil -- incorrect\n                end\n            end\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_382",
+    "checks": [
+      [
+        "need-check-nil",
+        "\n            ---@class Trigger\n\n            ---@class Event\n            ---@field private wait_pushing? Trigger[]\n            local M\n\n\n            ---@param trigger Trigger\n            function M:add_trigger(trigger)\n                if not self.wait_pushing then\n                    self.wait_pushing = {}\n                end\n                self.wait_pushing[1] = trigger\n            end\n\n            ---@private\n            function M:check_waiting()\n                if self.wait_pushing then\n                end\n            end\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_423",
+    "checks": [
+      [
+        "assign-type-mismatch",
+        "\n        --- @return string?\n        local function bar() end\n\n        --- @param a? string\n        function foo(a)\n        if not a then\n            a = bar()\n            assert(a)\n        end\n\n        --- @type string\n        local _ = a -- incorrect error\n        end\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_478",
+    "checks": [
+      [
+        "return-type-mismatch",
+        "\n            --- @param line string\n            --- @param b boolean\n            --- @return string\n            function foo(line, b)\n                return b and line or line\n            end\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_491",
+    "checks": [
+      [
+        "return-type-mismatch",
+        "\n            ---@param srow integer?\n            function foo(srow)\n                srow = srow or 0\n\n                return function()\n                    ---@return integer\n                    return function()\n                        return srow\n                    end\n                end\n            end\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_600",
+    "checks": [
+      [
+        "need-check-nil",
+        "\n            ---@class Test2\n            ---@field test string[]\n            ---@field test2? string\n            local a = {}\n            if a.test[1] and a.test[1].char(123) then\n\n            end\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_734",
+    "checks": [
+      [
+        "assign-type-mismatch",
+        "\nlocal a --- @type string[]\n\nassert(#a >= 1)\n\n--- @type string\n_ = a[1]\n\nassert(#a == 1)\n\n--- @type string\n_ = a[1]\n\n--- @type string\n_2 = a[1]\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_1207_lesser_array_length_guards",
+    "checks": [
+      [
+        "assign-type-mismatch",
+        "\nlocal a --- @type string[]\nif #a <= 1 then error() end\n\n--- @type string\n_ = a[2]\n\nlocal b --- @type string[]\nif #b < 2 then error() end\n\n--- @type string\n_ = b[2]\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_1207_array_length_bound_does_not_overflow",
+    "checks": [
+      [
+        "assign-type-mismatch",
+        "\nlocal a --- @type string[]\nif #a <= 9223372036854775807 then error() end\n\n--- @type string\n_ = a[1]\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/flow.rs:test_issue_1207_empty_else_preserves_array_length_guard",
+    "checks": [
+      [
+        "assign-type-mismatch",
+        "\nlocal a --- @type string[]\nif not (#a > 1) then error() else end\n\n--- @type string\n_ = a[2]\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/generic_test.rs:test_extends_true",
+    "checks": [
+      [
+        "type-not-found",
+        "\n            ---@alias TestA<T> T extends \"test\" and number or string\n            ---@alias TestB<T> T extends true and number or string\n            ---@alias TestC<T> T extends 111 and number or string\n            ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/return_overload_flow_test.rs:test_swapped_literal_eq_narrow_without_return_overload",
+    "checks": [
+      [
+        "return-type-mismatch",
+        "\n            ---@return \"x\"\n            local function test()\n                local a ---@type \"x\"|nil\n                if \"x\" == a then\n                    return a\n                end\n                return \"x\"\n            end\n            ",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/return_overload_flow_test.rs:test_var_eq_var_narrow_right_operand_without_return_overload",
+    "checks": [
+      [
+        "return-type-mismatch",
+        "\n            ---@return \"x\"\n            local function test()\n                local a ---@type \"x\"\n                local b ---@type \"x\"|nil\n                if a == b then\n                    return b\n                end\n                return \"x\"\n            end\n            ",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/static_cal_cmp.rs:test_issue_219",
+    "checks": [
+      [
+        "unnecessary-assert",
+        "\n        local a --- @type integer?\n        assert(a and 1)\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/syntax_error_test.rs:test_if_number_then",
+    "checks": [
+      [
+        "syntax-error",
+        "\n            if 0then\n            end\n            ",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/type_check_test.rs:test_issue_421",
+    "checks": [
+      [
+        "assign-type-mismatch",
+        "\n        local a         --- @type string?\n        local b = { a } --- @type string[] error\n\n        b[2] = nil\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/type_check_test.rs:test_issue_645",
+    "checks": [
+      [
+        "param-type-mismatch",
+        "\n        --- @alias Dir -1|1\n\n        ---@param d Dir\n        local function foo(d) end\n\n        foo(1)\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/type_check_test.rs:test_issue_925",
+    "checks": [
+      [
+        "type-not-found",
+        "\n            ---@alias Pick<T, K extends keyof T> { [P in K]: T[P]; }\n        ",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "compilation/test/type_check_test.rs:test_enum_flag_bitop_assignment_keeps_later_assign_check",
+    "checks": [
+      [
+        "assign-type-mismatch",
+        "\n            ---@enum SubscriberFlags\n            local SubscriberFlags = {\n                Tracking = 1 << 0\n            }\n\n            ---@class Subscriber\n            ---@field flags SubscriberFlags\n\n            ---@type Subscriber\n            local subscriber\n\n            subscriber.flags = subscriber.flags & ~SubscriberFlags.Tracking\n            subscriber.flags = 9\n            ",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "semantic/type_check/test.rs:test_issue_634",
+    "checks": [
+      [
+        "param-type-mismatch",
+        "\n            --- @class A\n            --- @field a integer\n\n            --- @param x table<integer,string>\n            local function foo(x) end\n\n            local y --- @type A\n            foo(y) -- should error\n        ",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "db_index/type/type_ops/test.rs:test_remove_type",
+    "checks": [
+      [
+        "return-type-mismatch",
+        "\n            ---@return string[]\n            function test()\n                ---@type string[]|false\n                local ids\n                if ids == false then\n                    return {}\n                end\n                return ids\n            end\n        ",
+        false
+      ]
+    ]
+  }
+]

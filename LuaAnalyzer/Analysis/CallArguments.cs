@@ -130,7 +130,12 @@ public sealed partial class SemanticBuilder
         var result = new List<CallSlot>();
         if (Operands(call).FirstOrDefault() is { SyntaxKind: IndexExpr } method &&
             method.FirstToken(TkColon) != null && Operands(method).FirstOrDefault() is { } receiver)
-            result.Add(new(receiver, InferExpr(receiver, scope)));
+        {
+            var receiverType=InferExpr(receiver,scope);
+            if(receiverType.Equals(LuaType.Table) && ReceiverClassName(receiver) is {} className)
+                receiverType=new NamedType(className);
+            result.Add(new(receiver,receiverType));
+        }
         var args = call.FirstChild(CallArgList) is { } list ? Operands(list).ToArray() : [];
         for (int i = 0; i < args.Length; i++)
         {

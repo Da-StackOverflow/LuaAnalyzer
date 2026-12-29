@@ -5,6 +5,9 @@ namespace LuaAnalyzer.Analysis;
 public sealed class LuaFile
 {
     public required string Path { get; init; }
+    public int FileId { get; internal set; }
+    private LineIndex _lines;
+    public LineIndex Lines => _lines ??= LineIndex.Parse(Text);
     public required string Text { get; init; }
     public required SemanticModel Model { get; set; }
     public string ModuleName { get; init; } = "";
@@ -21,6 +24,30 @@ public sealed class Workspace
     public IReadOnlyList<SemanticDiagnostic> Diagnostics { get; private set; } = [];
 
     private readonly List<LuaFile> _files = [];
+    private readonly Dictionary<string,int> _fileIds=new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<int,string> _filePaths=[];
+    private int _nextId;
+    public int GetOrCreateFileId(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var full=NormalizePath(path);
+        if(_fileIds.TryGetValue(full,out var id)) return id;
+        id=checked(_nextId++);
+        _fileIds.Add(full,id); _filePaths.Add(id,full);
+        return id;
+    }
+    public int? FindFileId(string path)=>_fileIds.TryGetValue(NormalizePath(path),out var id)?id:null;
+    public string GetFilePath(int id)=>_filePaths.GetValueOrDefault(id);
+    public LuaFile FileById(int id)=>GetFilePath(id) is {} path?FindFile(path):null;
+    public int SetFileContent(Uri uri,string content)
+    {
+        if(uri is not {IsAbsoluteUri:true,IsFile:true}) throw new ArgumentException("Expected an absolute file URI.",nameof(uri));
+        var path=NormalizePath(FileUriCodec.ToPath(uri) ?? throw new ArgumentException("Invalid file URI encoding.",nameof(uri)));
+        var id=GetOrCreateFileId(path);
+        if(content==null) ClearContent(path);
+        else AddFile(path,content,FindFile(path)?.ModuleName);
+        return id;
+    }
     private readonly System.Text.RegularExpressions.Regex[] _extractPatterns;
     private readonly Dictionary<string, HashSet<LuaFile>> _candidates = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, HashSet<LuaFile>> _suffixes = new(StringComparer.OrdinalIgnoreCase);
@@ -188,12 +215,34 @@ public sealed class Workspace
     private Dictionary<LuaFile, LuaFile[]> _previousImports;
     private static bool HasDeclarations(LuaFile file) => file.Model.Classes.Count > 0 ||
         file.Model.Aliases.Count > 0 || file.Model.Enums.Count > 0 ||
-        file.Model.RootScope.Symbols.Any(s => s.Kind == SymbolKind.Global);
+        file.Model.RootScope.Symbols.Any(s => s.Kind == SymbolKind.Global) || file.Model.Builder.GlobalMethods().Any();
 
     internal RequireIndex DynamicImports { get; private set; }
     public void Analyze() => AnalyzeCore(null);
 
-    private static IEnumerable<List<LuaFile>> AnalysisGroups(HashSet<LuaFile> dirty,
+    private Dictionary<LuaFile,List<LuaFile>> _dependents = new();
+    public IReadOnlyList<string> LastAnalysisOrder { get; private set; } = Array.Empty<string>();
+
+    private static HashSet<LuaFile> ReachConsumers(IEnumerable<LuaFile> seeds, Dictionary<LuaFile,List<LuaFile>> reverse)
+    {
+        var result=new HashSet<LuaFile>();
+        var pending=new Queue<LuaFile>(seeds.Distinct());
+        while(pending.TryDequeue(out var source))
+            if(reverse.TryGetValue(source,out var consumers))
+                foreach(var file in consumers)
+                    if(result.Add(file)) pending.Enqueue(file);
+        return result;
+    }
+
+    // Like collect_file_dependents, include a seed only when a cycle leads back to it.
+    public IReadOnlyList<LuaFile> CollectDependents(IEnumerable<string> paths)
+    {
+        if(_indexChanged) throw new InvalidOperationException("Analyze pending workspace edits before querying dependencies.");
+        var matches=ReachConsumers(paths.Select(FindFile).OfType<LuaFile>(),_dependents);
+        return _files.Where(matches.Contains).ToArray();
+    }
+
+    private IEnumerable<List<LuaFile>> AnalysisGroups(HashSet<LuaFile> dirty,
         Dictionary<LuaFile, LuaFile[]> dependencies, Dictionary<LuaFile, List<LuaFile>> reverse)
     {
         // Iterative Kosaraju: finish on consumer edges, then collect components
@@ -203,7 +252,20 @@ public sealed class Workspace
         var walk = new Stack<(LuaFile File, int Next)>();
         var meta = dirty.Where(f => f.Model.SyntaxTree.Root.Descendants()
             .Any(n => n.SyntaxKind == LuaSyntaxKind.DocTagMeta)).ToHashSet();
-        foreach (var root in dirty.OrderBy(meta.Contains).ThenByDescending(f => f.Path, StringComparer.Ordinal))
+        // Drain the acyclic prefix in FIFO waves. Stable workspace slots act as file IDs.
+        var degree=dirty.ToDictionary(f=>f,f=>dependencies[f].Count(dirty.Contains));
+        IEnumerable<LuaFile> Ordered(IEnumerable<LuaFile> batch)=>batch.OrderByDescending(meta.Contains).ThenBy(f=>f.FileId);
+        var ready=new Queue<LuaFile>(Ordered(dirty.Where(f=>degree[f]==0)));
+        var remaining=new HashSet<LuaFile>(dirty);
+        while(ready.TryDequeue(out var nextFile))
+        {
+            remaining.Remove(nextFile);
+            yield return [nextFile];
+            foreach(var consumer in Ordered(reverse[nextFile].Where(f=>dirty.Contains(f) && --degree[f]==0)))
+                ready.Enqueue(consumer);
+        }
+        // Only cyclic components and consumers blocked by them need the SCC pass.
+        foreach (var root in remaining.OrderBy(meta.Contains).ThenByDescending(f => f.Path, StringComparer.Ordinal))
         {
             if (!seen.Add(root)) continue;
             walk.Push((root, 0));
@@ -217,7 +279,7 @@ public sealed class Workspace
                 }
                 walk.Push((frame.File, frame.Next + 1));
                 var next = edges[frame.Next];
-                if (dirty.Contains(next) && seen.Add(next)) walk.Push((next, 0));
+                if (remaining.Contains(next) && seen.Add(next)) walk.Push((next, 0));
             }
         }
         var pending = new Stack<LuaFile>();
@@ -272,9 +334,14 @@ public sealed class Workspace
         var snapshot = _files.ToDictionary(f => f, ResolveImportSites);
         // Global consumers also depend on providers that may themselves import modules.
         var providers=Symbols.UniqueValues.ToDictionary(s=>s.Name,s=>FindFile(s.FilePath),StringComparer.Ordinal);
+        var extensions=Symbols.UniqueExtensions.ToDictionary(e=>e.Path,e=>FindFile(e.File),StringComparer.Ordinal);
         IEnumerable<LuaFile> ValueDependencies(LuaFile file)
         {
-            if(providers.Count==0) yield break;
+            if(providers.Count==0 && extensions.Count==0) yield break;
+            if(extensions.Count>0)
+                foreach(var use in file.Model.SyntaxTree.Root.Descendants().Where(n=>n.SyntaxKind==LuaSyntaxKind.IndexExpr))
+                    if(file.Model.Builder.MethodPath(use) is {} path && extensions.TryGetValue(path,out var owner) && owner!=null && owner!=file &&
+                        file.Model.ResolveNameAt(use.Start)?.Kind is not (SymbolKind.Local or SymbolKind.Param)) yield return owner;
             foreach(var use in file.Model.SyntaxTree.Root.Descendants().Where(n=>n.SyntaxKind==LuaSyntaxKind.NameExpr))
                 if(use.NameText() is { } name && providers.TryGetValue(name,out var provider) && provider!=null && provider!=file &&
                     file.Model.ResolveNameAt(use.Start)?.Kind is not (SymbolKind.Local or SymbolKind.Param)) yield return provider;
@@ -296,16 +363,15 @@ public sealed class Workspace
             foreach (var (file, imports) in snapshot)
                 if (changedPaths.Contains(file.Path) || !_previousImports.TryGetValue(file, out var prior) ||
                     !prior.SequenceEqual(imports)) dirty.Add(file);
-            var affected = new Queue<LuaFile>(dirty);
-            while (affected.TryDequeue(out var changed))
-                foreach (var consumer in reverse[changed])
-                    if (dirty.Add(consumer)) affected.Enqueue(consumer);
+            dirty.UnionWith(ReachConsumers(dirty,reverse));
             // Global declaration users need not have an explicit import edge.
             if (dirty.Any(HasDeclarations)) dirty.UnionWith(_files);
         }
         foreach (var file in dirty) file.ExportType = LuaType.Unknown;
+        var order=new List<string>(dirty.Count);
         foreach (var group in AnalysisGroups(dirty, dependencies, reverse))
         {
+            order.AddRange(group.Select(f=>f.Path));
             // Consumers outside this component run only after its exports settle.
             // Recursive table expansion must not depend on unrelated workspace files.
             var cyclic = group.Count > 1 || dependencies[group[0]].Contains(group[0]);
@@ -339,6 +405,8 @@ public sealed class Workspace
 
         // Each model already applied its file overrides and scoped suppressions.
         Diagnostics = allDiagnostics.ToArray();
+        _dependents=reverse;
+        LastAnalysisOrder=order.AsReadOnly();
         _previousImports = snapshot;
         _indexChanged = false;
     }
@@ -407,7 +475,7 @@ public sealed class Workspace
     {
         if (path == null) return null;
         var full = NormalizePath(path);
-        return EntryFor(full)?.LibraryRoot ?? _libraries.FirstOrDefault(root => full.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase));
+        return EntryFor(full)?.Directory ?? _libraries.FirstOrDefault(root => full.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase));
     }
     internal static bool SamePath(string a, string b) => a != null && b != null &&
         string.Equals(NormalizePath(a), NormalizePath(b), StringComparison.OrdinalIgnoreCase);
@@ -415,7 +483,8 @@ public sealed class Workspace
     public string InferModuleName(string path)
     {
         var full = NormalizePath(path);
-        var library = LibraryOf(full);
+        // Import names are relative to a package's parent, not its access boundary.
+        var library = EntryFor(full)?.LibraryRoot ?? LibraryOf(full);
         foreach (var root in library == null ? _extractionRoots : new[] { library })
         {
             if (full.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase))
@@ -459,21 +528,57 @@ public sealed class Workspace
             }
             return rank;
         }
-        return candidates.OrderBy(f => Rank(f.Path, Roots, true))
+        return candidates.OrderBy(f=>f.Model.Builder.HiddenModule).ThenBy(f => Rank(f.Path, Roots, true))
             .ThenBy(f => Rank(f.Path, Patterns, false)).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
     }
 
     // Remove the in-memory entry only. AnalyzeFile refreshes dependent models after a batch of edits.
+    // Virtual edit only: callers own the physical filesystem and choose when to analyze a batch.
+    public LuaFile RenameFile(string oldPath,string newPath,string moduleName=null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(oldPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(newPath);
+        var previous=FindFile(oldPath) ?? throw new FileNotFoundException("Unknown workspace file",oldPath);
+        var full=NormalizePath(newPath);
+        if(_byPath.TryGetValue(full,out var collision) && collision!=previous)
+            throw new InvalidOperationException("The destination is already indexed.");
+        var next=new LuaFile {Path=full,Text=previous.Text,Model=SemanticModel.Analyze(previous.Text,ParserConfig,Config),
+            ModuleName=moduleName==null?InferModuleName(full):NormalizeModule(moduleName)};
+        next.ExportType=InferExportType(next.Model);
+        var index=_files.IndexOf(previous);
+        if(_fileIds.TryGetValue(full,out var reserved) && reserved!=previous.FileId)
+            throw new InvalidOperationException("The destination has a reserved file ID.");
+        next.FileId=previous.FileId;
+        _fileIds.Remove(previous.Path);
+        _fileIds[full]=next.FileId;
+        _filePaths[next.FileId]=full;
+        _byPath.Remove(previous.Path);
+        UpdateIndex(previous,false);
+        _files[index]=next;
+        _byPath.Add(full,next);
+        UpdateIndex(next,true);
+        return next;
+    }
+
+    private void ClearContent(string path)
+    {
+        if (!_byPath.Remove(path,out var file)) return;
+        _files.Remove(file);
+        UpdateIndex(file,false);
+    }
+
     public bool RemoveFile(string path)
     {
-        if (!_byPath.Remove(NormalizePath(path), out var file)) return false;
-        _files.Remove(file);
-        UpdateIndex(file, false);
+        var full=NormalizePath(path);
+        if(!_fileIds.Remove(full,out var id)) return false;
+        _filePaths.Remove(id);
+        ClearContent(full);
         return true;
     }
 
     private void Upsert(LuaFile file)
     {
+        file.FileId=GetOrCreateFileId(file.Path);
         if (_byPath.TryGetValue(file.Path, out var old))
         {
             _files[_files.IndexOf(old)] = file;

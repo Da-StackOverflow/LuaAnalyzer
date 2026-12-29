@@ -124,19 +124,47 @@ internal static class ClassMembers
             if (type is GenericType g)
                 foreach (var (key, value) in cls.Generics.Zip(g.Args)) map[key] = value;
             FillGenericDefaults(cls.Generics, cls.GenericDefaults, map);
-            foreach (var field in cls.Fields)
+            foreach (var field in DeclaredFields(cls))
             {
                 if (!names.Add(field.Name)) continue;
-                yield return map.Count == 0 ? field : new FieldSymbol
-                {
-                    Name = field.Name, Range = field.Range, Optional = field.Optional, Type = Replace(field.Type, map),
-                    Visibility = field.Visibility, DeclaringClass = field.DeclaringClass, Definition = field.Definition
-                };
+                yield return map.Count==0 ? field : CopyField(field,Replace(field.Type,map));
             }
             foreach (var parent in cls.BaseTypes) queue.Enqueue(Replace(parent, map));
             foreach (var parent in cls.Bases)
                 if (!cls.BaseTypes.Any(t => Name(t) == parent)) queue.Enqueue(LuaType.Named(parent));
         }
+    }
+
+    private static FieldSymbol CopyField(FieldSymbol field,LuaType type) => new()
+    {
+        Name=field.Name,Range=field.Range,Optional=field.Optional,Type=type,
+        Visibility=field.Visibility,DeclaringClass=field.DeclaringClass,Definition=field.Definition
+    };
+
+    internal static IEnumerable<FieldSymbol> DeclaredFields(ClassSymbol cls,bool publicOnly=false)
+    {
+            foreach (var group in cls.Fields.Where(f=>!publicOnly || f.Visibility!="private").GroupBy(f=>f.Name,StringComparer.Ordinal))
+            {
+                var field=group.First();
+                if(group.Count()==1 || !group.All(f=>f.Type is FunctionType))
+                {
+                    foreach(var entry in group) yield return entry;
+                    continue;
+                }
+                var resolved=field.Type;
+                // Repeated callable fields on one declaration form overloads, not a union of results.
+                if(resolved is FunctionType fn && group.Count()>1 && group.All(f=>f.Type is FunctionType))
+                {
+                    var extra=group.Skip(1).Select(f=>(FunctionType)f.Type).Where(f=>!f.Equals(fn)).Distinct().ToArray();
+                    if(extra.Length>0) resolved=new FunctionType(fn.Params,fn.DeclaredReturns,fn.Async)
+                    {
+                        Overloads=fn.Overloads.Concat(extra).ToArray(),UnionBranches=fn.UnionBranches,
+                        TypeParameters=fn.TypeParameters,GenericDefaults=fn.GenericDefaults,ReturnRows=fn.ReturnRows,
+                        ReturnCasts=fn.ReturnCasts,ReceiverResult=fn.ReceiverResult,NoDiscardMessage=fn.NoDiscardMessage,IsCFunctionPointer=fn.IsCFunctionPointer
+                    };
+                }
+                yield return ReferenceEquals(resolved,field.Type) ? field : CopyField(field,resolved);
+            }
     }
 
     internal static void FillGenericDefaults(IReadOnlyList<string> parameters,
@@ -279,7 +307,7 @@ internal static class ClassMembers
             UnionType u => LuaType.UnionOf(u.Types.Select(Apply).ToArray()),
             ObjectType o => new ObjectType(o.Fields.Select(f => new ObjectField(f.Name, Apply(f.ValueType), f.Optional, Apply(f.KeyType), f.ReadOnly) { Definition=f.Definition, Constant=f.Constant }).ToArray())
                 { LibrarySites = o.LibrarySites, CallSignature = o.CallSignature == null ? null : (FunctionType)Apply(o.CallSignature),
-                  NewIndex = o.NewIndex == null ? null : (FunctionType)Apply(o.NewIndex), OwnKeys = o.OwnKeys, ClearedKeys = o.ClearedKeys, Metatable = o.Metatable, IndexesSelf = o.IndexesSelf, PrototypeFields = o.PrototypeFields },
+                  NewIndex = o.NewIndex == null ? null : (FunctionType)Apply(o.NewIndex), OwnKeys = o.OwnKeys, ClearedKeys = o.ClearedKeys, Metatable = o.Metatable, IndexesSelf = o.IndexesSelf, PrototypeClass = o.PrototypeClass, PrototypeFields = o.PrototypeFields },
             FunctionType f => new FunctionType(f.Params.Select(p => new FunctionParam(p.Name, Apply(p.Type), p.Optional, p.Vararg) { TypeNameSlot=p.TypeNameSlot }).ToArray(), f.DeclaredReturns.Select(Apply).ToArray(), f.Async)
                 { IsCFunctionPointer = f.IsCFunctionPointer, ReturnCasts = f.ReturnCasts, ReturnRows = f.ReturnRows.Select(row=>row.Select(Apply).ToArray()).ToArray(), ReceiverResult = f.ReceiverResult, TypeParameters = f.TypeParameters, GenericDefaults = f.GenericDefaults, NoDiscardMessage = f.NoDiscardMessage,
                   UnionBranches = f.UnionBranches.Select(o => (FunctionType)Apply(o)).ToArray(),

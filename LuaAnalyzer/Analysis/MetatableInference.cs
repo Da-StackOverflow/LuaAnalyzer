@@ -49,6 +49,7 @@ public sealed partial class SemanticBuilder
                         fields.TryAdd(f.Name, new(f.Name, f.Type));
             }
             var instance = Shape(args[0]);
+            if (IsGlobalTableArgument(args[0]) && instance is ObjectType) instance=LuaType.Table;
             if (instance is ObjectType { OwnKeys: { } keys } previous)
                 instance = new ObjectType(previous.Fields.Where(f => f.Name != null && keys.Contains(f.Name)).ToArray());
             Merge(instance);
@@ -89,6 +90,7 @@ public sealed partial class SemanticBuilder
             var metaType = (LuaType)metaShape ?? InferExpr(meta, scope);
             if (metaShape == null && !metaType.Equals(LuaType.Nil) && members.Count == 0) return instance;
             return new ObjectType(members) { Metatable = metaType, CallSignature = invoke == null ? null : BindMetacall(invoke),
+                PrototypeClass = prototype == null ? null : ReceiverClassName(prototype),
                 NewIndex = setter, OwnKeys = ownKeys, PrototypeFields = (lookup as ObjectType)?.Fields ?? [] };
         }
         finally { _activeMetatables.Remove(call.Start); }

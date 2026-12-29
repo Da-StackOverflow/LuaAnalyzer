@@ -118,6 +118,7 @@ public static class ProjectConfig
                 "&=" => LuaFeatures.AmpAssign, "<<=" => LuaFeatures.ShiftLeftAssign,
                 ">>=" => LuaFeatures.ShiftRightAssign, "||" => LuaFeatures.DoublePipeOr,
                 "&&" => LuaFeatures.DoubleAmpAnd, "!" => LuaFeatures.Exclamation,
+                "?." => LuaFeatures.SafeNavigationOperator,
                 "!=" => LuaFeatures.NotEqual, _ => null
             };
             if (feature.HasValue) features = features.With(feature.Value);

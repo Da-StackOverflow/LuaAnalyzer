@@ -62,11 +62,13 @@ internal static class MarkdownSite
             }
             return false;
         }
+        int operations=2000000;
         int Block(int first,bool emit,int depth,out string stop)
         {
             if(depth>24) throw new FormatException("Template nesting too deep");
             for(int i=first;i<parts.Length;i++)
             {
+                if(--operations<0 || output.Length>16000000) throw new FormatException("Template rendering limit exceeded");
                 var part=parts[i];
                 if((i&1)==0) { if(emit) output.Append(part);continue; }
                 var code=part[2..^2].Trim().Trim('-').Trim();
@@ -131,6 +133,7 @@ internal static class MarkdownSite
         }
         Block(0,true,0,out var trailing);
         if(trailing!=null) throw new FormatException("Unexpected "+trailing);
+        if(output.Length>16000000) throw new FormatException("Template result exceeds limit");
         return output.ToString();
     }
 

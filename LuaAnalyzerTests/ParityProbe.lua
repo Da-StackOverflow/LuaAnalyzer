@@ -138,3 +138,23 @@ end
 local holder
 if holder.recurse then guardedValue=holder.recurse end
 local outsideGuard=holder.recurse
+---@class MyClass
+---@field event fun(a: string): string
+---@field event fun(b: number): number
+---@field f number
+x = {}
+local eventText=x.event('hello')
+local eventNumber=x.event(123)
+---@class Dispatcher<T>
+---@field lookup fun(key:string): T
+---@field lookup fun(key:integer): boolean
+local dispatcher={}
+---@type Dispatcher<number>
+local dispatch
+local byName=dispatch.lookup('test')
+local byId=dispatch.lookup(2)
+local annotatedTable={}
+annotatedTable.a='hello'
+---@type string|number
+annotatedTable.a=1
+annotatedRead=annotatedTable.a

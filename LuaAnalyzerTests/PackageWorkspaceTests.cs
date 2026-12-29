@@ -19,6 +19,19 @@ public class PackageWorkspaceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("socket",false)]
+    [InlineData("net",true)]
+    public void SiblingPackageBoundary(string source,bool hidden)
+    {
+        Put("deps/socket/init.lua","---@internal\nreturn {}");
+        Put("deps/"+source+"/caller.lua","local s=require('socket')");
+        Put("deps/net/init.lua");
+        var ws=Open("""{"workspace":{"packages":["deps/socket","deps/net"]},"diagnostics.enables":["require-module-not-visible"]}""");
+        ws.Analyze();
+        Assert.Equal(hidden,ws.FindModule(source+".caller").Model.Diagnostics.Any(d=>d.Code=="require-module-not-visible"));
+    }
+
+    [Theory]
     [InlineData("luau")]
     [InlineData(".luau")]
     [InlineData("*.luau")]

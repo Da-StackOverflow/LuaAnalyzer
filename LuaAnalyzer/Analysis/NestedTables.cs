@@ -9,9 +9,23 @@ public sealed partial class SemanticBuilder
         if (expr?.SyntaxKind is BinaryExpr or UnaryExpr or ParenExpr && _sequenceResults.TryGetValue(expr.Range,out var operation)) return operation.Child;
         if (expr?.SyntaxKind == NameExpr && VisibleDeclaration(expr) is { } symbol &&
             state.Tables.TryGetValue(symbol, out var id)) return id;
-        if (expr?.SyntaxKind == IndexExpr && IndexKey(expr) is { } key &&
-            TableIdentity(Operands(expr).FirstOrDefault(), state) is int parent &&
-            state.Children.TryGetValue((parent, key), out var child)) return child;
+        if (expr?.SyntaxKind==IndexExpr && state.Children.Count>0)
+        {
+            var path=new Stack<object>();
+            while(expr?.SyntaxKind==IndexExpr)
+            {
+                if(IndexKey(expr) is not {} key) return null;
+                path.Push(key);
+                expr=Operands(expr).FirstOrDefault();
+            }
+            if(TableIdentity(expr,state) is not int parent) return null;
+            while(path.TryPop(out var key))
+            {
+                if(!state.Children.TryGetValue((parent,key),out var child)) return null;
+                parent=child;
+            }
+            return parent;
+        }
         return null;
     }
 

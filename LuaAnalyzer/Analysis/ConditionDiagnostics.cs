@@ -75,7 +75,14 @@ public sealed partial class SemanticBuilder
                 }
             }
             var code = assertion ? "unnecessary-assert" : "unnecessary-if";
-            if (!_emmyrc.IsDiagnosticEnabled(code) || TruthOf(InferExpr(expr,scope)) is not bool truth) continue;
+            if (!_emmyrc.IsDiagnosticEnabled(code)) continue;
+            bool? EvaluateTruth(SyntaxNode part)
+            {
+                if (part.SyntaxKind==BinaryExpr && (IsAnd(part)||IsOr(part)) && Operands(part).ToArray() is [var l,var r])
+                    return IsAnd(part) ? EvaluateTruth(l) & EvaluateTruth(r) : EvaluateTruth(l) | EvaluateTruth(r);
+                return TruthOf(InferExpr(part,scope));
+            }
+            if (EvaluateTruth(expr) is not bool truth) continue;
             ReportIssue(code, assertion ? n.Range : expr.Range, assertion
                 ? truth ? "Unnecessary assert: expression is always truthy." : "Impossible assert: expression is always falsy; prefer error()."
                 : truth ? "Condition is always truthy." : "Condition is always falsy.");

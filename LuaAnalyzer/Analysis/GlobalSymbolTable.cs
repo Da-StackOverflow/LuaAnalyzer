@@ -35,9 +35,29 @@ public sealed class GlobalSymbolTable
         return index.GetValueOrDefault(name);
     }
     private readonly Dictionary<string,Dictionary<string,Symbol>> _values = new(StringComparer.Ordinal);
+    private readonly Dictionary<string,Dictionary<string, LuaType>> _extensions=new(StringComparer.Ordinal);
+    internal IEnumerable<(string Path,string File,LuaType Signature)> UniqueExtensions
+    {
+        get
+        {
+            foreach(var (path,entries) in _extensions)
+                if(entries.Count==1) { var entry=entries.First(); yield return (path,entry.Key,entry.Value); }
+        }
+    }
+    internal LuaType ExternalMethod(string path,string caller)
+    {
+        if(!_extensions.TryGetValue(path,out var entries) || entries.Count!=1) return null;
+        var entry=entries.First();
+        return CommandInputs.Paths.Equals(entry.Key,caller)?null:entry.Value;
+    }
     internal void IndexValues(SemanticModel model,string filePath)
     {
         if(filePath==null) return;
+        foreach(var (path,signature) in model.Builder.GlobalMethods())
+        {
+            if(!_extensions.TryGetValue(path,out var entries)) _extensions[path]=entries=new(CommandInputs.Paths);
+            entries[filePath]=signature;
+        }
         foreach(var s in model.RootScope.Symbols.Where(s=>s.Kind==SymbolKind.Global && s.Syntax!=null))
         {
             if(!_values.TryGetValue(s.Name,out var definitions)) _values[s.Name]=definitions=new(CommandInputs.Paths);
@@ -222,7 +242,7 @@ public sealed class GlobalSymbolTable
             }
         }
 
-        foreach (var field in incoming.Fields)
+        foreach (var field in ClassMembers.DeclaredFields(incoming))
         {
             var old = existing.Fields.FindIndex(f => f.Name == field.Name);
             if (old >= 0)

@@ -77,19 +77,9 @@ public sealed class LineIndex
 
     public int? GetCol(int offset, string sourceText)
     {
-        var info = GetLineWithStartOffset(offset);
-        if (info is null)
-        {
-            return null;
-        }
-
-        var (line, start) = info.Value;
-        if (IsLineOnlyAscii(line))
-        {
-            return offset - start;
-        }
-
-        return sourceText[start..offset].Length; // UTF-16 code units; C# consumers typically want this
+        if ((uint)offset > (uint)sourceText.Length) return null;
+        // Both offsets already count UTF-16 units, including surrogate pairs.
+        return GetLineWithStartOffset(offset) is {} info ? offset-info.StartOffset : null;
     }
 
     public (int Line, int Col)? GetLineCol(int offset, string sourceText)

@@ -76,8 +76,16 @@ public sealed partial class SemanticBuilder
                 }
                 if (prev.SyntaxKind == LocalStat && prev.ChildrenOfKind(LocalName).Any(n => n.NameText() == path)) return false;
                 if (prev.SyntaxKind == CallExprStat && prev.ChildNodes().Any(c => AssertsPath(c, path))) return true;
-                if (prev.SyntaxKind == IfStat && prev.FirstChild(Block)?.ChildNodes().LastOrDefault()?.SyntaxKind == ReturnStat
-                    && prev.FirstChild(ElseClauseStat) == null && ProvesPresent(Operands(prev).FirstOrDefault(), path, false)) return true;
+                if (prev.SyntaxKind == IfStat && prev.FirstChild(ElseClauseStat)==null && prev.FirstChild(ElseIfClauseStat)==null &&
+                    ProvesPresent(Operands(prev).FirstOrDefault(),path,false) && prev.FirstChild(Block)?.ChildNodes().LastOrDefault() is {} last)
+                {
+                    if (last.SyntaxKind==ReturnStat || last.SyntaxKind==CallExprStat && last.ChildNodes().Any(c=>AssertsPath(c,path))) return true;
+                    if (last.SyntaxKind==AssignStat)
+                    {
+                        int slot=Operands(last).TakeWhile(c=>c.Start<last.FirstToken(TkAssign)?.Start).ToList().FindIndex(c=>c.GetText().Trim()==path);
+                        if (slot>=0 && CollectAssignValues(last).ElementAtOrDefault(slot)?.SyntaxKind is TableEmptyExpr or TableArrayExpr or TableObjectExpr or ClosureExpr) return true;
+                    }
+                }
             }
         }
         return false;

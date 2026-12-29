@@ -35,7 +35,7 @@ public abstract class LuaType : IEquatable<LuaType>
         "nil" => Nil,
         "boolean" => Boolean,
         "number" => Number,
-        "integer" => Integer,
+        "integer" or "int" => Integer,
         "string" => String,
         "table" => Table,
         "function" => Function,
@@ -318,6 +318,7 @@ public sealed class FunctionType : LuaType
     public IReadOnlyList<LuaType> Returns => ReturnRows.Length == 0
         ? DeclaredReturns : _projectedReturns ??= ProjectRows();
     public bool Async { get; }
+    internal IReadOnlySet<string> ConstParameters { get; init; } = new HashSet<string>();
     private string _noDiscardMessage;
     public string NoDiscardMessage { get => _noDiscardMessage; init => _noDiscardMessage = value; }
     internal void MarkNoDiscard() => _noDiscardMessage ??= "no discard";
@@ -377,6 +378,7 @@ public sealed class ObjectType : LuaType
     internal IReadOnlyDictionary<string,LuaAnalyzer.Parser.SourceRange> LibrarySites { get; init; }
     public FunctionType CallSignature { get; init; }
     public IReadOnlyList<ObjectField> PrototypeFields { get; init; } = [];
+    internal string PrototypeClass { get; init; }
     public bool IndexesSelf { get; init; }
     public LuaType Metatable { get; init; }
     public FunctionType NewIndex { get; init; }
@@ -388,7 +390,7 @@ public sealed class ObjectType : LuaType
 
     internal ObjectType WithExportFields(IReadOnlyList<ObjectField> fields) => new(fields)
     {
-        LibrarySites = LibrarySites, ClearedKeys = ClearedKeys, CallSignature = CallSignature, PrototypeFields = PrototypeFields,
+        PrototypeClass = PrototypeClass, LibrarySites = LibrarySites, ClearedKeys = ClearedKeys, CallSignature = CallSignature, PrototypeFields = PrototypeFields,
         IndexesSelf = IndexesSelf, Metatable = Metatable, NewIndex = NewIndex, OwnKeys = OwnKeys
     };
 

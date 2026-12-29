@@ -70,6 +70,8 @@ public static class TypeCheck
             return IsAssignable(array.Element, otherArray.Element);
         if (target is GenericType map && map.Base.Equals(LuaType.Table) && map.Args.Count == 2)
         {
+            if(source is TupleType tupleMap)
+                return tupleMap.Elements.Select((element,i)=>IsAssignable(map.Args[0],new LiteralType((long)i+1)) && IsAssignable(map.Args[1],element)).All(ok=>ok);
             if (source is ArrayType sequence)
                 return IsAssignable(map.Args[0], LuaType.Integer) && IsAssignable(map.Args[1], sequence.Element);
             if (source is GenericType other && other.Base.Equals(LuaType.Table) && other.Args.Count == 2)
@@ -105,6 +107,11 @@ public static class TypeCheck
         {
             return true;
         }
+
+        // A tuple exposes one-based integer keys to structural object contracts.
+        if (target is ObjectType && source is TupleType slots)
+            return IsAssignable(target,new ObjectType(slots.Elements.Select((t,i)=>
+                new ObjectField(null,t,keyType:new LiteralType((long)i+1))).ToArray()));
 
         if (target is ObjectType shape && source is ObjectType actual)
         {

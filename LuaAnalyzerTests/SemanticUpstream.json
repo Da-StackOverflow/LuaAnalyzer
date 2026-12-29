@@ -402,6 +402,16 @@
     ]
   },
   {
+    "id": "flow.rs:test_doc_member_assignment_prefers_annotation_source",
+    "source": "\n        local t = {}\n        t.a = \"hello\"\n        ---@type string|number\n        t.a = 1\n        b = t.a\n        ",
+    "expected": [
+      [
+        "b",
+        "integer"
+      ]
+    ]
+  },
+  {
     "id": "flow.rs:test_issue_147",
     "source": "\n            local d ---@type string?\n            if d then\n                local d2 = function(...)\n                    e = d\n                end\n            end\n\n        ",
     "expected": [
@@ -1114,6 +1124,20 @@
     ]
   },
   {
+    "id": "overload_field.rs:test_overload_field",
+    "source": "\n        ---@class MyClass\n        ---@field event fun(a: string): string\n        ---@field event fun(b: number): number\n        ---@field f number\n        x = {}\n        ",
+    "expected": [
+      [
+        "x.event('hello')",
+        "string"
+      ],
+      [
+        "x.event(123)",
+        "number"
+      ]
+    ]
+  },
+  {
     "id": "pcall_test.rs:test_nested_pcall_like_without_return_overload",
     "source": "\n        ---@generic T, R\n        ---@param f fun(...: T...): R...\n        ---@param ... T...\n        ---@return boolean, R...\n        local function safe_call(f, ...)\n            return true, f(...)\n        end\n\n        ---@return integer\n        local function produce()\n            return 1\n        end\n\n        ok, status, payload = safe_call(safe_call, produce)\n        ",
     "expected": [
@@ -1392,6 +1416,86 @@
       [
         "value",
         "integer|nil"
+      ]
+    ]
+  },
+  {
+    "id": "semantic/generic/test.rs:test_return",
+    "source": "\n                ---@class ab\n                ---@field a number\n                local A\n\n                ---@generic T\n                ---@param a T\n                ---@return T\n                local function name(a)\n                    return a\n                end\n\n                local a = name(A)\n                a.b = 1\n                R = A.b\n        ",
+    "expected": [
+      [
+        "R",
+        "nil"
+      ]
+    ]
+  },
+  {
+    "id": "semantic/generic/test.rs:test_dot_defined_generic_constructor_called_with_colon",
+    "source": "\n            ---@class a\n            local a = {}\n\n            ---@generic T\n            ---@param cls T\n            ---@return T\n            function a.create(cls)\n                local instance = setmetatable({}, cls)\n                return instance\n            end\n\n            b = a:create()\n            ",
+    "expected": [
+      [
+        "b",
+        "a"
+      ]
+    ]
+  },
+  {
+    "id": "semantic/generic/test.rs:test_generic_map_lambda_return",
+    "source": "\n            ---@generic T, U\n            ---@param list T[]\n            ---@param fn fun(item: T): U\n            ---@return U[]\n            local function map(list, fn)\n            end\n\n            local list_1 = {} ---@type string[]\n\n            _mapped_2 = map(list_1, function (item)\n                return item\n            end)\n        ",
+    "expected": [
+      [
+        "_mapped_2",
+        "string[]"
+      ]
+    ]
+  },
+  {
+    "id": "semantic/generic/test.rs:test_colon_call_infers_generic_self_and_callback_return",
+    "source": "\n            ---@class Promise<T>\n            local M = {}\n\n            ---@alias Unwrap<T> T extends Promise<infer U> and U or T\n\n            ---@generic T\n            ---@return Promise<T>\n            function M.new() return M end\n\n            ---@generic U\n            ---@param on_resolved fun(value: T): U\n            ---@return Promise<Unwrap<U>>\n            function M:then1(on_resolved) return self end\n\n            p1 = M.new():then1(function()\n                return {} ---@as Promise<integer>\n            end)\n\n        ",
+    "expected": [
+      [
+        "p1",
+        "Promise<integer>"
+      ]
+    ]
+  },
+  {
+    "id": "semantic/generic/test.rs:test_simple_alias_param_still_infers_function_generic",
+    "source": "\n            ---@alias Id<T> T\n\n            ---@generic T\n            ---@param value Id<T>\n            ---@return T\n            function id(value)\n            end\n\n            result = id(\"value\")\n        ",
+    "expected": [
+      [
+        "result",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "semantic/generic/test.rs:test_function_and_alias_generic_same_name_do_not_collide",
+    "source": "\n            ---@alias Id<U> U\n\n            ---@generic U\n            ---@param value Id<U>\n            ---@return U\n            function id(value)\n            end\n\n            result = id(\"value\")\n        ",
+    "expected": [
+      [
+        "result",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "semantic/generic/test.rs:test_nested_callback_return_alias_waits_for_function_generic",
+    "source": "\n            ---@class Promise<T>\n            local M = {}\n\n            ---@alias Unwrap<T> T extends Promise<infer U> and U or T\n            ---@alias Awaited<T> Unwrap<T>\n\n            ---@generic T\n            ---@return Promise<T>\n            function M.new() return M end\n\n            ---@generic U\n            ---@param on_resolved fun(value: T): U\n            ---@return Promise<Awaited<U>>\n            function M:then_nested(on_resolved) return self end\n\n            result = M.new():then_nested(function()\n                return {} ---@as Promise<integer>\n            end)\n        ",
+    "expected": [
+      [
+        "result",
+        "Promise<integer>"
+      ]
+    ]
+  },
+  {
+    "id": "semantic/generic/test.rs:test_nested_function_generic_shadows_outer_function_generic",
+    "source": "\n            ---@generic T\n            ---@param value T\n            ---@return fun<T>(value: T): T\n            function make(value)\n            end\n\n            local fn = make(\"outer\")\n            result = fn(1)\n        ",
+    "expected": [
+      [
+        "result",
+        "integer"
       ]
     ]
   }

@@ -77,6 +77,7 @@ for (var i = 0; i < args.Length; i++)
         case "--dump-tree":
             dumpTree = true;
             break;
+        case "--dump-types":
         case "--dump-semantic":
             dumpSemantic = true;
             break;
@@ -185,6 +186,9 @@ if (dumpSemantic)
         foreach (var file in ws.Files)
         {
             Console.WriteLine($"{file.ModuleName}  {file.Path}  export={file.ExportType.DisplayName}");
+            if (args.Contains("--dump-types"))
+                foreach (var item in file.Model.RootScope.Symbols)
+                    Console.WriteLine($"{item.Name}: {item.Type.HumanizeType()}");
         }
 
         foreach (var diag in ws.Diagnostics)
@@ -200,7 +204,8 @@ if (dumpSemantic)
         var model = SemanticModel.Analyze(text, config);
         foreach (var symbol in model.RootScope.Symbols)
         {
-            Console.WriteLine(symbol);
+            if (args.Contains("--dump-types")) Console.WriteLine($"{symbol.Name}: {symbol.Type.HumanizeType()}");
+            else Console.WriteLine(symbol);
         }
 
         foreach (var cls in model.Classes)
@@ -244,6 +249,7 @@ static void PrintHelp()
           --std-i18n STD_DIR NEW_DIR [LOCALE_DIR]  extract docs and merge zh_CN translations
           --dump-tree     parse and print the syntax tree
           --dump-semantic analyze symbols, types, diagnostics
+          --dump-types    print compact symbol types (supports --workspace)
           --workspace <dir>  LuaScripts root; uses built-in .emmyrc defaults
           --schema <schema.json> [output.lua]  emit annotations to stdout or a new file (-o also accepted)
           --schema --upstream <schema.json> [output.lua]  use schema.* names and multiline aliases

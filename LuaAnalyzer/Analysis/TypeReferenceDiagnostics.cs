@@ -26,6 +26,11 @@ public sealed partial class SemanticBuilder
                 {
                     if (node.FirstToken(TkName) is not { } token) continue;
                     var name = token.Text;
+                    bool mapped = false;
+                    for (var parent=node.Parent; parent!=null && parent!=tag; parent=parent.Parent)
+                        if (parent.SyntaxKind==TypeMapped && parent.FirstChild(DocMappedKey)?.FirstChild(DocGenericParameter)?.NameText()==name)
+                        { mapped=true; break; }
+                    if (mapped) continue;
                     if (name is "Attribute" or "Merge" or "std.Select" or "std.Unpack" or "std.RawGet" || BuiltinAttributes.ContainsKey(name) || LuaType.Named(name) is not NamedType || name is "self" or "userdata" or "lightuserdata" or "io.file" or "keyof" or "typeof" or "infer" or "global" ||
                         parameters.Contains(name) || classParams.Contains(name) || _classByName.ContainsKey(name) ||
                         _aliasByName.ContainsKey(name) || _enums.Any(e => e.Name == name) || _globals?.FindClass(name) != null ||

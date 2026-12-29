@@ -7,6 +7,20 @@ public sealed partial class SemanticBuilder
     {
         type = UnwrapModule(type);
         if (type is NullableType optional) type = optional.Inner;
+        if (type is IntersectionType intersection)
+        {
+            var signatures=intersection.Types.Select(t=>t is NamedType or GenericType ? ClassCall(t,null,intersection) ?? CallTarget(t,null) : CallTarget(t,null)).OfType<FunctionType>().ToArray();
+            if(signatures.Length<2) return signatures.FirstOrDefault();
+            var primary=signatures[^1];
+            return new FunctionType(primary.Params,primary.DeclaredReturns,primary.Async)
+            {
+                Overloads=signatures.SkipLast(1).SelectMany(f=>f.Overloads.Append(f)).Concat(primary.Overloads).ToArray(),
+                TypeParameters=primary.TypeParameters, GenericDefaults=primary.GenericDefaults,
+                ReturnRows=primary.ReturnRows, ReturnCasts=primary.ReturnCasts, ReceiverResult=primary.ReceiverResult,
+                NoDiscardMessage=primary.NoDiscardMessage, IsCFunctionPointer=primary.IsCFunctionPointer,
+                UnionBranches=primary.UnionBranches
+            };
+        }
         if (type is UnionType union)
         {
             var branches = union.Types.Select(part => CallTarget(part,null)).OfType<FunctionType>().ToArray();
@@ -17,7 +31,7 @@ public sealed partial class SemanticBuilder
                StdLib.ConstructorOf(type) ?? ClassCall(type,target);
     }
 
-    private FunctionType ClassCall(LuaType type, SyntaxNode target)
+    private FunctionType ClassCall(LuaType type, SyntaxNode target, LuaType receiver = null)
     {
         var name = type is NamedType or GenericType ? ClassMembers.Name(type) : target == null ? null : ReceiverClassName(target);
         if (name == null || (_classByName.GetValueOrDefault(name) ?? _globals?.FindClass(name)) is not { } cls) return null;
@@ -28,7 +42,7 @@ public sealed partial class SemanticBuilder
         var fixedArgs = type is GenericType g ? cls.Generics.Zip(g.Args).ToDictionary(p=>p.First,p=>p.Second) : new Dictionary<string,LuaType>();
         LuaType self = new NamedType(name);
         if (cls.Generics.Count != 0) self = new GenericType(self,cls.Generics.Select(k=>fixedArgs.GetValueOrDefault(k,new NamedType(k))).ToArray());
-        fixedArgs["self"] = self;
+        fixedArgs["self"] = receiver ?? self;
         FunctionType Bind(FunctionType template, FunctionType[] alternatives)
         {
             var fn = (FunctionType)ClassMembers.Replace(template,fixedArgs);
@@ -197,7 +211,12 @@ public sealed partial class SemanticBuilder
                 if (!SatisfiesBound(target,actual[i])) errors++;
                 else if (target == LuaType.Unknown || target == LuaType.Any) cost += 8;
                 else if (!target.Equals(actual[i])) cost += 2;
-                if (candidate.Params[Math.Min(i, ps.Count - 1)].Type is NamedType n && candidate.TypeParameters.ContainsKey(n.Name)) cost++;
+                if (candidate.Params[Math.Min(i, ps.Count - 1)].Type is NamedType n && candidate.TypeParameters.ContainsKey(n.Name))
+                {
+                    // A bare generic can absorb a callback as a value. Prefer a compatible
+                    // callback contract, even when the contract accepts a variadic tail.
+                    cost += actual[i] is FunctionType && branch.Params.ElementAtOrDefault(i)?.Type is FunctionType ? 6 : 1;
+                }
             }
             var rank = (arity, errors + constraintErrors, cost);
             if (rank.CompareTo(branchRank) >= 0) continue;
@@ -338,12 +357,47 @@ public sealed partial class SemanticBuilder
                 fixedSlots.Add(name);
                 returnPacks.Remove(name);
             }
+        var matchingAliases=new HashSet<string>(StringComparer.Ordinal);
         void Match(LuaType pattern, LuaType actual, SyntaxNode site, bool callbackSuffix=false)
         {
             if (actual == LuaType.Unknown) return;
+            // Substitute alias formals before binding function slots, including Id<T> = T.
+            if(pattern is GenericType {Base:NamedType aliasName} aliasPattern &&
+                FindTypeAlias(aliasName.Name) is {} alias && alias.Generics.Count>=aliasPattern.Args.Count &&
+                matchingAliases.Add(aliasName.Name))
+            {
+                try
+                {
+                    var map=alias.Generics.Zip(aliasPattern.Args).ToDictionary(p=>p.First,p=>p.Second);
+                    ClassMembers.FillGenericDefaults(alias.Generics,alias.GenericDefaults,map);
+                    if(map.Count==alias.Generics.Count)
+                    {
+                        Match(ClassMembers.Replace(alias.Type,map),actual,site,callbackSuffix);
+                        return;
+                    }
+                }
+                finally { matchingAliases.Remove(aliasName.Name); }
+            }
+            // Packed arrays carry metadata (e.g. n) in a separate intersection component.
+            if (actual is IntersectionType packed && (pattern is ArrayType || pattern is GenericType mapPattern && mapPattern.Base.Equals(LuaType.Table)))
+            {
+                var sequences=packed.Types.Where(t=>t is ArrayType or TupleType || t is GenericType map && map.Base.Equals(LuaType.Table)).ToArray();
+                if(sequences.Length!=0)
+                {
+                    foreach(var sequencePart in sequences) Match(pattern,sequencePart,site,callbackSuffix);
+                    return;
+                }
+            }
             switch (pattern)
             {
                 case NamedType n when fn.TypeParameters.ContainsKey(n.Name) && !fixedSlots.Contains(n.Name):
+                    if (fn.ConstParameters.Contains(n.Name) && site?.SyntaxKind == LuaSyntaxKind.LiteralExpr && LiteralKey(site) is {} constant)
+                        actual = new LiteralType(constant);
+                    // A previously inferred nominal generic constrains subsequent derived instances.
+                    // Do not widen Holder<string> to a union with a conflicting Holder<number>.
+                    if(bindings.GetValueOrDefault(n.Name) is GenericType prior && !prior.Base.Equals(LuaType.Table) &&
+                        actual is NamedType or GenericType && ClassMembers.Name(actual)!=ClassMembers.Name(prior) &&
+                        AncestorInstances(actual,prior).Any()) break;
                     bindings[n.Name] = bindings.TryGetValue(n.Name, out var old) && !old.Equals(actual) ? LuaType.UnionOf(old, actual) : actual;
                     sites[n.Name] = site;
                     break;
@@ -361,6 +415,10 @@ public sealed partial class SemanticBuilder
                 case ArrayType a when actual is ArrayType b: Match(a.Element,b.Element,site); break;
                 case ArrayType a when actual is ObjectType sequence:
                     Match(a.Element, TableIteration(sequence, true)[1], site);
+                    break;
+                case GenericType g when g.Base.DisplayName == "table" && g.Args.Count == 2 && actual is TupleType tupleMap:
+                    Match(g.Args[0],LuaType.Integer,site);
+                    foreach(var element in tupleMap.Elements) Match(g.Args[1],element,site);
                     break;
                 case GenericType g when g.Base.DisplayName == "table" && g.Args.Count == 2 && actual is ObjectType or ArrayType:
                     var fields = TableIteration(actual, false);
@@ -393,13 +451,27 @@ public sealed partial class SemanticBuilder
                     // A pack before a fixed callback suffix consumes only the middle slots.
                     int split = f.Params.ToList().FindIndex(p => p.Type is VariadicType { Inner: NamedType n } && fn.TypeParameters.ContainsKey(n.Name) && !fixedSlots.Contains(n.Name));
                     if (split >= 0 && callback.Params.Count >= f.Params.Count - 1 &&
-                        (split < f.Params.Count - 1 || site?.SyntaxKind != LuaSyntaxKind.ClosureExpr &&
+                        (split < f.Params.Count - 1 || fn.DeclaredReturns.OfType<FunctionType>().Any(r=>r.Params.Any(p=>p.Type.Equals(f.Params[split].Type))) ||
+                         site?.SyntaxKind != LuaSyntaxKind.ClosureExpr &&
                          (callbackSuffix && fn.DeclaredReturns.Contains(f.Params[split].Type) ||
                           fn.DeclaredReturns.OfType<FunctionType>().Any(r => r.DeclaredReturns.Contains(f.Params[split].Type)))))
                     {
                         int width = callback.Params.Count - f.Params.Count + 1;
                         var slotName = ((NamedType)((VariadicType)f.Params[split].Type).Inner).Name;
                         var captured = callback.Params.Skip(split).Take(width).ToArray();
+                        if (site?.SyntaxKind == LuaSyntaxKind.ClosureExpr && site.Parent?.Parent?.Parent is {} owner &&
+                            owner.SyntaxKind is LuaSyntaxKind.AssignStat or LuaSyntaxKind.LocalStat)
+                        {
+                            var docs = FindLeadingDocs(owner).SelectMany(c=>c.ChildrenOfKind(LuaSyntaxKind.DocTagParam)).ToArray();
+                            for (int k=0;k<captured.Length;k++)
+                            {
+                                var param=captured[k];
+                                if (!param.Type.Equals(LuaType.Unknown) || param.Name==null) continue;
+                                var doc=docs.LastOrDefault(d=>d.FirstToken(LuaTokenKind.TkName)?.Text==param.Name);
+                                if (doc?.ChildNodes().LastOrDefault(n=>n.SyntaxKind!=LuaSyntaxKind.DocDescription) is {} annotation)
+                                    captured[k]=new FunctionParam(param.Name,DocTypeBinder.Bind(annotation),param.Optional,param.Vararg);
+                            }
+                        }
                         parameterPacks.TryAdd(slotName,captured);
                         returnPacks.TryAdd(slotName,captured.Select(p=>p.Type).ToArray());
                         for (int j=0;j<f.Params.Count;j++)

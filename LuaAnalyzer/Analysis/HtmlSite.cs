@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 namespace LuaAnalyzer.Analysis;
 
-internal static class HtmlSite
+internal static partial class HtmlSite
 {
     private sealed record Page(string Kind,string Name,string Href,JsonNode Item);
     private static string H(object value) => WebUtility.HtmlEncode(value?.ToString() ?? "");
@@ -52,13 +52,19 @@ internal static class HtmlSite
         var marker=Guid.NewGuid().ToString("N");
         var shell=blocks.Replace(layout,m=>marker+m.Groups[1].Value+marker);
         var slots=new Regex(marker+"(title|sidebar|content|toc)"+marker,RegexOptions.CultureInvariant);
-        var context=new JsonObject { ["site_name"]=title };
+        var indexShell=CompilePage(layout,templates,"index.html",shell);
+        var itemShell=CompilePage(layout,templates,"item.html",shell);
+        var navigation=NavigationModel(pages);
+        var context=new JsonObject { ["site_name"]=title,["nav"]=navigation };
         if(templates!=null) foreach(var group in new[]{"types","modules","globals"}) context[group]=api[group].DeepClone();
         string Render(Page page,string body)
         {
             context["root_prefix"]=page==null?"":"../";
-            context["doc"]=templates==null?null:page?.Item.DeepClone();
-            var frame=MarkdownSite.Render(shell,context,false,html:true);
+            var trusted=new HashSet<JsonNode>(ReferenceEqualityComparer.Instance);
+            navigation["sidebar_html"]=page==null?home:nav;
+            trusted.Add(navigation["sidebar_html"]);
+            context["doc"]=page==null?null:PageModel(page,title,TypeText,trusted);
+            var frame=MarkdownSite.Render(page==null?indexShell:itemShell,context,false,html:true,trusted:trusted);
             return slots.Replace(frame,m=>m.Groups[1].Value switch
             {
                 "title"=>page==null?H(title):H(page.Name)+" – "+H(title),
@@ -75,6 +81,12 @@ internal static class HtmlSite
             File.WriteAllText(Path.Combine(stage,"index.html"),Render(null,$"<h1>{H(title)}</h1>"+home));
             foreach(var p in pages)
             {
+                Directory.CreateDirectory(Path.Combine(stage,p.Kind));
+                if(itemShell!=shell)
+                {
+                    File.WriteAllText(Path.Combine(stage,p.Href),Render(p,""));
+                    continue;
+                }
                 var body=new StringBuilder($"<h1>{H(p.Kind)} {H(p.Name)}</h1>");
                 void Describe(JsonNode item)
                 {
@@ -91,7 +103,6 @@ internal static class HtmlSite
                     {
                         body.Append($"<section><h2>{H(member["name"])}</h2>");Describe(member);body.Append("</section>");
                     }
-                Directory.CreateDirectory(Path.Combine(stage,p.Kind));
                 File.WriteAllText(Path.Combine(stage,p.Href),Render(p,body.ToString()));
             }
             if(mixin!=null)

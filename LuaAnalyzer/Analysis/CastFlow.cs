@@ -34,8 +34,18 @@ public sealed partial class SemanticBuilder
     // LuaSyntaxTree.Root builds fresh wrappers each time. Keys must survive rebinding.
     private readonly Dictionary<SourceRange,List<SyntaxNode>> _castNodes=[];
     private readonly Dictionary<(SourceRange,LuaSyntaxKind),List<SyntaxNode>> _inlineCasts=[];
+    private readonly Dictionary<(SourceRange,LuaSyntaxKind),LuaType> _inlineAs=[];
     private void IndexCastComments()
     {
+        foreach(var tag in _tree.Root.Descendants().Where(n=>n.SyntaxKind==DocTagAs))
+        {
+            var comment=tag.Parent;
+            var value=PreviousInlineNode(comment.Parent,comment);
+            if(value?.SyntaxKind is LocalStat or AssignStat) value=CollectAssignValues(value).LastOrDefault();
+            else if(value?.SyntaxKind==ReturnStat) value=Operands(value).LastOrDefault();
+            if(value!=null && IsExpr(value.SyntaxKind) && tag.ChildNodes().FirstOrDefault(n=>n.SyntaxKind!=DocDescription) is {} annotation)
+                _inlineAs[(value.Range,value.SyntaxKind)]=DocTypeBinder.Bind(annotation);
+        }
         foreach(var comment in _tree.Root.Descendants().Where(n=>n.SyntaxKind==Comment && n.FirstChild(DocTagCast)!=null))
         {
             var owner=FindDocOwner(comment);
@@ -63,6 +73,7 @@ public sealed partial class SemanticBuilder
 
     private LuaType ApplyInlineCasts(SyntaxNode expr,LuaType type)
     {
+        if(_inlineAs.TryGetValue((expr.Range,expr.SyntaxKind),out var annotation)) type=ResolveAlias(annotation);
         if(_inlineCasts.TryGetValue((expr.Range,expr.SyntaxKind),out var tags))
             foreach(var op in tags.SelectMany(t=>t.ChildrenOfKind(DocOpType)))
             {

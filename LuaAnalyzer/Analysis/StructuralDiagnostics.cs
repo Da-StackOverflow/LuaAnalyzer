@@ -43,6 +43,8 @@ public sealed partial class SemanticBuilder
         bool Fits(LuaType to, LuaType from)
         {
             if (TypeCheck.IsAssignable(to, from)) return true;
+            if (to is GenericType genericTarget && !genericTarget.Base.Equals(LuaType.Table) &&
+                AncestorInstances(from,genericTarget).Any(instance=>TypeCheck.IsAssignable(genericTarget,instance))) return true;
             // A known, different literal is never a widened base-typed value.
             if (_emmyrc.DocBaseConstMatchBaseType && to is LiteralType constant && from is PrimitiveType &&
                 LiteralKey(site) == null && (constant.Value switch
@@ -332,6 +334,8 @@ public sealed partial class SemanticBuilder
                 ReportIssue(code, KeyToken(field)?.Range ?? parts[0].Range, $"Expected key '{key.DisplayName}', got '{actualKey.DisplayName}'.");
             if (CheckContainerLiteral(value, element, scope, code)) continue;
             var actual = InferExpr(value, scope);
+            // A nil array entry denotes an absent key; validate the present branch.
+            if (expected is ArrayType && actual is NullableType optionalElement) actual=optionalElement.Inner;
             if (!TypeCheck.IsAssignable(element, actual))
                 ReportIssue(code, value.Range, $"Expected element '{element.DisplayName}', got '{actual.DisplayName}'.");
         }

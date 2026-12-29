@@ -38,17 +38,31 @@ def parse(source, pos):
             pair[item[3:item.index('(')]] = item.split('"')[1]
         if set(pair) != {'expr_ty','ty'}: return None
         name, ty = pair['expr_ty'], pair['ty']
-        if not re.fullmatch(r'[A-Za-z_]\w*(?:\.\w+|\[\d+\]|\(\)|:\w+\(\))*',name) or not type_name.fullmatch(ty.removesuffix('?')): return None
+        if not re.fullmatch(r"[A-Za-z_]\w*(?:\.\w+|\[(?:\d+|'[^'\n]*')\]|(?::\w+)?\([\w., ']*\))*",name) or not type_name.fullmatch(ty.removesuffix('?')): return None
         expected.append([name,ty])
         pos = m.end()
         if not m[3] and not source.startswith('}',space.match(source,pos).end()): return None
 
 cases = []
-for path in sorted(base.rglob('*.rs')):
+generic = base.parents[1] / 'semantic/generic/test.rs'
+for path in [*sorted(base.rglob('*.rs')),generic]:
     source = path.read_text(encoding='utf-8')
+    # Equivalent Rust setup using a local raw string instead of an inline argument.
+    source = re.sub(r'let\s+code\s*=\s*(r#"(?:(?!"#).)*"#)\s*;\s*ws\.def\(\s*code\s*\);',r'ws.def(\1);',source,flags=re.S)
     for m in setup.finditer(source):
-        if expected := parse(source,m.end()):
-            cases.append(dict(id=path.relative_to(base).as_posix()+':'+m[1],source=m[2],expected=expected))
+        expected = parse(source,m.end())
+        if path==generic and not expected:
+            body=source[m.end():].split('\n    }',1)[0].strip()
+            if re.fullmatch(r'let ty = ws\.expr_ty\("b"\);\s*assert_eq!\(ws\.humanize_type\(ty\), "a"\);',body):
+                expected=[['b','a']]
+            else:
+                clean=re.sub(r'(?m)^\s*//[^\n]*','',body).strip()
+                named=re.fullmatch(r'let expected = ws\.ty\("(Promise<integer>)"\);\s*assert_eq!\(ws\.expr_ty\("(\w+)"\), expected\);',clean)
+                direct=re.fullmatch(r'assert_eq!\(ws\.expr_ty\("(\w+)"\), ws\.ty\("(Promise<integer>)"\)\);',clean)
+                if named: expected=[[named[2],named[1]]]
+                if direct: expected=[[direct[1],direct[2]]]
+        if expected:
+            cases.append(dict(id=('semantic/generic/test.rs' if path==generic else path.relative_to(base).as_posix())+':'+m[1],source=m[2],expected=expected))
 index = {c['id']:c for c in cases}
 if not cases or len(index) != len(cases): raise ValueError('Empty corpus or duplicate test id')
 out = Path(__file__).with_name('SemanticUpstream.json')

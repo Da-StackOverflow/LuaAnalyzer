@@ -36,6 +36,11 @@ public sealed class ParityBatchTests
     [InlineData("memberBottom","never")]
     [InlineData("guardedValue","string | Recursive[]")]
     [InlineData("outsideGuard","Recursive?")]
+    [InlineData("eventText","string")]
+    [InlineData("eventNumber","number")]
+    [InlineData("byName","number")]
+    [InlineData("byId","boolean")]
+    [InlineData("annotatedRead","integer")]
     public void Probe(string name,string expected)=>Assert.Equal(expected,Model.Value.FindSymbol(name).Type.DisplayName);
 
     [Theory]
