@@ -7,8 +7,9 @@ public sealed partial class SemanticBuilder
 {
     private enum Access { Public, Internal, File }
     private readonly List<(string Name, Access Access, SourceRange Range)> _typeAccess = [];
-    internal bool HiddenModule { get; private set; }
-    private bool _internalModule;
+    internal string TypeAccess(string name) => _typeAccess.FirstOrDefault(t=>t.Name==name).Access switch
+    { Access.File => "file", Access.Internal => "internal", _ => null };
+    internal ModuleVisibility ExportVisibility { get; private set; }
     internal bool HasModuleReturn { get; private set; }
     internal SyntaxNode SingleExport()
     {
@@ -27,7 +28,8 @@ public sealed partial class SemanticBuilder
         return first;
     }
     internal bool CanImport(Workspace workspace, string source, string target) =>
-        !HiddenModule && (!_internalModule || workspace.LibraryOf(source) == workspace.LibraryOf(target));
+        ExportVisibility.Merge(workspace.FindFile(target)?.SourceVisibility ?? ModuleVisibility.Default)
+            .Allows(workspace.LibraryOf(source) == workspace.LibraryOf(target));
 
     private void CheckWorkspaceVisibility(string path)
     {
@@ -35,7 +37,7 @@ public sealed partial class SemanticBuilder
         foreach (var tag in _tree.Root.DescendantsAndSelf())
         {
             if (tag.SyntaxKind == DocTagMeta && tag.GetText().Trim().Split((char[])null, StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(1) is "_" or "no-require")
-                HiddenModule = true;
+                ExportVisibility = ModuleVisibility.Hide;
             if (tag.SyntaxKind is not (DocTagClass or DocTagInterface or DocTagAlias or DocTagEnum) || tag.FirstToken(TkName) is not { } token) continue;
             var flags = tag.FirstChild(DocTypeFlag)?.ChildTokens().Select(t => t.Text).ToHashSet() ?? [];
             var access = flags.Contains("file") ? Access.File : flags.Contains("internal") ? Access.Internal : Access.Public;
@@ -51,7 +53,8 @@ public sealed partial class SemanticBuilder
             foreach(var tag in FindLeadingDocs(owner).SelectMany(c=>c.ChildrenOfKind(DocTagVisibility)))
             {
                 var access=tag.FirstToken(TkTagVisibility)?.Text;
-                if(access is "internal" or "public") _internalModule=access=="internal";
+                if(access is "internal" or "public")
+                    ExportVisibility = ExportVisibility.Merge(access == "internal" ? ModuleVisibility.Internal : ModuleVisibility.Public);
             }
         }
         var library = _workspace?.LibraryOf(path);

@@ -7,13 +7,20 @@ public sealed partial class SemanticBuilder
     private static LuaType IteratedValue(LuaType type)
     {
         if (type is NullableType optional) return optional.Inner;
-        if (type is UnionType union) return LuaType.UnionOf(union.Types.Where(t => !t.Equals(LuaType.Nil)).ToArray());
+        if (type is UnionType union) return LuaType.UnionOf(union.Types.Where(t => !t.Equals(LuaType.Nil)).Select(IteratedValue).ToArray());
         return type;
     }
 
-    private static LuaType[] TableIteration(LuaType table, bool sequential)
+    private LuaType[] TableIteration(LuaType table, bool sequential)
     {
         var integer = LuaType.Integer;
+        if (table.Equals(LuaType.Any)) return [sequential ? integer : LuaType.Any,LuaType.Any];
+        if (table is NamedType or GenericType && ClassMembers.Name(table) is {} typeName)
+        {
+            var indexes=Hierarchy(typeName).SelectMany(c=>c.Indexers).Where(f=>!sequential || f.KeyType?.Equals(integer)==true || f.KeyType is LiteralType {Value:long or int}).ToArray();
+            if(indexes.Length>0) return [sequential ? integer : LuaType.UnionOf(indexes.Select(f=>f.KeyType??LuaType.Any).ToArray()),
+                LuaType.UnionOf(indexes.Select(f=>IteratedValue(f.ValueType)).ToArray())];
+        }
         if (table is ArrayType array) return [integer, IteratedValue(array.Element)];
         if (table is GenericType dict && dict.Base.DisplayName == "table" && dict.Args.Count == 2)
             return [sequential ? integer : dict.Args[0], IteratedValue(dict.Args[1])];
@@ -56,6 +63,9 @@ public sealed partial class SemanticBuilder
         return status == null ? fn.Returns : BindSlots(fn, [new(site, status)], false).Returns;
     }
 
+    // Keep literal evidence for argument checks without narrowing the public loop variable type.
+    private readonly Dictionary<Symbol,LuaType> _iterationLiterals = new();
+
     private void BindIteration(SyntaxNode loop, State state)
     {
         if (Operands(loop).FirstOrDefault() is not { } iterator) return;
@@ -64,6 +74,7 @@ public sealed partial class SemanticBuilder
         LuaType SourceType(SyntaxNode expr) => expr.SyntaxKind is TableObjectExpr or TableArrayExpr
             ? InitializeTable(expr, new State(state), state) : UnwrapModule(InferExpr(expr, outer));
         var status = Operands(loop).ElementAtOrDefault(1);
+        LuaType literalValues = null;
         IReadOnlyList<LuaType> types;
         if (iterator.SyntaxKind == NameExpr && iterator.NameText() == "next" && VisibleDeclaration(iterator) == null && status != null)
             types = TableIteration(SourceType(status), false);
@@ -72,12 +83,23 @@ public sealed partial class SemanticBuilder
             iterator.FirstChild(CallArgList) is { } args && Operands(args).FirstOrDefault() is { } source)
         {
             var type = SourceType(source);
-            if (fn.NameText() == "pairs" && type is ObjectType { Metatable: ObjectType meta } &&
+            if (fn.NameText()=="pairs" && type is NamedType or GenericType &&
+                ClassMembers.Resolve(type,n=>_classByName.GetValueOrDefault(n) ?? _globals?.FindClass(n),FindTypeAlias).FirstOrDefault(f=>f.Name=="__pairs")?.Type is FunctionType method &&
+                method.Returns.FirstOrDefault() is FunctionType stepFunction)
+                types=IteratorReturns(stepFunction,method.Returns.ElementAtOrDefault(1),source);
+            else if (fn.NameText() == "pairs" && type is ObjectType { Metatable: ObjectType meta } &&
                 meta.Fields.FirstOrDefault(f => f.Name == "__pairs")?.ValueType is FunctionType factory)
             {
                 var produced = BindSlots(factory, [new(source, type)], false).Returns;
                 types = IteratorReturns(produced.FirstOrDefault(), produced.ElementAtOrDefault(1), source);
             }
+            else if(fn.NameText()=="ipairs" && source.SyntaxKind==LuaSyntaxKind.TableArrayExpr && LiteralPairs(source) is {} ordered &&
+                source.ChildrenOfKind(LuaSyntaxKind.TableFieldValue).All(f=>LiteralKey(Operands(f).First()) is string))
+            {
+                literalValues=ordered[1];
+                types=[LuaType.Integer,LuaType.String];
+            }
+            else if(fn.NameText()=="pairs" && LiteralPairs(source) is {} literalPairs) types=literalPairs;
             else types = TableIteration(type, fn.NameText() == "ipairs");
         }
         else
@@ -116,6 +138,7 @@ public sealed partial class SemanticBuilder
             var type = types.ElementAtOrDefault(index++) ?? LuaType.Unknown;
             var symbol = scope.Symbols.FirstOrDefault(s => s.Range.Start == token.Start);
             if (symbol == null) continue;
+            if (index==2 && literalValues!=null) _iterationLiterals[symbol]=literalValues;
             symbol.Type = IteratedValue(type);
             state[symbol] = symbol.Type;
             state.Tables.Remove(symbol);

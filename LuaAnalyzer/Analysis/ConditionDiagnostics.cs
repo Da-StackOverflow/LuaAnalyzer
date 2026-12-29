@@ -82,6 +82,8 @@ public sealed partial class SemanticBuilder
                     return IsAnd(part) ? EvaluateTruth(l) & EvaluateTruth(r) : EvaluateTruth(l) | EvaluateTruth(r);
                 return TruthOf(InferExpr(part,scope));
             }
+            if (assertion && expr.SyntaxKind==IndexExpr && Operands(expr).FirstOrDefault() is {} owner &&
+                InferExpr(owner,scope) is TupleType tuple && IndexKey(expr) is long index && (index<1 || index>tuple.Elements.Count)) continue;
             if (EvaluateTruth(expr) is not bool truth) continue;
             ReportIssue(code, assertion ? n.Range : expr.Range, assertion
                 ? truth ? "Unnecessary assert: expression is always truthy." : "Impossible assert: expression is always falsy; prefer error()."

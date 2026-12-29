@@ -21,10 +21,25 @@ public sealed partial class SemanticBuilder
         if (target.Equals(expanded)) return true;
         target = ResolveAlias(target);
         actual = DiagnosticBound(expanded, site);
+        if (target is NamedType {Name:"self"} && site.SyntaxKind==NameExpr && site.NameText()=="self" && VisibleDeclaration(site)?.Kind==SymbolKind.Param) return true;
+        if (target is IntersectionType all && actual is NamedType or GenericType)
+        {
+            ClassSymbol Lookup(string name)=>_classByName.GetValueOrDefault(name) ?? _globals?.FindClass(name);
+            var fields=ClassMembers.Resolve(actual,Lookup,FindTypeAlias).ToArray();
+            return all.Types.All(part=>part is NamedType or GenericType && Lookup(ClassMembers.Name(part))!=null
+                ? ClassMembers.Resolve(part,Lookup,FindTypeAlias).All(req=>fields.FirstOrDefault(f=>f.Name==req.Name) is {} supplied
+                    ? TypeCheck.IsAssignable(req.Type,supplied.Type) : req.Optional) : TypeCheck.IsAssignable(part,actual));
+        }
         if (site.SyntaxKind == BinaryExpr && site.ChildTokens().Any(t => t.TokenKind is TkOr or TkLogicalOr) &&
             Operands(site).ToArray() is [var first, var fallback])
         {
             var scope = _root.InnermostAt(site.Start);
+            if (first.SyntaxKind==BinaryExpr && IsAnd(first) && Operands(first).ToArray() is [var guard,var yes] &&
+                guard.FirstToken(TkEq)!=null && Operands(guard).ToArray() is [{SyntaxKind:TypeCallExpr} probe,var label] && LiteralKey(label) is "function" &&
+                probe.FirstChild(CallArgList)?.FirstChild(NameExpr) is {} checkedValue && fallback.SyntaxKind==NameExpr &&
+                VisibleDeclaration(checkedValue) is {} binding && binding==VisibleDeclaration(fallback) && ResolveAlias(binding.Type) is UnionType choicesForGuard &&
+                choicesForGuard.Types.Where(t=>t is not FunctionType && !t.Equals(LuaType.Function)).All(t=>Fits(target,t)) &&
+                InferExpr(yes,scope) is {} positive && !MayBeNil(positive) && !positive.Equals(LuaType.Boolean) && !positive.Equals(LuaType.False) && Fits(target,positive)) return true;
             var lhs = ResolveAlias(InferExpr(first, scope));
             if (lhs is NullableType maybe) lhs = maybe.Inner;
             var choices = lhs is UnionType u ? u.Types : new[] { lhs };
@@ -43,6 +58,19 @@ public sealed partial class SemanticBuilder
         bool Fits(LuaType to, LuaType from)
         {
             if (TypeCheck.IsAssignable(to, from)) return true;
+            if (to is NamedType && from is NamedType or GenericType && SatisfiesBound(to,from)) return true;
+            if (_emmyrc.LoadStandardLibrary && to.Equals(LuaType.String) && from is NamedType {Name:"type" or "std.type"} builtin && FindTypeAlias(builtin.Name)==null) return true;
+            if (to is GenericType dst && from is GenericType src && dst.Base.Equals(src.Base) && dst.Args.Count==src.Args.Count &&
+                dst.Args.Zip(src.Args).All(pair=>TypeCheck.IsAssignable(ResolveAlias(pair.First),ResolveAlias(pair.Second)))) return true;
+            if (to is GenericType g && g.Base.Equals(from) && g.Args.All(t=>t.Equals(LuaType.Any))) return true;
+            if (from is NamedType or GenericType && Hierarchy(ClassMembers.Name(from)).SelectMany(c=>c.BaseTypes).Select(ResolveAlias)
+                .Any(parent=>parent is PrimitiveType or FunctionType && (TypeCheck.IsAssignable(to,parent) || to is LiteralType lit && TypeCheck.IsAssignable(parent,lit)))) return true;
+            if (to is NamedType en && (_enums.FirstOrDefault(e=>e.Name==en.Name) ?? _globals?.FindEnum(en.Name)) is {} targetEnum)
+            {
+                if (from is LiteralType value && targetEnum.Constants.Contains(value.Value)) return true;
+                if (from.Equals(LuaType.Integer) && site.SyntaxKind==BinaryExpr && site.ChildTokens().Any(t=>t.Text is "&" or "|" or "~" or "<<" or ">>") && targetEnum.Constants.Any(v=>v is long or int)) return true;
+            }
+            if (from.Equals(LuaType.Table) && to is NamedType cls && Hierarchy(cls.Name).Any()) return true;
             if (to is GenericType genericTarget && !genericTarget.Base.Equals(LuaType.Table) &&
                 AncestorInstances(from,genericTarget).Any(instance=>TypeCheck.IsAssignable(genericTarget,instance))) return true;
             // A known, different literal is never a widened base-typed value.
@@ -171,7 +199,7 @@ public sealed partial class SemanticBuilder
                     var target = node.ChildNodes().FirstOrDefault(c => IsExpr(c.SyntaxKind));
                     if (target == null) break;
                     var type = UnwrapModule(InferExpr(target, _root.InnermostAt(target.Start)));
-                    if (type is not ObjectType { CallSignature: not null } && HasNonCallable(type) && ClassCall(type,target) == null) ReportIssue("call-non-callable", target.Range, $"Cannot call expression of type '{type.DisplayName}'.");
+                    if (CallabilityDiagnostic(target,type) is {} issue) ReportIssue(issue.Code,issue.Range,issue.Message);
                     break;
             }
         }
@@ -180,6 +208,14 @@ public sealed partial class SemanticBuilder
                      .Where(g => g.Count() > 1 && !g.All(f => f.Type is FunctionType)))
         foreach (var field in fields)
             ReportIssue("duplicate-doc-field", field.Range, $"Duplicate field '{field.Name}' in '{group.Key}'.");
+    }
+
+    public SemanticDiagnostic CallabilityDiagnostic(SyntaxNode target,LuaType type=null)
+    {
+        if (type==null && target.SyntaxKind==NameExpr && VisibleDeclaration(target) is {} local && Initializer(local) is {} init &&
+            StableBetween(local,init.End,target.Start)) type=InferExpr(init,_root.InnermostAt(init.Start));
+        if (type==null || !HasNonCallable(type) || ClassCall(type,target)!=null) return null;
+        return new SemanticDiagnostic {Code="call-non-callable",Range=target.Range,Message=$"Cannot call expression of type '{type.DisplayName}'."};
     }
 
     private bool HasNonCallable(LuaType type) => type switch
@@ -206,7 +242,7 @@ public sealed partial class SemanticBuilder
             && last.FirstToken(TkDots) == null)
             foreach (var target in targets.Skip(values.Count))
                 ReportIssue("unbalanced-assignments", target.Range, "Not enough values; this variable receives nil.");
-        if (!_emmyrc.IsDiagnosticEnabled("missing-fields")) return;
+        if (!_emmyrc.IsDiagnosticEnabled("missing-fields") || AttributesOf(statement).Any(a=>a.Optimization==OptimizationCode.SkipTableFieldsCheck)) return;
         for (int i = 0; i < Math.Min(values.Count, targets.Length); ++i)
         {
             var expected = i == 0 ? TypeFromDocs(statement) : null;
@@ -256,16 +292,38 @@ public sealed partial class SemanticBuilder
                 !FindLeadingDocs(table.Parent).Any(c => c.FirstChild(DocTagReturn) != null))
                 foreach (var ret in OwnReturns(body))
                     foreach (var value in Operands(ret))
-                        if (value.FirstToken(TkNil) == null)
+                        if (value.FirstToken(TkNil) == null && !(value.SyntaxKind==CallExpr && Operands(value).FirstOrDefault() is {} called &&
+                            InferExpr(called,_root.InnermostAt(value.Start)) is FunctionType {Returns.Count:0}))
                             ReportIssue("redundant-return-value", value.Range, "Callback contract declares no return values.");
         }
         if (table.SyntaxKind is not (TableEmptyExpr or TableObjectExpr or TableArrayExpr)) return false;
+        if (table.Parent is {} owner && AttributesOf(owner).Any(a=>a.Optimization==OptimizationCode.SkipTableFieldsCheck)) return true;
         expected = ResolveAlias(expected);
         if (expected is NullableType nullable) expected = nullable.Inner;
+        if (expected is TupleType tuple && table.SyntaxKind==TableArrayExpr &&
+            table.ChildrenOfKind(TableFieldValue).Select(f=>Operands(f).FirstOrDefault()).ToArray() is [ { SyntaxKind:CallExpr } call ] &&
+            Operands(call).FirstOrDefault() is {} callee && CallTarget(InferExpr(callee,scope),callee) is {} signature &&
+            Instantiate(signature,call,scope).Returns is { Count:>0 } slots)
+        {
+            for (int i=0;i<tuple.Elements.Count;i++)
+            {
+                var actualSlot=FunctionType.SlotAt(slots,i);
+                if (!FitsDiagnostic(tuple.Elements[i],actualSlot,call))
+                    ReportIssue(code,call.Range,$"Tuple element {i+1}: expected '{tuple.Elements[i]}', got '{actualSlot}'.");
+            }
+            return true;
+        }
         if (expected is IntersectionType intersection)
         {
             bool checkedPart = false;
-            foreach (var part in intersection.Types) checkedPart |= CheckContainerLiteral(table, part, scope, code);
+            var supplied=table.ChildrenOfKind(TableFieldAssign).Select(KeyToken).Where(t=>t!=null).Select(t=>SemanticModel.UnquoteLuaString(t.Text)).ToHashSet();
+            foreach (var part in intersection.Types)
+            {
+                checkedPart |= CheckContainerLiteral(table, part, scope, code);
+                if (part is NamedType or GenericType && ClassMembers.Resolve(part,n=>_classByName.GetValueOrDefault(n) ?? _globals?.FindClass(n),FindTypeAlias)
+                    .Any(f=>!f.Optional && !MayBeNil(f.Type) && !supplied.Contains(f.Name)))
+                    ReportIssue(code,table.Range,$"Table does not satisfy '{part}' in '{expected}'.");
+            }
             return checkedPart;
         }
         if (expected is UnionType alternatives && table.ChildrenOfKind(TableFieldAssign).Any() &&
@@ -311,7 +369,7 @@ public sealed partial class SemanticBuilder
                     continue;
                 }
                 if (!FitsDiagnostic(target, actual, value))
-                    ReportIssue(code, value.Range, $"Field '{name}' expects '{target.DisplayName}', got '{actual.DisplayName}'.");
+                    ReportIssue(member.KeyType!=null && expected is ObjectType ? "assign-type-mismatch" : code, value.Range, $"Field '{name}' expects '{target.DisplayName}', got '{actual.DisplayName}'.");
             }
             if (!computed)
             {
@@ -335,6 +393,7 @@ public sealed partial class SemanticBuilder
             if (CheckContainerLiteral(value, element, scope, code)) continue;
             var actual = InferExpr(value, scope);
             // A nil array entry denotes an absent key; validate the present branch.
+            if (expected is ArrayType && actual.Equals(LuaType.Nil)) continue;
             if (expected is ArrayType && actual is NullableType optionalElement) actual=optionalElement.Inner;
             if (!TypeCheck.IsAssignable(element, actual))
                 ReportIssue(code, value.Range, $"Expected element '{element.DisplayName}', got '{actual.DisplayName}'.");

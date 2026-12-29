@@ -77,6 +77,17 @@ public class IteratorTests
         Assert.Equal("string[]", model.InferAt(second + 2).DisplayName);
     }
 
+    [Theory]
+    [InlineData("'a','b'",0)]
+    [InlineData("'a','c'",1)]
+    public void StringIterationChecksLiteralContractWithoutNarrowingHover(string items,int errors)
+    {
+        var src="---@param kind 'a'|'b'\nlocal function accept(kind) end\nfor _,v in ipairs({"+items+"}) do accept(v) end";
+        var model=SemanticModel.Analyze(src,emmyrc:new Emmyrc());
+        Assert.Equal("string",model.InferAt(src.LastIndexOf("(v)")+1).DisplayName);
+        Assert.Equal(errors,model.Diagnostics.Count(d=>d.Code=="param-type-mismatch"));
+    }
+
     [Fact]
     public void NestedHover()
     {

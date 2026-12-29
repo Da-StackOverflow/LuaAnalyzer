@@ -6,12 +6,28 @@ public sealed class LuaFile
 {
     public required string Path { get; init; }
     public int FileId { get; internal set; }
+    public FileIdentity Identity => new(checked((uint)FileId));
+    public string FileName => System.IO.Path.GetFileName(Path);
+    public Uri Uri => FileUriCodec.FromPath(Path);
+    public string Slice(SourceRange range) => Text.Substring(range.Start,range.Length);
+    public ((int Line,int Col) Start,(int Line,int Col) End) DocumentRange => ((0,0),(Lines.LineCount,0));
+    public ((int Line,int Col) Start,(int Line,int Col) End)? ToPositions(SourceRange range) =>
+        Lines.GetLineCol(range.Start,Text) is {} a && Lines.GetLineCol(range.End,Text) is {} b ? (a,b) : null;
+    public SourceRange FromPositions((int Line,int Col) start,(int Line,int Col) end)
+    {
+        int a=Lines.GetOffset(start.Line,start.Col,Text), b=Lines.GetOffset(end.Line,end.Col,Text);
+        if (b<a) throw new ArgumentException("Range end precedes start.",nameof(end));
+        return new(a,b-a);
+    }
     private LineIndex _lines;
     public LineIndex Lines => _lines ??= LineIndex.Parse(Text);
     public required string Text { get; init; }
     public required SemanticModel Model { get; set; }
     public string ModuleName { get; init; } = "";
     public LuaType ExportType { get; set; } = LuaType.Unknown;
+    internal ModuleVisibility SourceVisibility { get; set; }
+    public ModuleVisibility Visibility => Model.Builder.ExportVisibility.Merge(SourceVisibility);
+    public string ModuleLeaf => ModuleName[(ModuleName.LastIndexOf('.')+1)..];
 }
 
 public sealed class Workspace
@@ -201,7 +217,12 @@ public sealed class Workspace
         {
             var full = NormalizePath(file);
             var entry = EntryFor(full);
-            if (entry != null ? !SamePath(dir, entry.Directory) || entry.Excludes(full) : Config.ShouldIgnore(file))
+            // Explicit scan roots override exclusions on ancestors, not exclusions inside the root.
+            var relative = Path.GetRelativePath(dir,full).Replace('\\','/');
+            if ((entry != null && (!SamePath(dir,entry.Directory) || entry.Excludes(full))) ||
+                Config.ShouldIgnore("/"+relative) || Config.IgnoreGlobs.Any(g=>Emmyrc.GlobMatch(full.Replace('\\','/'),g) || Emmyrc.GlobMatch(relative,g)) ||
+                Config.IgnoreDir.Any(d=>Path.IsPathFullyQualified(d) && Path.GetRelativePath(dir,d) is var sub && sub!="." && !sub.StartsWith("..",StringComparison.Ordinal) &&
+                    full.Replace('\\','/').StartsWith(d.Replace('\\','/').TrimEnd('/')+"/",StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
@@ -218,6 +239,11 @@ public sealed class Workspace
         file.Model.RootScope.Symbols.Any(s => s.Kind == SymbolKind.Global) || file.Model.Builder.GlobalMethods().Any();
 
     internal RequireIndex DynamicImports { get; private set; }
+    public IReadOnlyList<SemanticDiagnostic> DiagnoseFile(int fileId,CancellationToken cancellationToken=default)
+    {
+        if (!Config.DiagnosticsEnabled || cancellationToken.IsCancellationRequested || FileById(fileId) is not {} file || LibraryOf(file.Path)!=null) return null;
+        return file.Model?.Diagnostics;
+    }
     public void Analyze() => AnalyzeCore(null);
 
     private Dictionary<LuaFile,List<LuaFile>> _dependents = new();
@@ -325,6 +351,7 @@ public sealed class Workspace
         {
             var globals = new GlobalSymbolTable();
             if(Config.LoadStandardLibrary) StdLib.Register(globals, Config.RuntimeVersion);
+            foreach (var file in _files) globals.RegisterContext(file,LibraryOf(file.Path));
             foreach (var file in _files) globals.AddFrom(file.Model, file.Path, Config.MetaOverrideFileDefine);
             Symbols = globals;
         }
@@ -389,6 +416,10 @@ public sealed class Workspace
                             if(Symbols.FindValue(value.Name) is {} prior && prior.FilePath==file.Path && !prior.Type.Equals(value.Type))
                                 changed=true;
                     Symbols.IndexValues(file.Model,file.Path);
+                    var scopedSymbols = Symbols.ScopeFor(file);
+                    foreach (var cls in file.Model.Classes)
+                        if (scopedSymbols.FindClass(cls.Name) is {} globalClass && CommandInputs.Paths.Equals(globalClass.FilePath,file.Path))
+                            globalClass.Constructor=cls.Constructor;
                     var export = InferExportType(file.Model);
                     if (export is ModuleType module) export = module.ExportType;
                     changed |= !file.ExportType.Equals(export);
@@ -400,7 +431,7 @@ public sealed class Workspace
         var allDiagnostics = new List<SemanticDiagnostic>();
         foreach (var file in _files)
         {
-            allDiagnostics.AddRange(file.Model.Diagnostics);
+            if (LibraryOf(file.Path)==null) allDiagnostics.AddRange(file.Model.Diagnostics);
         }
 
         // Each model already applied its file overrides and scoped suppressions.
@@ -417,6 +448,32 @@ public sealed class Workspace
     {
         ArgumentNullException.ThrowIfNull(paths);
         AnalyzeCore(paths.Select(NormalizePath).ToHashSet(StringComparer.OrdinalIgnoreCase));
+    }
+
+    public bool SetModuleVisibility(int fileId, ModuleVisibility visibility)
+    {
+        if (FileById(fileId) is not {} file || file.ModuleName.Length == 0) return false;
+        if (file.SourceVisibility == visibility) return true;
+        file.SourceVisibility = visibility;
+        RefreshModule(file.ModuleName);
+        _lookups.Clear();
+        _indexChanged = true;
+        return true;
+    }
+
+    public ModuleNode FindModuleNode(string path)
+    {
+        var name = NormalizeModule(path);
+        var prefix = name.Length == 0 ? "" : name + ".";
+        var children = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in _byModule.Keys)
+        {
+            if (!key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            int end = key.IndexOf('.', prefix.Length);
+            children.Add(key[prefix.Length..(end < 0 ? key.Length : end)]);
+        }
+        var file = _byModule.GetValueOrDefault(name);
+        return file == null && children.Count == 0 ? null : new(name, file, children);
     }
 
     public LuaFile FindModule(string modulePath)
@@ -496,8 +553,13 @@ public sealed class Workspace
                 var extracted = PathToModule(relative);
                 var rewritten = RewriteModule(extracted);
                 if (rewritten != extracted || Config.ModuleMap.Count == 0) return rewritten;
-                var mapped = Config.ApplyModuleMap(rootName + "/" + relative);
-                if (mapped == rootName + "/" + relative) mapped = Config.ApplyModuleMap(relative);
+                var mapped = Config.ApplyModuleMap(relative);
+                if (mapped == relative)
+                {
+                    var rooted = rootName + "/" + relative;
+                    var legacy = Config.ApplyModuleMap(rooted);
+                    if (legacy != rooted) mapped = legacy;
+                }
                 return mapped == relative ? extracted : PathToModule(mapped);
             }
         }
@@ -528,7 +590,7 @@ public sealed class Workspace
             }
             return rank;
         }
-        return candidates.OrderBy(f=>f.Model.Builder.HiddenModule).ThenBy(f => Rank(f.Path, Roots, true))
+        return candidates.OrderBy(f=>f.Visibility == ModuleVisibility.Hide).ThenBy(f => Rank(f.Path, Roots, true))
             .ThenBy(f => Rank(f.Path, Patterns, false)).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
     }
 

@@ -285,7 +285,7 @@ public sealed partial class SemanticBuilder
                 _workspace?.FindModule(module)?.ExportType is ObjectType export)
             {
                 surface = export;
-                if (write) ReportIssue("inject-field", key.Range, $"Cannot write field `{field}` on imported module `{module}`.");
+                if (write && (_emmyrc.ReadOnlyImportedTables || RejectsField(surface,field))) ReportIssue("inject-field", key.Range, $"Cannot write field `{field}` on imported module `{module}`.");
             }
             else if (symbol == null || !locals.TryGetValue(symbol, out surface)) continue;
             if (!write && RejectsField(surface, field)) ReportIssue("undefined-field", key.Range, $"Undefined export field `{field}`.");

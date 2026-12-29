@@ -200,7 +200,7 @@ internal static class MarkdownSite
             {
                 var file=Path.Combine(staging,path);Directory.CreateDirectory(Path.GetDirectoryName(file));File.Copy(source,file);
             }
-            Directory.Move(staging,root);
+            SitePublication.Publish(staging,root);
         }
         catch { if(Directory.Exists(staging)) Directory.Delete(staging,true);throw; }
     }

@@ -12,12 +12,29 @@ public class PackageWorkspaceTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         File.WriteAllText(path,text);
     }
+    [Fact] public void IgnoredParentOfRoot()
+    {
+        Put("ignored/project/main.lua"); Put("ignored/project/ignored/skip.lua");
+        var ws=Workspace.OpenProject(Path.Combine(root.FullName,"ignored/project"),new Emmyrc {IgnoreDir=["ignored"]});
+        Assert.Equal("main.lua",Assert.Single(ws.Files).FileName);
+    }
     private Workspace Open(string json)
     {
         Put(".emmyrc.json", json);
         return Workspace.OpenProject(root.FullName);
     }
 
+    [Theory]
+    [InlineData("library")]
+    [InlineData("packages")]
+    [InlineData("workspaceRoots")]
+    public void RootIgnoreBoundary(string section)
+    {
+        Put("deps/game/main.lua");Put("deps/game/test/skip.lua");Put("deps/game/a.skip.lua");Put("deps/other/no.lua");
+        var cfg=new Dictionary<string,object>{["workspace."+section]=new[]{"deps/game"},["workspace.ignoreDir"]=new[]{"deps","test"},["workspace.ignoreGlobs"]=new[]{"**/*.skip.lua"}};
+        var ws=Open(System.Text.Json.JsonSerializer.Serialize(cfg));
+        Assert.Equal("main.lua",Assert.Single(ws.Files).FileName);
+    }
     [Theory]
     [InlineData("socket",false)]
     [InlineData("net",true)]

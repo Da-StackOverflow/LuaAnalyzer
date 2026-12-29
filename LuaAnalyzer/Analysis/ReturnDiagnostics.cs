@@ -14,6 +14,7 @@ public sealed partial class SemanticBuilder
             if (owner == null) continue;
             IReadOnlyList<LuaType> expected = _returnAnnotations.GetValueOrDefault((owner.Range, owner.SyntaxKind));
             if (expected == null && TypeFromDocs(owner) is FunctionType signature) expected = signature.Returns;
+            if (expected == null && owner.SyntaxKind==TableFieldAssign && ResolveAlias(ContextualFieldSignature(owner,_root.InnermostAt(owner.Start))) is FunctionType contextual) expected=contextual.Returns;
             if (expected == null || expected.Count == 0) continue;
             var min = expected.Count;
             while (min > 0 && (MayBeNil(expected[min - 1]) || expected[min - 1] is VariadicType

@@ -21,6 +21,8 @@ public sealed class Symbol
     public required SymbolKind Kind { get; init; }
     public required SourceRange Range { get; init; }
     public LuaType Type { get; set; } = LuaType.Unknown;
+    public LuaType DeclarationType { get; internal set; }
+    internal LuaType PresentationType { get; init; }
     public SyntaxNode Syntax { get; init; }
     public string ContainerName { get; init; }
     public string FilePath { get; init; }
@@ -78,10 +80,12 @@ public sealed class ClassSymbol
     public required string Name { get; init; }
     public required SourceRange Range { get; init; }
     public bool IsInterface { get; init; }
+    internal ConstructorOptions Constructor { get; set; }
     public List<string> Bases { get; } = [];
     public List<LuaType> BaseTypes { get; } = [];
     public List<ObjectField> Indexers { get; } = [];
     public List<(string Name, LuaType Operand, LuaType Result)> Operators { get; } = [];
+    public HashSet<string> ConstParameters { get; } = new(StringComparer.Ordinal);
     public List<string> Generics { get; } = [];
     public Dictionary<string, LuaType> GenericDefaults { get; } = [];
     public Dictionary<string, LuaType> GenericBounds { get; } = [];
@@ -103,6 +107,7 @@ public sealed class FieldSymbol
 
 public sealed class AliasSymbol
 {
+    public HashSet<string> ConstParameters { get; } = new(StringComparer.Ordinal);
     public List<string> Generics { get; } = [];
     public Dictionary<string, LuaType> GenericDefaults { get; } = [];
     public Dictionary<string, LuaType> GenericBounds { get; } = [];

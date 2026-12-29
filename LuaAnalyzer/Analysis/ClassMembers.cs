@@ -41,8 +41,8 @@ internal static class ClassMembers
     internal static IEnumerable<GenericType> Instances(LuaType receiver,string target,
         Func<string,ClassSymbol> lookup,Func<string,AliasSymbol> findAlias)
     {
-        var pending = new Queue<(LuaType Type,HashSet<string> Path)>();
-        pending.Enqueue((receiver,[]));
+        var pending = new Queue<(LuaType Type,InferenceGuard Path)>();
+        pending.Enqueue((receiver,new InferenceGuard()));
         var emitted = new HashSet<LuaType>();
         while (pending.TryDequeue(out var item))
         {
@@ -73,7 +73,8 @@ internal static class ClassMembers
                 }
                 continue;
             }
-            var next = new HashSet<string>(path) { name };
+            var next = path.Fork();
+            if (!next.TryEnter(name)) continue;
             if (alias != null) pending.Enqueue((Replace(alias.Type,map),next));
             else
             {
@@ -234,14 +235,7 @@ internal static class ClassMembers
 
     private static void VisitInferSlots(LuaType pattern, Action<string> visit)
     {
-        LuaType Walk(LuaType part)
-        {
-            if (part is InferSlot slot) visit(slot.Name);
-            // A nested condition introduces its own infer scope.
-            if (part is not ConditionalType) MapChildren(part, Walk);
-            return part;
-        }
-        Walk(pattern);
+        foreach (var slot in pattern.WalkTypes(t=>t is not ConditionalType).OfType<InferSlot>()) visit(slot.Name);
     }
 
     internal static LuaType Replace(LuaType type, Dictionary<string, LuaType> map)
@@ -284,7 +278,7 @@ internal static class ClassMembers
             var visible = new Dictionary<string,LuaType>(map);
             VisitInferSlots(c.Pattern, name => visible.Remove(name));
             return new ConditionalType(Replace(c.Subject,map),Replace(c.Pattern,map),
-                Replace(c.Yes,visible),Replace(c.No,map));
+                Replace(c.Yes,visible),Replace(c.No,map)) { ConstructorPattern=c.ConstructorPattern };
         }
         return MapChildren(type, t => Replace(t, map));
     }
@@ -294,7 +288,7 @@ internal static class ClassMembers
         return type switch
         {
             MappedType m => new MappedType(m.Slot,Apply(m.Keys),Apply(m.Value),m.Rename == null ? null : Apply(m.Rename),m.Optional,m.ReadOnly),
-            ConditionalType c => new ConditionalType(Apply(c.Subject),Apply(c.Pattern),Apply(c.Yes),Apply(c.No)),
+            ConditionalType c => new ConditionalType(Apply(c.Subject),Apply(c.Pattern),Apply(c.Yes),Apply(c.No)) { ConstructorPattern=c.ConstructorPattern },
             TypeArithmetic op => new TypeArithmetic(Apply(op.Left),Apply(op.Right),op.Remove),
             KeyOfType k => new KeyOfType(Apply(k.Target)),
             IndexedType x => new IndexedType(Apply(x.Target),Apply(x.Index)),
@@ -309,7 +303,7 @@ internal static class ClassMembers
                 { LibrarySites = o.LibrarySites, CallSignature = o.CallSignature == null ? null : (FunctionType)Apply(o.CallSignature),
                   NewIndex = o.NewIndex == null ? null : (FunctionType)Apply(o.NewIndex), OwnKeys = o.OwnKeys, ClearedKeys = o.ClearedKeys, Metatable = o.Metatable, IndexesSelf = o.IndexesSelf, PrototypeClass = o.PrototypeClass, PrototypeFields = o.PrototypeFields },
             FunctionType f => new FunctionType(f.Params.Select(p => new FunctionParam(p.Name, Apply(p.Type), p.Optional, p.Vararg) { TypeNameSlot=p.TypeNameSlot }).ToArray(), f.DeclaredReturns.Select(Apply).ToArray(), f.Async)
-                { IsCFunctionPointer = f.IsCFunctionPointer, ReturnCasts = f.ReturnCasts, ReturnRows = f.ReturnRows.Select(row=>row.Select(Apply).ToArray()).ToArray(), ReceiverResult = f.ReceiverResult, TypeParameters = f.TypeParameters, GenericDefaults = f.GenericDefaults, NoDiscardMessage = f.NoDiscardMessage,
+                { Constructor = f.Constructor, IsCFunctionPointer = f.IsCFunctionPointer, ReturnCasts = f.ReturnCasts, ReturnRows = f.ReturnRows.Select(row=>row.Select(Apply).ToArray()).ToArray(), ReceiverResult = f.ReceiverResult, TypeParameters = f.TypeParameters, ConstParameters = f.ConstParameters, GenericDefaults = f.GenericDefaults, NoDiscardMessage = f.NoDiscardMessage,
                   UnionBranches = f.UnionBranches.Select(o => (FunctionType)Apply(o)).ToArray(),
                   Overloads = f.Overloads.Select(o => (FunctionType)Apply(o)).ToArray() },
             _ => type

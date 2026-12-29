@@ -55,6 +55,11 @@ public sealed partial class SemanticBuilder
         {
             var first = Operands(parent).FirstOrDefault();
             if (parent.SyntaxKind == ClosureExpr) break;
+            if (parent.SyntaxKind == ForStat && child.SyntaxKind == Block && Operands(parent).ToArray() is [var start, var limit] &&
+                start.GetText().Trim()=="1" && limit.SyntaxKind==UnaryExpr && limit.FirstToken(TkLen)!=null &&
+                Operands(limit).FirstOrDefault() is {SyntaxKind:NameExpr} array && parent.FirstToken(TkName) is {} index &&
+                (path==array.NameText() || path==array.NameText()+"["+index.Text+"]") &&
+                !child.Descendants().Any(s=>s.Start<value.Start && s.SyntaxKind==AssignStat && Operands(s).TakeWhile(x=>x.Start<s.FirstToken(TkAssign)?.Start).Any(x=>x.GetText().Trim()==array.NameText() || x.GetText().Trim()==path || x.GetText().Trim()==index.Text))) return true;
             if (parent.SyntaxKind == BinaryExpr && child != first &&
                 ((parent.FirstToken(TkAnd) != null && ProvesPresent(first, path, true)) ||
                  (parent.FirstToken(TkOr) != null && ProvesPresent(first, path, false)))) return true;

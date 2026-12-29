@@ -5,6 +5,8 @@ namespace LuaAnalyzer.Analysis;
 
 public sealed class Emmyrc
 {
+    // The original standalone API treated imported tables as read-only. Project analysis checks only new fields.
+    public bool ReadOnlyImportedTables { get; init; } = true;
     public bool StrictTypeCall { get; init; }
     public bool MetaOverrideFileDefine { get; init; } = true;
     public bool DocBaseConstMatchBaseType { get; init; }
@@ -47,7 +49,7 @@ public sealed class Emmyrc
             "unknown-doc-tag", "non-literal-expressions-in-assert"
         };
         if (level < LuaAnalyzer.Parser.LuaLanguageLevel.Lua55) disabled.Add("iter-variable-reassign");
-        return new Emmyrc { RuntimeVersion = level, DisabledDiagnostics = disabled, StrictArrayIndex = true };
+        return new Emmyrc { RuntimeVersion = level, ReadOnlyImportedTables=false, DisabledDiagnostics = disabled, StrictArrayIndex = true };
     }
     public IReadOnlySet<string> KnownTags { get; init; } = new HashSet<string>(StringComparer.Ordinal);
     public static Emmyrc Default { get; } = CreateDefault();
@@ -124,8 +126,15 @@ public sealed class Emmyrc
         return copy;
     }
 
-    public bool IsDiagnosticEnabled(string code) => DiagnosticsEnabled && (_fileEnabled?.Contains(code) == true ||
-        (!_metaFile && _fileDisabled?.Contains(code) != true && !DisabledDiagnostics.Contains(code)));
+    private string _onlyDiagnostic;
+    public Emmyrc WithOnlyDiagnostic(DiagnosticCode code)
+    {
+        var copy=(Emmyrc)MemberwiseClone();
+        copy._onlyDiagnostic=code.GetName();
+        return copy;
+    }
+    public bool IsDiagnosticEnabled(string code) => DiagnosticsEnabled && (_onlyDiagnostic==null || _onlyDiagnostic==code) && (_fileEnabled?.Contains(code) == true ||
+        (!_metaFile && _fileDisabled?.Contains(code) != true && (_onlyDiagnostic==code || !DisabledDiagnostics.Contains(code))));
 
     private readonly List<Regex> _globalPatterns = [];
     private readonly string[] _globalSources = [];

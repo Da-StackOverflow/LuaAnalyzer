@@ -180,7 +180,8 @@ internal sealed class ConditionalType(LuaType subject,LuaType pattern,LuaType ye
     internal LuaType Pattern => pattern;
     internal LuaType Yes => yes;
     internal LuaType No => no;
-    public override string DisplayName => $"{subject} extends {pattern} and {yes} or {no}";
+    internal bool ConstructorPattern { get; init; }
+    public override string DisplayName => $"{subject} extends {(ConstructorPattern ? "new " : "")}{pattern} and {yes} or {no}";
 }
 
 internal sealed class KeyOfType(LuaType target) : LuaType
@@ -287,13 +288,14 @@ public sealed class FunctionType : LuaType
     internal sealed record Cast(string Parameter, LuaType Positive, LuaType Negative, int TrueMode, int FalseMode);
     internal Cast[] ReturnCasts { get; init; } = [];
     internal bool IsCFunctionPointer { get; init; }
+    internal ConstructorOptions Constructor { get; init; }
     internal IReadOnlyList<FunctionType> UnionBranches { get; init; } = [];
     internal LuaType[][] ReturnRows { get; init; } = [];
     internal IReadOnlyList<LuaType> DeclaredReturns { get; }
     private IReadOnlyList<LuaType> _projectedReturns;
     internal static LuaType SlotAt(IReadOnlyList<LuaType> row, int index)
     {
-        if (index < row.Count) return row[index] is VariadicType item ? item.Inner : row[index];
+        if (index < row.Count) return row[index].ResultSlot(0);
         return row.LastOrDefault() is VariadicType tail ? tail.Inner : Nil;
     }
 
@@ -318,7 +320,7 @@ public sealed class FunctionType : LuaType
     public IReadOnlyList<LuaType> Returns => ReturnRows.Length == 0
         ? DeclaredReturns : _projectedReturns ??= ProjectRows();
     public bool Async { get; }
-    internal IReadOnlySet<string> ConstParameters { get; init; } = new HashSet<string>();
+    public IReadOnlySet<string> ConstParameters { get; init; } = new HashSet<string>();
     private string _noDiscardMessage;
     public string NoDiscardMessage { get => _noDiscardMessage; init => _noDiscardMessage = value; }
     internal void MarkNoDiscard() => _noDiscardMessage ??= "no discard";

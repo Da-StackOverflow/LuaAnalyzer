@@ -63,6 +63,8 @@ public sealed partial class SemanticBuilder
             }
             if(!comment.ChildrenOfKind(DocTagCast).Any(t=>Operands(t).Any())) continue;
             var block=comment.Parent;
+            // A comment-only branch has no Block node. BuildGraph places its casts on that edge.
+            if (block.SyntaxKind is IfStat or ElseIfClauseStat or ElseClauseStat && block.FirstChild(Block)==null) continue;
             if(block.SyntaxKind!=Block && owner?.Parent?.SyntaxKind==Block && owner.Start>comment.Start) block=owner.Parent;
             while(block!=null && block.SyntaxKind!=Block) block=block.Parent;
             if(block==null) continue;

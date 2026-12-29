@@ -93,7 +93,7 @@ public sealed partial class SemanticBuilder
     // Reuse evaluated results so table identities and closure effects are not lost.
     private bool BindExpandedArgument(State frame, Symbol parameter, SyntaxNode[] args, int index)
     {
-        if (args.Length == 0 || index < args.Length || args[^1].SyntaxKind != CallExpr) return false;
+        if (args.Length == 0 || index < args.Length || args[^1].SyntaxKind is not (CallExpr or AssertCallExpr)) return false;
         var tail = args[^1];
         var slot = index - args.Length + 1;
         if (_unpacked.TryGetValue(tail.Range, out var values))
@@ -121,7 +121,8 @@ public sealed partial class SemanticBuilder
             return true;
         }
         if (CallTarget(callable, callee) is not { } fn) return false;
-        frame[parameter] = FunctionType.SlotAt(Instantiate(fn, tail, scope).Returns, slot);
+        var expandedReturns=Instantiate(fn, tail, scope).Returns;
+        frame[parameter] = slot>=expandedReturns.Count && fn.Params.LastOrDefault() is {Vararg:true,Type:NamedType scalar} && fn.TypeParameters.ContainsKey(scalar.Name) && fn.DeclaredReturns is [NamedType single] && single.Name==scalar.Name ? LuaType.Any : FunctionType.SlotAt(expandedReturns,slot);
         return true;
     }
     private CallSlot[] ArgumentSlots(SyntaxNode call, Scope scope, out bool open, bool retainTail = false)

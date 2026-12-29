@@ -8,10 +8,11 @@ public sealed partial class SemanticBuilder
         ResolveValueDeclaration(argument)?.Kind==SymbolKind.Global;
 
     // Replay only declaration-backed expressions. A declined expression is distinct from a declared unknown.
-    internal LuaType ReplayDeclaration(SyntaxNode expr, int depth=0)
+    internal LuaType ReplayDeclaration(SyntaxNode expr, int depth=0,IReadOnlyDictionary<SourceRange,LuaType> overlay=null)
     {
         if(expr==null || depth>=64) return null;
-        LuaType Replay(SyntaxNode node)=>ReplayDeclaration(node,depth+1);
+        if(overlay!=null && overlay.TryGetValue(expr.Range,out var replacement)) return replacement;
+        LuaType Replay(SyntaxNode node)=>ReplayDeclaration(node,depth+1,overlay);
         switch(expr.SyntaxKind)
         {
             case LiteralExpr: return InferLiteral(expr);

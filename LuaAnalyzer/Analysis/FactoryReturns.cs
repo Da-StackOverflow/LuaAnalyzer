@@ -135,6 +135,8 @@ public sealed partial class SemanticBuilder
                 functions[result.Count] = Escape(target, owner, state);
             var id = TableIdentity(expr, state);
             var inferred = id is int table ? Shape(state, table) : InferExpr(expr, _root.InnermostAt(expr.Start));
+            if (expressions.Length>1 && result.Count==0 && expr.SyntaxKind==LiteralExpr && LiteralKey(expr) is string text && inferred.Equals(LuaType.String))
+                inferred=new LiteralType(text);
             if (id != null && inferred.Equals(LuaType.Table)) inferred = new ObjectType([]);
             result.Add((inferred, id));
         }

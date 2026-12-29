@@ -1,0 +1,3679 @@
+[
+  {
+    "id": "access_invisible_test:test_issue_289",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            local file = io.open(\"test.txt\", \"r\")\n            if file then\n                file:close()\n            end\n            ",
+        "access-invisible",
+        false
+      ]
+    ],
+    "config": {
+      "runtime": {
+        "version": "LuaJIT"
+      }
+    }
+  },
+  {
+    "id": "access_invisible_test:test_1",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n                ---@class (partial) Log\n                ---@field private logLevel table<Log.Level, integer>\n                local M\n\n                ---@enum (key) Log.Level\n                M.logLevel = {\n                    trace = 1,\n                }\n            ",
+        "access-invisible",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "access_invisible_test:test_2",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n            ---@class (partial) Log\n            ---@field private logLevel table<Log.Level, integer>\n            local M\n\n            ---@enum (key) Log.Level\n            M.logLevel = {\n                trace = 1,\n            }\n\n            return M\n        ",
+        "test.lua"
+      ],
+      [
+        "diagnostic",
+        "\n                local Log = require(\"test\")\n                Log.logLevel = 1\n            ",
+        "access-invisible",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_1",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            ---@generic T: string\n            ---@param name  `T` 类名\n            ---@return T\n            local function meta(name)\n                return name\n            end\n\n            ---@class Class\n            local class = meta(\"class\")\n            ",
+        "assign-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_2",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            ---@class Diagnostic.Test7\n            Diagnostic = {}\n\n            ---@param a Diagnostic.Test7\n            ---@param b number\n            ---@return number\n            function Diagnostic:add(a, b)\n                return a + b\n            end\n\n            local add = Diagnostic.add\n            ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_cast_add_type_allows_assignment",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            ---@type string\n            local val\n\n            ---@cast val + boolean\n            local after_cast = 1\n            val = true\n            ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_cast_add_type_allows_assignment_from_declared_union_in_narrowed_branch",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            ---@type string|number\n            local val\n\n            ---@cast val + boolean\n            if val == \"a\" then\n                val = true\n            end\n            ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_cast_add_type_allows_assignment_after_branch_join",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            ---@type string\n            local val\n\n            ---@cast val + boolean\n            local cond ---@type boolean\n            if cond then\n                local branch = 1\n            end\n\n            val = true\n            ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_branch_local_cast_does_not_allow_assignment_after_join",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            ---@type string\n            local val\n\n            local cond ---@type boolean\n            if cond then\n                ---@cast val + boolean\n                local branch = 1\n            end\n\n            val = true\n            ",
+        "assign-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_field_cast_add_type_allows_assignment",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            ---@class CastField\n            ---@field value string\n\n            local obj ---@type CastField\n\n            ---@cast obj.value + boolean\n            obj.value = true\n            ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_enum",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n                ---@enum SubscriberFlags\n                local SubscriberFlags = {\n                    None = 0,\n                    Tracking = 1 << 0,\n                    Recursed = 1 << 1,\n                    ToCheckDirty = 1 << 3,\n                    Dirty = 1 << 4,\n                }\n                ---@class Subscriber\n                ---@field flags SubscriberFlags\n\n                ---@type Subscriber\n                local subscriber\n\n                subscriber.flags = subscriber.flags & ~SubscriberFlags.Tracking -- 被推断为`integer`而不是实际整数值, 允许匹配\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace1\n\n                ---@enum SubscriberFlags\n                local SubscriberFlags = {\n                    None = 0,\n                    Tracking = 1 << 0,\n                    Recursed = 1 << 1,\n                    ToCheckDirty = 1 << 3,\n                    Dirty = 1 << 4,\n                }\n                ---@class Subscriber\n                ---@field flags SubscriberFlags\n\n                ---@type Subscriber\n                local subscriber\n\n                subscriber.flags = 9 -- 不允许匹配不上的实际值\n            ",
+        "assign-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_intersection_assign_to_class",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            --- @class A\n            --- @field x integer\n            --- @field y integer\n\n            --- @class B\n            --- @field y string\n            --- @field z integer\n\n            local c --- @type A & B\n\n            --- @class C\n            --- @field x integer\n            --- @field y integer\n            --- @field z integer\n\n            --- @type C\n            _ = c -- missing y\n            ",
+        "assign-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_intersection_assign_from_class",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            --- @class A\n            --- @field x integer\n            --- @field y integer\n\n            --- @class B\n            --- @field y string\n            --- @field z integer\n\n            --- @class C\n            --- @field x integer\n            --- @field y integer\n            --- @field z integer\n\n            local v --- @type C\n\n            local c --- @type A & B\n            c = v  -- no y in A & B\n            ",
+        "assign-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_intersection_assign_from_class_inherited_members",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            ---@class Base\n            ---@field x integer\n\n            ---@class C: Base\n            ---@field y integer\n\n            ---@class A\n            ---@field x integer\n\n            ---@class B\n            ---@field y integer\n\n            local v ---@type C\n\n            local c ---@type A & B\n            c = v\n            ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_intersection_assign_tableconst_conflict",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            ---@class A\n            ---@field y integer\n\n            ---@class B\n            ---@field y string\n\n            local c ---@type A & B\n            c = { y = 1 } -- no y in A & B\n            ",
+        "assign-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_intersection_assign_tableconst_requires_right_only_members",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            ---@class A\n            ---@field y integer\n\n            ---@class B\n            ---@field z integer\n\n            local c ---@type A & B\n            c = { y = 1 }\n            ",
+        "assign-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_issue_193",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n                --- @return string?\n                --- @return string?\n                local function foo() end\n\n                local a, b = foo()\n            ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_issue_196",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n                ---@class A\n\n                ---@return table\n                function foo() end\n\n                ---@type A\n                local _ = foo()\n            ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_issue_197",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n                local a = setmetatable({}, {})\n            ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_valid_cases",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\nlocal m = {}\n---@type integer[]\nm.ints = {}\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace1\n\n---@class A\n---@field x A\n\n---@type A\nlocal t\n\nt.x = {}\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace2\n\n---@class A\n---@field x integer\n\n---@type A\nlocal t\n\nt.x = true\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace3\n\n---@class A\n---@field x integer\n\n---@type A\nlocal t\n\n---@type boolean\nlocal y\n\nt.x = y\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace4\n\n---@class A\nlocal m\n\nm.x = 1\n\n---@type A\nlocal t\n\nt.x = true\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace5\n\n---@class A\nlocal m\n\n---@type integer\nm.x = 1\n\nm.x = true\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace6\n\n---@class A\nlocal mt\n\n---@type integer\nmt.x = 1\n\nfunction mt:init()\n    self.x = true\nend\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace7\n\n---@class A\n---@field x integer\n\n---@type A\nlocal t = {\n    x = true\n}\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace8\n\n---@type boolean[]\nlocal t = {}\n\nt[5] = nil\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace9\n\n---@type table<string, true>\nlocal t = {}\n\nt['x'] = nil\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace10\n\n---@type [boolean]\nlocal t = { [1] = nil }\n\nt = nil\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace11\n\nlocal t = { true }\n\nt[1] = nil\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace12\n\n---@class A\nlocal t = {\n    x = 1\n}\n\nt.x = true\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace13\n\n---@type number\nlocal t\n\nt = 1\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace14\n\n---@type number\nlocal t\n\n---@type integer\nlocal y\n\nt = y\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace15\n\n---@class A\nlocal m\n\n---@type number\nm.x = 1\n\nm.x = {}\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace16\n\n---@type boolean[]\nlocal t = {}\n\n---@type boolean?\nlocal x\n\nt[#t+1] = x\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace17\n\n---@type number\nlocal n\n---@type integer\nlocal i\n\ni = n\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace18\n\n---@type number|boolean\nlocal nb\n\n---@type number\nlocal n\n\nn = nb\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace19\n\n---@type number\nlocal x = 'aaa'\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace20\n\n---@class X\n\n---@class A\nlocal mt = G\n\n---@type X\nmt._x = nil\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace21\n\n---@class A\nlocal a = {}\n\n---@class B\nlocal b = a\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace22\n\n---@class A\nlocal a = {}\na.__index = a\n\n---@class B: A\nlocal b = setmetatable({}, a)\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace23\n\n---@class A\n---@field x number?\nlocal a\n\n---@class B\n---@field x number\nlocal b\n\nb.x = a.x\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace24\n\nlocal mt = {}\nmt.x = 1\nmt.x = nil\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace25\n\n---@alias test boolean\n\n---@type test\nlocal test = 4\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace26\n\n---@class MyClass\nlocal MyClass = {}\n\nfunction MyClass:new()\n    ---@class MyClass\n    local myObject = setmetatable({\n        initialField = true\n    }, self)\n\n    print(myObject.initialField)\nend\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace27\n\n---@class T\nlocal t = {\n    x = nil\n}\n\nt.x = 1\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace28\n\n---@type {[1]: string, [10]: number, xx: boolean}\nlocal t = {\n    true,\n    [10] = 's',\n    xx = 1,\n}\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace29\n\n---@type boolean[]\nlocal t = { 1, 2, 3 }\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace30\n\nlocal t = {}\nt.a = 1\nt.a = 2\nreturn t\n            ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace31\n\n            local function name()\n                return 1, 2\n            end\n            local x, y\n            x, y = name()\n            ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_pending",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            ---@class A\n            local a = {}\n\n            ---@class B: A\n            local b = a\n                ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace1\n\n            ---@class Option: string\n\n            ---@param x Option\n            local function f(x) end\n\n            ---@type Option\n            local x = 'aaa'\n\n            f(x)\n                        ",
+        "assign-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace2\n\n        ---@type boolean[]\n        local t = { true, false, nil }\n        ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_table_pack_in_function",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@param ... any\n                local function build(...)\n                    local t = table.pack(...)\n                end\n        ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_nesting_table_field_1",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@class T1\n            ---@field x T2\n\n            ---@class T2\n            ---@field xx number\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type T1\n            local t = {\n                x = {\n                    xx = \"\",\n                }\n            }\n        ",
+        "assign-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_nesting_table_field_2",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@class T1\n            ---@field x number\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type T1\n            local t = {\n                x = {\n                    xx = \"\",\n                }\n            }\n        ",
+        "assign-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_object_table",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n        ---@alias A {[string]: string}\n\n        ---@param matchers A\n        function name(matchers)\n        end\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            name({\n                toBe = 1,\n            })\n        ",
+        "assign-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_generic_array_alias_tuple",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@alias array<T> T[]\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type array<number>\n            local list = {\n                \"2\",\n            }\n        ",
+        "assign-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_function_parameter_contravariance_assignment",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@class A\n            ---@class B\n            ---@class C\n            ---@class D\n\n            ---@param a A | B | C\n            ---@return boolean\n            function condition(a)\n                return true\n            end\n            "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type fun(a: A | B | C | D): boolean\n            local tmp = condition\n            ",
+        "assign-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type fun(a: A | B): boolean\n            local tmp = condition\n            ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "assign_type_mismatch_test:test_generic_extends_table",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            --- @alias Procedure fun(...: any...): any\n\n            --- @alias MockReturnType<T> T extends table and nil or any\n\n            --- @class MockContext<T = Procedure>\n            --- @field results MockResult<MockReturnType<T>>\n\n            --- @class MockResult<T>\n            --- @field value T\n\n            "
+      ],
+      [
+        "diagnostic",
+        "\n\n            --- @type MockContext\n            local state\n\n            --- @type MockResult<Procedure>\n            local result\n\n            state.results = result\n            ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "await_in_sync_test:test_await_in_sync",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n        local function name(callback)\n\n        end\n\n        name(function()\n            local a = coroutine.yield(1)\n        end)\n        ",
+        "await-in-sync",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n        local function name(callback)\n\n        end\n\n        ---@async\n        name(function()\n            local a = coroutine.yield(1)\n        end)\n        ",
+        "await-in-sync",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n        ---@param callback async fun()\n        local function name(callback)\n\n        end\n\n        name(function()\n            local a = coroutine.yield(1)\n        end)\n        ",
+        "await-in-sync",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            ---@generic T, R\n            ---@param call async fun(...: T...): R...\n            ---@return async fun(...: T...): R...\n            local function name(call)\n\n            end\n\n            local d = name(function()\n                local a = coroutine.yield(1)\n            end)\n            ",
+        "await-in-sync",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n        ---@param callback async fun()\n        local function name(callback)\n            callback()\n        end\n        ",
+        "await-in-sync",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "await_in_sync_test:test_issue_99",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n        ---@async\n        local function foo()\n\n        end\n\n        ---@async\n        return function()\n            foo()\n        end\n        ",
+        "await-in-sync",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "await_in_sync_test:test_issue_101",
+    "std": true,
+    "actions": [
+      [
+        "def",
+        "\n        --- @async\n        function bar() end\n        "
+      ],
+      [
+        "diagnostic",
+        "\n        --- @async\n        function foo()\n            pcall(function()\n                bar() -- EXPECTED OK\n            end)\n        end\n        ",
+        "await-in-sync",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n        function baz()\n            pcall(bar)\n        end\n        ",
+        "await-in-sync",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "await_in_sync_test:test_issue_161",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n        local function create(_f) end\n\n        local _a = create(\n        --- @async\n        function()\n            coroutine.yield()\n        end\n        )\n\n        --- @async\n        local _b = create(function()\n        coroutine.yield()\n        end)\n        ",
+        "await-in-sync",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "await_in_sync_test:test_issue_721",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            --- @param f sync fun()\n            local function run(f) end\n\n            --- @async\n            local function async_fn() end\n\n            run(async_fn) -- error required\n        ",
+        "await-in-sync",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "cast_type_mismatch_test:test_valid_cast",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n---@cast a number\n---@cast a.field string\n---@cast A.b.c.d boolean\n---@cast -?\n        ",
+        "cast-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "cast_type_mismatch_test:test_invalid_cast",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@type string|boolean\n            A = \"1\"\n            "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@cast A number\n            ",
+        "cast-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "cast_type_mismatch_test:test_cast_class_types",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@class Animal\n            ---@class Dog : Animal\n            "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type Animal\n            local pet\n\n            ---@cast pet Dog\n            ",
+        "cast-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "cast_type_mismatch_test:test_cast_invalid_class_types",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@class Animal\n            ---@class Car\n            "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type Animal\n            local pet\n\n            ---@cast pet Car\n            ",
+        "cast-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "cast_type_mismatch_test:test_cast_1",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@class Animal.Dog\n            "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type any\n            local pet\n\n            ---@cast pet Animal.Dog\n            ",
+        "cast-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "check_return_count_test:test_assert_optional_return_is_not_redundant",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            --- @return string\n            function foo()\n                local res --- @type string?\n                return assert(res)\n            end\n        ",
+        "redundant-return-value",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "check_return_count_test:test_issue_236",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            --- @param a number\n            --- @return integer\n            function foo(a)\n            if a == 0 then\n                return 0\n            end\n\n            if a < 0 then\n                return 0\n            else\n                return 0\n            end\n            end\n            ",
+        "missing-return",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "check_return_count_test:test_miss_return_1",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n        ---@meta\n        ---@class oslib\n        os = {}\n        ---@param code integer\n        ---@param close? boolean\n        ---@return integer\n        function os.exit(code, close) end\n\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            local M = {}\n            M.oldOsExit = os.exit\n\n            os.exit = function(...)\n            end\n        ",
+        "missing-return",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "check_return_count_test:test_miss_return_2",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            os.exit = function(...)\n            end\n        ",
+        "missing-return",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "check_return_count_test:test_miss_return_3",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@class Point\n\n                ---@class Unit\n\n                ---@class Player\n\n                ---@class CreateData\n                ---@field target Point|Unit\n                ---@field owner? Unit|Player\n\n\n                ---@param data CreateData\n                ---@return string\n                local function send(data)\n                    if not data.owner then\n                        data.owner = \"\"\n                    end\n                    if data.target then\n                        return \"\"\n                    else\n                        return \"\"\n                    end\n                end\n        ",
+        "missing-return",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "check_return_count_test:test_pcall_missing_return",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                pcall(function() end)\n        ",
+        "missing-return",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "check_return_count_test:test_missing_return_1",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@generic T\n                ---@param field T\n                ---@return T\n                ---@return T\n                local function test(field)\n                end\n        ",
+        "missing-return",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "check_return_count_test:test_issue_567",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                local function fnil()\n                end\n\n                local f --- @type fun(c: fun())\n                f(function()\n                    return fnil()\n                end)\n        ",
+        "redundant-return-value",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n                --- @return nil\n                local function f1()\n                    return nil\n                end\n        ",
+        "redundant-return-value",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "disable_line_test:test_issue_158",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n        a = {} --- @deprecated\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@diagnostic disable-next-line: deprecated\n            local _b = a\n            ",
+        "deprecated",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            local _c = a ---@diagnostic disable-next-line: deprecated\n            ",
+        "deprecated",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            local _d = a ---@diagnostic disable-line: deprecated\n            ",
+        "deprecated",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "duplicate_field_test:test_duplicate_field",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            ---@class Test\n            ---@field name string\n            ---@field name string\n            local Test = {}\n\n            Test.name = 1\n            ",
+        "duplicate-doc-field",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace1\n\n            ---@class Test\n            ---@field name string\n            ---@field age number\n            local Test = {}\n            ",
+        "duplicate-doc-field",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace2\n\n            ---@class Test\n            ---@field name string\n            ---@field name number\n            local Test = {}\n            ",
+        "duplicate-doc-field",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace3\n\n            ---@class Test1\n            ---@field name string\n\n            ---@class Test2\n            ---@field name string\n            ",
+        "duplicate-doc-field",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "duplicate_field_test:test_duplicate_function_1",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n            ---@class Test\n            ---@field a fun()\n            local Test = {}\n\n            function Test.a()\n            end\n            ",
+        "duplicate-doc-field",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace1\n\n            ---@class Test\n            ---@field a fun()\n            ---@field a fun()\n            local Test = {}\n\n            function Test.a()\n            end\n            ",
+        "duplicate-doc-field",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace2\n\n            ---@class Test\n            ---@field a fun()\n            local Test = {}\n\n            function Test.a()\n            end\n\n            function Test.a()\n            end\n            ",
+        "duplicate-set-field",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "duplicate_field_test:test_duplicate_function_2",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n                ---@class D31.A\n                local A = {}\n\n                ---@param ... any\n                ---@return any, any, any, any\n                function A:execute(...)\n                end\n\n                return A\n            ",
+        "1.lua"
+      ],
+      [
+        "diagnostic",
+        "\n            local A = require(\"1\")\n\n            A.execute = function(trg, ...)\n            end\n        ",
+        "duplicate-set-field",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "generic_constraint_mismatch_test:test_3",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            local nargs = select('#')\n        ",
+        "generic-constraint-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "generic_constraint_mismatch_test:test_bare_type_use_does_not_repeat_generic_default_constraint_mismatch",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n            ---@class Base<T extends number = string>\n            ",
+        "base.lua"
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type Base\n            Base_A = {}\n            ",
+        "generic-constraint-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "generic_constraint_mismatch_test:test_explicit_type_arg_still_reports_constraint_mismatch",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n            ---@class Base<T extends number = number>\n            ",
+        "base.lua"
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type Base<string>\n            Base_A = {}\n            ",
+        "generic-constraint-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "generic_constraint_mismatch_test:test_issue_516",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@generic T: table\n                ---@param t T\n                ---@return T\n                local function wrap(t)\n                    return t\n                end\n\n                local a --- @type string[]?\n                wrap(assert(a))\n        ",
+        "generic-constraint-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "generic_constraint_mismatch_test:test_union",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@class ab\n\n            ---@generic T\n            ---@param a `T`|T\n            ---@return T\n            function name(a)\n                return a\n            end\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type ab\n            local a\n\n            name(a)\n        ",
+        "generic-constraint-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            name(\"ab\")\n        ",
+        "generic-constraint-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            name(\"a\")\n        ",
+        "generic-constraint-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "generic_constraint_mismatch_test:test_union_2",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@generic T: table\n            ---@param obj T\n            function add(obj)\n            end\n\n            ---@class GCNode\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@generic T: table\n            ---@param obj T | string\n            ---@return T?\n            function bindGC(obj)\n                if type(obj) == \"string\" then\n                    ---@type GCNode\n                    obj = {}\n                end\n\n                return add(obj)\n            end\n        ",
+        "generic-constraint-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "generic_constraint_mismatch_test:test_union_3",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@generic T: table\n            ---@param obj T\n            function add(obj)\n            end\n\n\n        "
+      ],
+      [
+        "diagnostic",
+        "\n\n            ---@class GCNode<T: table>\n            GCNode = {}\n\n            ---@param obj T\n            ---@return T?\n            function GCNode:bindGC(obj)\n                return add(obj)\n            end\n        ",
+        "generic-constraint-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "generic_constraint_mismatch_test:test_generic_keyof_param_scope",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n                ---@generic T, K extends keyof T\n                ---@param object T\n                ---@param key K\n                ---@return std.RawGet<T, K>\n                function pick(object, key)\n                end\n\n                ---@class Person\n                ---@field name string\n            "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type Person\n            local person\n\n            pick(person, \"abc\")\n        ",
+        "generic-constraint-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type Person\n            local person\n\n            pick(person, \"name\")\n            ",
+        "generic-constraint-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "generic_constraint_mismatch_test:test_generic_constraint_can_use_conditional_type",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n                ---@generic U, T extends U extends string and number or boolean\n                ---@param val T\n                function process(val)\n                    return val\n                end\n            "
+      ],
+      [
+        "diagnostic",
+        "\n                process--[[@<string, number>]](123)\n            ",
+        "generic-constraint-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n                process--[[@<string, boolean>]](true)\n            ",
+        "generic-constraint-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "generic_constraint_mismatch_test:test_overload_generic_constraint_merged_params",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n            ---@meta mylib\n            local M = {}\n\n            ---@generic T: table\n            ---@overload fun(a: string, b: T?): T\n            ---@overload fun(a: string, b: integer, c: T?): T\n            function M.decode(a, b_or_c, c) end\n\n            return M\n        ",
+        "mylib.lua"
+      ],
+      [
+        "diagnostic",
+        "\n            local m = require(\"mylib\")\n            local ret = m.decode(\"x\", 42)\n        ",
+        "generic-constraint-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "incomplete_signature_doc_test:test_290",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@param a string\n                local function foo(_, a)\n                    _ = a\n                end\n            ",
+        "incomplete-signature-doc",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "incomplete_signature_doc_test:test_return",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            local c = function(x, y)\n                return x + y\n            end\n            ",
+        "incomplete-signature-doc",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            local function do_add(x, y)\n                return x + y\n            end\n            ",
+        "incomplete-signature-doc",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            local function noop()\n            end\n            ",
+        "incomplete-signature-doc",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            ---@param p number\n            local function FLPR3(p, e)\n                return 0\n            end\n            ",
+        "incomplete-signature-doc",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            ---@param p number\n            local function FLPR3(p)\n                return 0\n            end\n            ",
+        "incomplete-signature-doc",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            --- function without param signature\n            local function FLPR3(p)\n                return 0\n            end\n            ",
+        "incomplete-signature-doc",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n\n                ---@class Test\n                local Test = {}\n\n                ---@param test Test\n                function Test:add(test, c)\n                end\n            ",
+        "incomplete-signature-doc",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "incomplete_signature_doc_test:test_return_overload",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@return_overload true, integer\n            ---@return_overload false, string\n            local function f()\n                return true, 1\n            end\n            ",
+        "incomplete-signature-doc",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            ---@return_overload true, integer\n            ---@return_overload false, string\n            local function f()\n                return true, 1, \"extra\"\n            end\n            ",
+        "incomplete-signature-doc",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "incomplete_signature_doc_test:test_variadic_return_overload_does_not_trigger_incomplete_signature_doc",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@return_overload true, integer...\n            ---@return_overload false, string\n            local function f()\n                return true, 1, 2, 3, 4\n            end\n            ",
+        "incomplete-signature-doc",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "incomplete_signature_doc_test:test_global",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                function FLPR1()\n                end\n            ",
+        "missing-global-doc",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n                ---\n                function FLPR1(a)\n                end\n            ",
+        "missing-global-doc",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n                ---\n                function FLPR1()\n                    return 1\n                end\n            ",
+        "missing-global-doc",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n                ---\n                function FLPR2()\n                end\n            ",
+        "missing-global-doc",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "incomplete_signature_doc_test:test_incomplete_signature_doc_no_param_no_return",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                local function a()\n                end\n            ",
+        "incomplete-signature-doc",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "inject_field_test:test_export",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n            local export = {}\n\n            export.a = 1\n\n            return export\n            ",
+        "a.lua"
+      ],
+      [
+        "diagnostic",
+        "\n            local a = require(\"a\")\n            a.newField = 1\n            ",
+        "inject-field",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            local a = require(\"a\")\n            a.a = 2\n            ",
+        "inject-field",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "inject_field_test:test_export_2",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n            return {\n                a = 1\n            }\n            ",
+        "a.lua"
+      ],
+      [
+        "diagnostic",
+        "\n            local a = require(\"a\")\n            a.newField = 1\n            ",
+        "inject-field",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            local a = require(\"a\")\n            a.a = 2\n            ",
+        "inject-field",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "inject_field_test:test_issue_660",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n            --- @class (file) vim.var_accessor\n            --- @field [string] any\n            --- @field [integer] vim.var_accessor\n\n            vim = {}\n\n            ---@type vim.var_accessor\n            vim.g = {}\n            ",
+        "a.lua"
+      ],
+      [
+        "diagnostic",
+        "\n            if vim.g.aaa then\n                return\n            end\n\n            vim.g.aaa = true\n            ",
+        "inject-field",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "missing_fields_test:test_union_table_generic",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n        ---@class RingBuffer<T>\n        ---@field a number\n\n        ---@class LiveList<T>\n        ---@field list table<integer, T> | RingBuffer<T>\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type LiveList\n            local LiveList\n\n            LiveList.list = {}\n        ",
+        "missing-fields",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "missing_fields_test:test_lsp_optimization_skip_table_fields_check_skips_missing_fields",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@class D32.Child\n            ---@field name string\n\n            ---@class D32.Config\n            ---@field child D32.Child\n\n            ---@[lsp_optimization(\"skip_table_fields_check\")]\n            ---@type D32.Config\n            local config = {\n                child = {},\n            }\n        ",
+        "missing-fields",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "missing_parameter_test:test_issue_450",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n                ---@class D31.A\n                local A = {}\n\n                function A:foo()\n                end\n\n                local a = A.foo()\n        ",
+        "missing-parameter",
+        true
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace1\n\n                ---@class D31.A\n                local A = {}\n\n                function A:foo()\n                end\n\n                local a = A.foo(A)\n        ",
+        "missing-parameter",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "missing_parameter_test:test_issue_633",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n            ---@param mode number\n            ---@param a number\n            ---@param b number\n            ---@param c number\n            ---@param d number?\n            ---@return string\n            ---@overload fun(mode:number, a:number, b:number):number\n            function test(mode, a, b, c, d)\n            end\n\n            ---@return number, number\n            function getNumbers()\n                return 1, 2\n            end\n        ",
+        "test.lua"
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace1\n\n            test(1, getNumbers())\n        ",
+        "missing-parameter",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "need_check_nil_test:test_issue_474",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@class Range4\n            ---@class TSNode: userdata\n            ---@field range fun(self: TSNode): Range4\n\n            ---@param node_or_range TSNode|Range4\n            ---@return Range4\n            function foo(node_or_range)\n                if type(node_or_range) == 'table' then\n                    return node_or_range\n                else\n                    return node_or_range:range()\n                end\n            end\n            ",
+        "need-check-nil",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "need_check_nil_test:test_cast",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@class Cast1\n            ---@field get fun(self: self, a: number): Cast1?\n            ---@field get2 fun(self: self, a: number): Cast1?\n        "
+      ],
+      [
+        "diagnostic",
+        "\n                ---@type Cast1\n                local A\n\n                local a = A:get(1) --[[@cast -?]]\n                    :get2(2)\n            ",
+        "need-check-nil",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_issue_75",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            local a, b = pcall(string.rep, \"a\", \"w\")\n        ",
+        "param-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            local a, b = pcall(string.rep, \"a\", 10000)\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_issue_113",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@enum Baz\n            local asd = {\n                Foo = 0,\n                Bar = 1,\n                Baz = 2,\n            }\n\n            ---@param bob {a: Baz}\n            function Foo(bob)\n                return Bar(bob)\n            end\n\n            ---@param bob {a: Baz}\n            function Bar(bob)\n            end\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_var_param_check",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n        ---@param target table\n        ---@param ... table\n        ---@return table\n        function mergeInto(target, ...)\n            -- Stuff\n        end\n        "
+      ],
+      [
+        "diagnostic",
+        "\n        mergeInto({}, 1)\n        ",
+        "param-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n        mergeInto({}, {}, {})\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_issue_102",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n        ---@param _kind '' | 'Nr' | 'Ln' | 'Cul'\n        function foo(_kind) end\n\n        for _, kind in ipairs({ '', 'Nr', 'Ln', 'Cul' }) do\n            foo(kind)\n        end\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_issue_95",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n        local range ---@type { [1]: integer, [2]: integer }\n\n        table.sort(range)\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_issue_148",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            local a = (''):format()\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_generic_dots_param",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            local d = select(1, 1, 2, 3)\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_function",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@param sorter function\n            ---@return string[]\n            local function getTableKeys(sorter)\n                local keys = {}\n                table.sort(keys, sorter)\n                return keys\n            end\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_table_array",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@generic K, V\n                ---@param t table<K, V>\n                ---@return table<V, K>\n                local function revertMap(t)\n                end\n\n                ---@param arr any[]\n                local function sortCallbackOfIndex(arr)\n                    ---@type table<any, integer>\n                    local indexMap = revertMap(arr)\n                end\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_table_class",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@param t table\n                local function bar(t)\n                end\n\n                ---@class D11.A\n\n                ---@type D11.A|any\n                local a\n\n                bar(a)\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_table_1",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@param t table[]\n                local function bar(t)\n                end\n\n                ---@type table|any\n                local a\n\n                bar(a)\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_pairs",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@diagnostic disable: missing-return\n                ---@generic K, V\n                ---@param t table<K, V> | V[] | {[K]: V}\n                ---@return fun(tbl: any):K, std.NotNull<V>\n                local function _pairs(t) end\n\n                ---@class D10.A\n\n                ---@type {[string]: D10.A, _id: D10.A}\n                local a\n\n                for k, v in _pairs(a) do\n                end\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_issue_278",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n        local a --- @type type|'callable'\n        error(a)  -- expected `string` but found `(type|\"callable\")`\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_issue_696",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n        local ty --- @type type|fun(x:any): boolean\n\n        --- @param _ty fun(v:any):boolean\n        local function validate(_ty) end\n\n        if type(ty) == 'function' then\n          validate(ty)\n        end\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_issue_348",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                local a --- @type type|'a'\n                string.len(a)\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_super",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@class py.ETypeMeta\n\n                ---@class py.Vector3: py.ETypeMeta\n                ---@class py.FVector3: py.ETypeMeta\n\n                ---@alias Point.HandleType py.FVector3\n\n                ---@class py.Point: py.Vector3\n\n                ---@param point py.Point\n                local function test(point)\n                end\n\n                ---@type Point.HandleType\n                local handle\n\n                test(handle)\n        ",
+        "param-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_function_union_meta",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n                ---@meta\n                ---@class (partial) D21.A\n                ---@field event fun(self: self, event: \"游戏-初始化\")\n            "
+      ],
+      [
+        "diagnostic",
+        "\n                ---@class (partial) D21.A\n                local M\n\n                ---@alias EventType\n                ---| GlobalEventType\n                ---| UIEventType\n\n                ---@enum UIEventType\n                local UIEventType = {\n                    ['UI_CREATE'] = \"ET_UI_PREFAB_CREATE_EVENT\",\n                }\n                ---@enum GlobalEventType\n                local GlobalEventType = {\n                    ['GAME_INIT'] = \"ET_GAME_INIT\",\n                }\n\n                ---@param event_type EventType\n                function M:event(event_type)\n                end\n\n                ---@param p EventType\n                local function test(p)\n                    M:event(p)\n                end\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {
+      "strict": {
+        "metaOverrideFileDefine": false
+      }
+    }
+  },
+  {
+    "id": "param_type_check_test:test_self_1",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n                ---@class D31.A\n                local A = {}\n\n                ---@param ... any\n                ---@return any, any, any, any\n                function A:execute(...)\n                end\n\n                return A\n            ",
+        "1.lua"
+      ],
+      [
+        "diagnostic",
+        "\n            local A = require(\"1\")\n\n            ---@class D31.B\n            local B = {}\n\n            function B:__init()\n                self.originalExecute = A.execute\n                A.execute = function(trg, ...)\n                    self.originalExecute(trg, ...)\n                end\n            end\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_flow_alias",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@class Trigger\n                ---@alias Trigger.CallBack fun(trg: Trigger, ...): any, any, any, any\n\n                ---@param callback Trigger.CallBack\n                local function event(callback)\n                end\n\n                local function core_subscribe(...)\n                    ---@type Trigger.CallBack\n                    local callback\n                    local nargs = select('#', ...)\n                    if nargs == 1 then\n                        callback = ...\n                    elseif nargs > 1 then\n                        extra_args = { ... }\n                        callback = extra_args[nargs]\n                    end\n\n                    local b = event(callback)\n                end\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {
+      "strict": {
+        "arrayIndex": false
+      }
+    }
+  },
+  {
+    "id": "param_type_check_test:test_issue_487",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@param start string\n            ---@return boolean\n            function string:startswith(start)\n                return self:sub(1, #start) == start\n            end\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_int_to_alias",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@alias IdAlias\n                ---| 311000001\n                ---| 311000002\n\n                ---@param id IdAlias\n                local function f(id)\n                end\n\n                ---@type integer\n                local a\n                f(a)\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {
+      "strict": {
+        "docBaseConstMatchBaseType": true
+      }
+    }
+  },
+  {
+    "id": "param_type_check_test:test_enum_value_matching",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@enum SlotType\n                local SlotType = {\n                    bag = 0,\n                    item = 1,\n                }\n\n                ---@enum ConstSlotType\n                local ConstSlotType = {\n                    ['NOT_IN_BAG'] = -1,\n                    ['PKG'] = 0,\n                    ['BAR'] = 1,\n                }\n\n                ---@param type ConstSlotType\n                local function get_item_by_slot(type)\n                end\n\n                ---@param field SlotType\n                local function bind_unit_slot(field)\n                    get_item_by_slot(field)\n                end",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {
+      "strict": {
+        "docBaseConstMatchBaseType": true
+      }
+    }
+  },
+  {
+    "id": "param_type_check_test:test_enum_value_matching_2",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@enum DamageType\n                local DamageType = {\n                    ['物理'] = \"物理\",\n                }\n                for _, damageType in pairs(DamageType) do end\n            ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_super_type_match",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@class UnitKey: integer\n\n                ---@alias IdAlias\n                ---| 10101\n\n                ---@param key IdAlias\n                local function get(key)\n                end\n\n                ---@type UnitKey\n                local key\n\n                get(key)\n            ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_generic_type",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n                ---@class ObserverParams<T>\n                ---@field next fun(value: T)\n                ---@field errorResume? fun(error: any)\n\n\n                ---@class Observer<T>\n                local Observer = {}\n\n                ---@param observer ObserverParams<T>\n                function Observer:subscribe(observer)\n                end\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type Observer<number>\n            local observer\n\n            observer:subscribe({\n                next = function(value)\n                    print(value)\n                end\n            })\n            ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_issue_573",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n                --- @class A\n                --- @field [integer] string\n                --- @field data any\n\n                --- @param a string[]\n                function takesArray(a) end\n            "
+      ],
+      [
+        "diagnostic",
+        "\n                takesArray({} --[[@as A]])\n            ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_issue_574",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n                --- @param x { y: integer } & { z: string }\n                function foo(x) end\n            "
+      ],
+      [
+        "diagnostic",
+        "\n               foo({y = \"\", z = \"\"})\n            ",
+        "param-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n               foo({y = 1, z = \"\"})\n            ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_generic_union_type",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n                ---@class Params<T>\n                ---@field next fun(value: T)\n                ---@field error? fun(error: any)\n\n                ---@generic T\n                ---@param params fun(value: T) | Params<T>\n                function test(params)\n                end\n\n            "
+      ],
+      [
+        "diagnostic",
+        "\n                test({})\n            ",
+        "param-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_alias_branch_label_flow",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n            ---@alias EditorAttrTypeAlias\n            ---| 'ATTR_BASE'\n            ---| 'ATTR_BASE_RATIO'\n            ---| 'ATTR_ALL_RATIO'\n\n            ---@param attr_element string\n            function test(attr_element) end\n        ",
+        "test.lua"
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace1\n\n            ---@param attr_type EditorAttrTypeAlias\n            function add_attr(attr_type)\n                if attr_type ~= 'ATTR_BASE' then\n                end\n                test(attr_type)\n            end\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_self_contain_tpl",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n                ---@class Observable<T>\n                Observable = {}\n\n                ---@param ... Observable<any>\n                function zip(...)\n                end\n\n        ",
+        "test.lua"
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace1\n\n            function Observable:test()\n                zip(self)\n            end\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_fix_issue_844",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n        ---@alias Tester fun(customTesters: Tester[]): boolean?\n\n        ---@generic V\n        ---@param t V[]\n        ---@return fun(tbl: any):int, V\n        function ipairs(t) end\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@param newTesters Tester[]\n            local function addMatchers(newTesters)\n                for _, tester in ipairs(newTesters) do\n                end\n            end\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_pairs_1",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n        ---@param value string\n        function aaaa(value)\n        end\n\n        ---@generic K, V\n        ---@param t {[K]: V} | V[]\n        ---@return fun(tbl: any):K, V\n        function pairs(t) end\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type {[string]: number}\n            local matchers = {}\n            for _, matcher in pairs(matchers) do\n                aaaa(matcher)\n            end\n        ",
+        "param-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            ---@alias MatchersObject {[string]: number}\n            ---@type MatchersObject\n            local matchers = {}\n            for _, matcher in pairs(matchers) do\n                aaaa(matcher)\n            end\n        ",
+        "param-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_keyof",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@class SuiteHooks\n            ---@field beforeAll string\n            ---@field afterAll string\n\n            ---@param name keyof SuiteHooks\n            function test(name)\n            end\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            test(\"a\")\n        ",
+        "param-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            test(\"beforeAll\")\n        ",
+        "param-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type keyof SuiteHooks\n            local name\n            test(name)\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_origin_self",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@class Runner\n            ---@field onCollectStart? fun(self:self)\n\n            ---@type Runner\n            runner = {}\n\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            local originOnCollectStart = runner.onCollectStart\n            runner.onCollectStart = function(self)\n                originOnCollectStart(self)\n            end\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_issue_896",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@alias MyFnA fun(): number\n            ---@alias MyFnB<T> fun(): T\n            ---@alias MyFnC<T> fun(): number\n\n            local aaa ---@type MyFnA[]\n            ---@param aaa MyFnA[]\n            local function AAA(aaa) return aaa end\n            local _ = AAA(aaa)\n\n            local bbb1 ---@type (MyFnB<number>)[]\n            local bbb2 = { function() return 1 end } ---@type (MyFnB<number>)[]\n            ---@param bbb (MyFnB<number>)[]\n            local function BBB(bbb) return bbb end\n            local _ = BBB(bbb1)\n            local _ = BBB(bbb2)\n\n            local ccc1 ---@type (MyFnC<number>)[]\n            local ccc2 = { function() return 1 end } ---@type (MyFnC<number>)[]\n            ---@param ccc (MyFnC<number>)[]\n            local function CCC(ccc) return ccc end\n            local _ = CCC(ccc1)\n            local _ = CCC(ccc2)\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {
+      "strict": {
+        "arrayIndex": false
+      }
+    }
+  },
+  {
+    "id": "param_type_check_test:test_generic_infer_function_2",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@generic T: table\n            ---@param table T\n            ---@param metatable table|nil\n            ---@return T\n            function setmetatable(table, metatable) end\n\n            ---@alias PartialFunction<T> { [P in keyof T]: T[P] extends function and T[P]? or T[P]; }\n\n            ---@class MockContext<T>\n\n            ---@class Mock<T>\n            ---@field mock MockContext<T>\n            Mock = {}\n            "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type PartialFunction<Mock>\n            local mock\n\n            setmetatable(mock, Mock)\n        ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_generic_variability",
+    "std": true,
+    "actions": [
+      [
+        "def",
+        "\n                ---@generic T\n                ---@param ... T...\n                function test(...) end\n            "
+      ],
+      [
+        "diagnostic",
+        "\n                ---@type string?\n                local message\n                test(message)\n                test(message, message)\n        ",
+        "param-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            local filename = 'flag.text'\n            local d = io.open(filename, 'r')\n            assert(d)\n        ",
+        "param-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            local filename = 'flag.text'\n            assert(io.open(filename, 'r'))\n            ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "param_type_check_test:test_generic_callback_parameter_contravariance",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@class A\n            ---@class B\n            ---@class C\n            ---@class D\n\n            ---@param a A | B | C\n            ---@return boolean\n            function condition(a)\n                return true\n            end\n\n            ---@generic T\n            ---@param a T[]\n            ---@param b fun(a: T): boolean\n            function test(a, b) end\n            "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type (A | B | C | D)[]\n            local ABCD\n            test(ABCD, condition)\n            ",
+        "param-type-mismatch",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type (A | B)[]\n            local AB\n            test(AB, condition)\n            ",
+        "param-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "redundant_parameter_test:test_variadic_call_operator",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@class Callable\n            ---@operator call(string...): string\n\n            ---@type Callable\n            local callable\n\n            callable(\"a\", \"b\")\n            callable(\"a\", 1)\n        ",
+        "redundant-parameter",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            ---@class Callable\n            ---@operator call(string...): string\n\n            ---@type Callable\n            local callable\n\n            callable(\"a\", \"b\")\n            callable(\"a\", 1)\n        ",
+        "param-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "redundant_parameter_test:test_issue_360",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@alias buz number\n\n            ---@param a buz\n            ---@overload fun(): number\n            function test(a)\n            end\n\n            local c = test({'test'})\n        ",
+        "redundant-parameter",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            ---@alias buz number\n\n            ---@param a buz\n            ---@overload fun(): number\n            function test(a)\n            end\n\n            local c = test({'test'})\n        ",
+        "param-type-mismatch",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "redundant_parameter_test:test_generic_infer_function",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@alias Parameters<T extends function> T extends (fun(...: infer P): any) and P or never\n\n            ---@alias Procedure fun(...: any[]): any\n\n            ---@alias MockParameters<T> T extends Procedure and Parameters<T> or never\n\n            ---@class Mock<T>\n            ---@overload fun(...: MockParameters<T>...)\n\n            ---@generic T: Procedure\n            ---@param a T\n            ---@return Mock<T>\n            function fn(a)\n            end\n\n            sum = fn(function(a, b)\n                return a + b\n            end)\n            "
+      ],
+      [
+        "diagnostic",
+        "\n            sum(1, 2, 3)\n        ",
+        "redundant-parameter",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "redundant_parameter_test:test_generic_variadic_instantiated_params_reports_redundant_parameter",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@generic T\n            ---@param ... T...\n            ---@return fun(...: T...)\n            local function bind(...)\n            end\n\n            bound = bind(1, \"a\")\n            "
+      ],
+      [
+        "diagnostic",
+        "\n            bound(1, \"a\", true)\n        ",
+        "redundant-parameter",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "redundant_parameter_test:test_issue_894",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            _nop = function() end\n            "
+      ],
+      [
+        "diagnostic",
+        "\n            function a(...) _nop(...) end\n        ",
+        "redundant-parameter",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_issue_242",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "---@namespace TestNamespace0\n\n                ---@class A\n                local A = {}\n                A.__index = A\n\n                function A:method() end\n\n                ---@return A\n                function new()\n                    local a = setmetatable({}, A);\n                    return a\n                end\n        ",
+        "return-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace1\n\n                local setmetatable = setmetatable\n                ---@class A\n                local A = {}\n\n                function A:method() end\n\n                ---@return A\n                function new()\n                    return setmetatable({}, { __index = A })\n                end\n        ",
+        "return-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "---@namespace TestNamespace2\n\n                ---@class A\n                local A = {}\n                A.__index = A\n\n                function A:method() end\n\n                ---@return A\n                function new()\n                return setmetatable({}, A)\n                end\n        ",
+        "return-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_pcall_return_after_type_guard",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            --- @param a string|fun(): integer\n            --- @return integer?\n            function foo(a)\n                if type(a) == 'string' then\n                    return\n                end\n\n                local ok, result = pcall(a)\n                if not ok then\n                    return\n                end\n\n                return result\n            end\n        ",
+        "return-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_pcall_return_after_type_guard_with_table_arg",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            --- @param cb string|fun(a: {}): integer\n            --- @return integer?\n            function foo(cb)\n                if type(cb) == 'string' then\n                    return\n                end\n\n                local ok, result = pcall(cb, {})\n                if not ok then\n                    return\n                end\n\n                return result\n            end\n        ",
+        "return-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_pcall_return_array_after_error_guard",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@class Runner\n\n            ---@class File\n\n            ---@param specs string[]\n            ---@param runner Runner\n            ---@return File[] files\n            local function startTests(specs, runner)\n                local ok, result = pcall(function ()\n                    ---@type File[]\n                    local files\n\n                    return files\n                end)\n                if not ok then\n                    error(result)\n                end\n                ---@cast result - string\n\n                return result\n            end\n        ",
+        "return-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_4",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@generic T\n            ---@param value T\n            ---@param meta? table\n            ---@return T value\n            ---@overload fun(value: table, meta: T): T\n            local setmetatable = debug.setmetatable\n\n            ---@class switch\n            ---@field cachedCases string[]\n            ---@field map table<string, function>\n            ---@field _default fun(...):...\n            local switchMT = {}\n\n            ---@return switch\n            local function switch()\n                local obj = setmetatable({\n                    map = {},\n                    cachedCases = {},\n                }, switchMT)\n                return obj\n            end\n            ",
+        "return-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_issue_341",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            --- @return integer\n            local function foo()\n                local a --- @type integer?\n                return a or error(\"a is nil\")\n            end\n            end\n            ",
+        "return-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_supper",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@class key: integer\n\n                ---@return key key\n                local function get()\n                    return 0\n                end\n            ",
+        "return-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_return_self",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@class UI\n            local M = {}\n\n            ---@return self\n            function M:get()\n                return self\n            end\n            ",
+        "return-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_issue_474",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@class Range4\n            ---@class TSNode: userdata\n            ---@field range fun(self: TSNode): Range4\n\n            ---@param node_or_range TSNode|Range4\n            ---@return Range4\n            function foo(node_or_range)\n                if type(node_or_range) == 'table' then\n                    return node_or_range\n                else\n                    return node_or_range:range()\n                end\n            end\n            ",
+        "return-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_super_alias",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@namespace Test\n\n                ---@alias A fun()\n\n                ---@class B<T>: A\n\n                ---@return A\n                local function subscribe()\n                    ---@type B<string>\n                    local a\n\n                    return a\n                end\n            ",
+        "return-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_generic_type_extends",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@class AnonymousObserver<T>: Observer<T>\n\n                ---@class Observer<T>: IDisposable\n\n                ---@class IDisposable\n\n                ---@generic T\n                ---@return IDisposable\n                local function createAnonymousObserver()\n                    ---@type AnonymousObserver<T>\n                    local observer = {}\n\n                    return observer\n                end\n            ",
+        "return-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_generic_type_1",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@class Range: Observable<integer>\n            ---@class Observable<T>\n\n            ---@return Range\n            function newRange()\n            end\n            "
+      ],
+      [
+        "diagnostic",
+        "\n\n            ---@return Observable<integer>\n            function range()\n                return newRange()\n            end\n\n            ",
+        "return-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_generic_type_2",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n                ---@class Observable<T>\n                ---@class CountObservable<T>: Observable<integer>\n                CountObservable = {}\n                ---@return CountObservable<T>\n                function CountObservable:new()\n                end\n            "
+      ],
+      [
+        "diagnostic",
+        "\n                ---@return Observable<integer>\n                local function count()\n                    return CountObservable:new()\n                end\n            ",
+        "return-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_asserted_array_member_return_field",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            --- @return { a: integer }\n            function foo()\n                local arr --- @type integer[]\n                local i --- @type integer?\n                local a --- @type integer?\n                i = _ --[[@as integer]]\n                a = assert(arr[i])\n                return { a = a }\n            end\n        ",
+        "return-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            --- @return { a: integer }\n            function foo()\n                local arr --- @type integer[]\n                local i --- @type integer?\n                local a --- @type integer?\n                i = _ --[[@as integer]]\n                a = assert(arr[i])\n                return { a = a }\n            end\n        ",
+        "assign-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "return_type_mismatch_test:test_and_or_function_guard_return",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                --- @param f string|(fun():string)\n                --- @return string\n                function foo(f)\n                    return type(f) == 'function' and f() or f\n                end\n            ",
+        "return-type-mismatch",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "syntax_error_test:test_luajit_ull",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            local d = 0xFFFFFFFFFFFFFFFFULL\n        ",
+        "syntax-error",
+        false
+      ]
+    ],
+    "config": {
+      "runtime": {
+        "version": "LuaJIT"
+      }
+    }
+  },
+  {
+    "id": "unbalanced_assignments_test:test",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            local x, y, z = print()\n        ",
+        "unbalanced-assignments",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            local x, y, z\n            x, y, z = 1\n        ",
+        "unbalanced-assignments",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            local x, y, z = 1\n        ",
+        "unbalanced-assignments",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            local x, y, z\n        ",
+        "unbalanced-assignments",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n                local x, y, z\n                x, y, z = 1\n        ",
+        "unbalanced-assignments",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n                X, Y, Z = 1\n        ",
+        "unbalanced-assignments",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            T = {}\n            T.x, T.y, T.z = 1\n        ",
+        "unbalanced-assignments",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            T = {}\n            T['x'], T['y'], T['z'] = 1\n        ",
+        "unbalanced-assignments",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "unbalanced_assignments_test:test_issue_232",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            local a, b, c = string.match(\"hello world\", \"(%w+) (%w+)\")\n            ",
+        "unbalanced-assignments",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "unbalanced_assignments_test:test_pcall",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@type any\n                local f\n                local ok, result, err = pcall(f)\n            ",
+        "unbalanced-assignments",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n                ---@type any\n                local f\n                local ok, result, err = xpcall(f, debug.traceback)\n            ",
+        "unbalanced-assignments",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "undefined_field_test:test_issue_194",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            local a ---@type 'A'\n            local _ = a:lower()\n            ",
+        "undefined-field",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "undefined_field_test:test_any_key",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@class LogicalOperators\n                local logicalOperators <const> = {}\n\n                ---@param key any\n                local function test(key)\n                    print(logicalOperators[key])\n                end\n            ",
+        "undefined-field",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "undefined_field_test:test_global_arg_override",
+    "std": true,
+    "actions": [
+      [
+        "def",
+        "\n        ---@class py.Dict\n\n        ---@return py.Dict\n        local function lua_get_start_args() end\n\n        ---@type table<string, string>\n        arg = lua_get_start_args()\n        "
+      ],
+      [
+        "diagnostic",
+        "\n            local function isDebuggerValid()\n                if arg['lua_multi_mode'] == 'true' then\n                end\n            end\n        ",
+        "undefined-field",
+        false
+      ]
+    ],
+    "config": {
+      "strict": {
+        "metaOverrideFileDefine": false
+      }
+    }
+  },
+  {
+    "id": "undefined_field_test:test_enum_field_1",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n                ---@enum Enum\n                local Enum = {\n                    a = 1,\n                }\n        "
+      ],
+      [
+        "diagnostic",
+        "\n                ---@param p Enum\n                function func(p)\n                    local x1 = p.a\n                end\n        ",
+        "undefined-field",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n                ---@param p Enum\n                function func(p)\n                    local x1 = p\n                    local x2 = x1.a\n                end\n        ",
+        "undefined-field",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n                ---@param p Enum\n                function func(p)\n                    local x1 = p\n                    local x2 = x1\n                    local x3 = x2.a\n                end\n        ",
+        "undefined-field",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "undefined_field_test:test_if_custom_type_1",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n                ---@enum Flags\n                Flags = {\n                    b = 1\n                }\n            "
+      ],
+      [
+        "diagnostic",
+        "\n\n                if Flags.a then\n                end\n        ",
+        "undefined-field",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n\n                if Flags['a'] then\n                end\n        ",
+        "undefined-field",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "undefined_field_test:test_if_custom_type_2",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n                ---@class Flags\n                ---@field a number\n                Flags = {}\n            "
+      ],
+      [
+        "diagnostic",
+        "\n                if Flags.b then\n                end\n        ",
+        "undefined-field",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n                if Flags[\"b\"] then\n                end\n        ",
+        "undefined-field",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n                ---@type string\n                local a\n                if Flags[a] then\n                end\n        ",
+        "undefined-field",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n                ---@type string\n                local c\n                if Flags[c] then\n                end\n        ",
+        "undefined-field",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "undefined_field_test:test_export",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n            local export = {}\n\n            return export\n            ",
+        "a.lua"
+      ],
+      [
+        "diagnostic",
+        "\n            local a = require(\"a\")\n            a.func()\n            ",
+        "undefined-field",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            local a = require(\"a\").ABC\n            ",
+        "undefined-field",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            local export = {}\n\n            export.aaa()\n\n            return export\n\n            ",
+        "undefined-field",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "undefined_field_test:test_keyof_type",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n        ---@class SuiteHooks\n        ---@field beforeAll string\n\n        ---@type SuiteHooks\n        hooks = {}\n\n        ---@type keyof SuiteHooks\n        name = \"beforeAll\"\n            "
+      ],
+      [
+        "diagnostic",
+        "\n        local a = hooks[name]\n        ",
+        "undefined-field",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "undefined_field_test:test_issue_1018",
+    "std": false,
+    "actions": [
+      [
+        "def",
+        "\n            ---@alias TypeGuard<T> boolean\n\n            ---@class MyClass\n            ---@class MyInheritedClass : MyClass\n            ---@field test fun(): void\n\n            ---@param instance MyClass\n            ---@return TypeGuard<MyInheritedClass>\n            function typeguard(instance)\n                return true\n            end\n\n\n            "
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type MyClass\n            local instance = {}\n            if typeguard(instance) then\n                instance:test()\n            end\n        ",
+        "undefined-field",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "undefined_field_test:test_intersection_array_index_access",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            function test(...)\n                local values = table.pack(...)\n                local e = values[1]\n            end\n            ",
+        "undefined-field",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type integer[] & { n: integer }\n            local values\n            local e = values[1]\n            ",
+        "undefined-field",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "undefined_global_test:test_issue_250",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            --- @class A\n            --- @field field any\n            local A = {}\n\n            function A:method()\n            pcall(function()\n                return self.field\n            end)\n            end\n            ",
+        "undefined-global",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "undefined_global_test:test_globals",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            local function fact(n)\n                if n == 0 then\n                    return 1\n                end\n                return n * fact(n - 1)\n            end\n            ",
+        "undefined-global",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "unknown_doc_tag:test_unknown_doc_tag",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@foobar\n            function bar() end\n        ",
+        "unknown-doc-tag",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "unknown_doc_tag:test_known_doc_tag",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@foobar\n            function bar() end\n        ",
+        "unknown-doc-tag",
+        false
+      ]
+    ],
+    "config": {
+      "doc": {
+        "knownTags": [
+          "foobar"
+        ]
+      }
+    }
+  },
+  {
+    "id": "unnecessary_assert_test:test_1",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@type boolean\n            local b\n            assert(b)\n\n            ---@type any\n            local c\n            assert(c)\n\n            ---@type unknown\n            local d\n            assert(d)\n\n            ---@type boolean\n            local e\n            assert(e)\n\n            ---@type number?\n            local f\n            assert(f)\n\n            ---@type integer[]\n            local ints = {1, 2}\n            assert(ints[3])\n\n            ---@type [integer, integer]\n            local enum = {1, 2}\n            assert(enum[3])\n        ",
+        "unnecessary-assert",
+        false
+      ]
+    ],
+    "config": {
+      "strict": {
+        "arrayIndex": true
+      }
+    }
+  },
+  {
+    "id": "unresolved_require_test:test_resolved_require",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n            local M = {}\n            return M\n            ",
+        "test.lua"
+      ],
+      [
+        "diagnostic",
+        "\n            local a = require(\"test\")\n            ",
+        "unresolved-require",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "unresolved_require_test:test_factorio_require_paths_with_module_map",
+    "std": false,
+    "actions": [
+      [
+        "file",
+        "\n            return {}\n            ",
+        "signalstrings/signalstrings.lua"
+      ],
+      [
+        "diagnostic",
+        "\n            local a = require(\"__signalstrings__/signalstrings.lua\")\n            local b = require(\"__signalstrings__.signalstrings\")\n            local c = require(\"__signalstrings__/signalstrings\")\n            ",
+        "unresolved-require",
+        false
+      ]
+    ],
+    "config": {
+      "workspace": {
+        "moduleMap": [
+          {
+            "pattern": "^__(.*)__(.*)$",
+            "replace": "$1$2"
+          },
+          {
+            "pattern": "^(.*)\\.lua$",
+            "replace": "$1"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "non_literal_expressions_in_assert_test:test_feat_209",
+    "std": false,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            -- msg is global or unknown\n            local a = assert(foo(), msg)\n            ",
+        "non-literal-expressions-in-assert",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            local msg = \"msg\"\n\n            local a = assert(foo(), msg)\n            ",
+        "non-literal-expressions-in-assert",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            local a = assert(foo(), \"msg\")\n            ",
+        "non-literal-expressions-in-assert",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            local a = assert(foo(), \"msg\" .. \"msg2\")\n            ",
+        "non-literal-expressions-in-assert",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            local t = { a = \"msg\" }\n\n            local a = assert(foo(), t.a)\n            ",
+        "non-literal-expressions-in-assert",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            local function get_des() return \"msg\" end\n\n            local a = assert(foo(), get_des())\n            ",
+        "non-literal-expressions-in-assert",
+        true
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "preferred_local_alias_test:test_feat_724",
+    "std": true,
+    "actions": [
+      [
+        "diagnostic",
+        "\n            local gsub = string.gsub\n            print(string.gsub(\"hello\", \"l\", \"0\"))\n            ",
+        "preferred-local-alias",
+        true
+      ],
+      [
+        "diagnostic",
+        "\n            local t = {\n                a = \"\"\n            }\n            local h = t.a\n            t.a = 'h'\n            print(t.a)\n            ",
+        "preferred-local-alias",
+        false
+      ]
+    ],
+    "config": {}
+  },
+  {
+    "id": "check_return_count_test:test_missing_return_accepts_truthy_loops",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo()\n                while (true) do\n                    return 1\n                end\n            end\n            ",
+        "missing-return",
+        false
+      ],
+      [
+        "reset",
+        ""
+      ],
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo()\n                while 1 == 1 do\n                    return 1\n                end\n            end\n            ",
+        "missing-return",
+        false
+      ],
+      [
+        "reset",
+        ""
+      ],
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo()\n                while 1 do\n                    return 1\n                end\n            end\n            ",
+        "missing-return",
+        false
+      ],
+      [
+        "reset",
+        ""
+      ],
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo()\n                while {} do\n                    return 1\n                end\n            end\n            ",
+        "missing-return",
+        false
+      ],
+      [
+        "reset",
+        ""
+      ],
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo()\n                repeat\n                    return 1\n                until true\n            end\n            ",
+        "missing-return",
+        false
+      ],
+      [
+        "reset",
+        ""
+      ],
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo()\n                repeat\n                    return 1\n                until 1 == 1\n            end\n            ",
+        "missing-return",
+        false
+      ],
+      [
+        "reset",
+        ""
+      ],
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo()\n                repeat\n                    return 1\n                until \"done\"\n            end\n            ",
+        "missing-return",
+        false
+      ],
+      [
+        "reset",
+        ""
+      ],
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo()\n                repeat\n                    return 1\n                until function() end\n            end\n            ",
+        "missing-return",
+        false
+      ],
+      [
+        "reset",
+        ""
+      ],
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo(a)\n                repeat\n                    if a then\n                        return 1\n                    end\n                until true\n\n                return 2\n            end\n            ",
+        "missing-return",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "check_return_count_test:test_missing_return_accepts_truthy_ifs",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo()\n                if 1 == 1 then\n                    return 1\n                end\n            end\n            ",
+        "missing-return",
+        false
+      ],
+      [
+        "reset",
+        ""
+      ],
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo()\n                if 1 == 1 then\n                    return 1\n                else\n                    while pred() do\n                    end\n                end\n            end\n            ",
+        "missing-return",
+        false
+      ],
+      [
+        "reset",
+        ""
+      ],
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo()\n                if {} then\n                    return 1\n                end\n            end\n            ",
+        "missing-return",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "check_return_count_test:test_missing_return_keeps_local_if_call_condition_dynamic",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            local should_take_branch = function()\n                return true\n            end\n\n            ---@return number\n            local function foo()\n                if should_take_branch() then\n                    return 1\n                end\n            end\n            ",
+        "missing-return",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "check_return_count_test:test_missing_return_accepts_dynamic_parent_walk_before_return",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@class Node\n            local Node = {}\n\n            ---@return Node?\n            function Node:parent()\n                return nil\n            end\n\n            ---@param node Node?\n            ---@return integer\n            local function get_indent(node)\n                local indent = 0\n\n                while node do\n                    node = node:parent()\n                end\n\n                return indent\n            end\n            ",
+        "missing-return",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "check_return_count_test:test_missing_return_accepts_dynamic_repeat_before_return",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo(done)\n                repeat\n                until done\n\n                return 1\n            end\n            ",
+        "missing-return",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "check_return_count_test:test_missing_return_accepts_truthy_while_with_break_before_return",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo(done)\n                while true do\n                    if done then\n                        break\n                    end\n                end\n\n                return 1\n            end\n            ",
+        "missing-return",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "check_return_count_test:test_missing_return_accepts_non_terminating_truthy_while",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            --- @param ready boolean\n            --- @return string\n            function foo(ready)\n                while true do\n                    if ready then\n                        return 'ready'\n                    end\n                end\n\n                error('unreachable')\n            end\n            ",
+        "missing-return",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "check_return_count_test:test_missing_return_accepts_infinite_repeat_with_break_before_return",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo(done)\n                repeat\n                    if done then\n                        break\n                    end\n                until false\n\n                return 1\n            end\n            ",
+        "missing-return",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "check_return_count_test:test_missing_return_accepts_dynamic_while_with_infinite_body_before_return",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo(a)\n                while a do\n                    while true do\n                    end\n                end\n\n                return 1\n            end\n            ",
+        "missing-return",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "check_return_count_test:test_missing_return_accepts_dynamic_while_with_break_or_infinite_body_before_return",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo(a, b)\n                while a do\n                    if b then\n                        break\n                    end\n\n                    while true do\n                    end\n                end\n\n                return 1\n            end\n            ",
+        "missing-return",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "check_return_count_test:test_missing_return_accepts_non_terminating_numeric_for_before_return",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@return number\n            local function foo()\n                for _ = 1, 10 do\n                    while true do\n                    end\n                end\n\n                return 1\n            end\n            ",
+        "missing-return",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "check_return_count_test:test_missing_return_accepts_non_terminating_generic_for_before_return",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            local function iter(_, done)\n                if done then\n                    return nil\n                end\n\n                return true, true\n            end\n\n            ---@return number\n            local function foo()\n                for _ in iter, nil, nil do\n                    while true do\n                    end\n                end\n\n                return 1\n            end\n            ",
+        "missing-return",
+        false
+      ]
+    ]
+  },
+  {
+    "id": "generic_constraint_mismatch_test:test_alias_keyof_constraint_reports_invalid_literal_key",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@class A\n            ---@field one 1\n\n            ---@alias Pick<T, K extends keyof T> nil\n\n            ---@type Pick<A, 'missing'>\n            local tmp\n            ",
+        "generic-constraint-mismatch",
+        true,
+        null,
+        [
+          "\"missing\""
+        ]
+      ]
+    ]
+  },
+  {
+    "id": "param_type_check_test:test_param_type_mismatch_still_runs_when_count_diagnostics_disabled",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n                ---@param a string\n                ---@param b string\n                local function test(a, b)\n                end\n\n                test(1)\n        ",
+        "param-type-mismatch",
+        true,
+        1,
+        [
+          "string"
+        ]
+      ]
+    ]
+  },
+  {
+    "id": "param_type_check_test:test_overload_param_type_mismatch_unions_failed_position",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@type fun(name: \"游戏-初始化\") | fun(name: \"游戏-开始\")\n            local event\n            local bad ---@type boolean\n\n            event(bad)\n        ",
+        "param-type-mismatch",
+        true,
+        1,
+        [
+          "boolean",
+          "游戏-初始化",
+          "游戏-开始"
+        ]
+      ]
+    ]
+  },
+  {
+    "id": "param_type_check_test:test_meta_pairs",
+    "std": true,
+    "config": {},
+    "actions": [
+      [
+        "def",
+        "\n                ---@class RingBufferSpan<T>\n                local RingBufferSpan\n\n                ---@return fun(): integer, T\n                function RingBufferSpan:__pairs()\n                end\n            "
+      ],
+      [
+        "diagnostic",
+        "\n            local pairs = pairs\n\n            ---@type RingBufferSpan\n            local span\n\n            for k, v in pairs(span) do\n            end\n            ",
+        "param-type-mismatch",
+        false
+      ],
+      [
+        "diagnostic",
+        "\n            ---@type RingBufferSpan<number>\n            local span\n\n            for k, v in pairs(span) do\n                A = v\n            end\n            ",
+        "param-type-mismatch",
+        false
+      ],
+      [
+        "expr_ty",
+        "A",
+        "number"
+      ]
+    ]
+  },
+  {
+    "id": "require_module_visibility_test:internal_return_table_is_not_visible_outside_current_project",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "file",
+        "\n                ---@internal\n                return {}\n                ",
+        "lib/test.lua"
+      ],
+      [
+        "diagnostic",
+        "\n                local a = require(\"test\")\n            ",
+        "require-module-not-visible",
+        true
+      ]
+    ],
+    "library": "lib"
+  },
+  {
+    "id": "require_module_visibility_test:appending_visibility_label_when_return_nameexpr_is_invalid",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "file",
+        "\n                local m = {}\n\n                ---@internal\n                return m\n                ",
+        "lib/testA.lua"
+      ],
+      [
+        "diagnostic",
+        "\n                local a = require(\"testA\")\n                ",
+        "require-module-not-visible",
+        false
+      ],
+      [
+        "file",
+        "\n                ---@internal\n                local m = {}\n\n                return m\n                ",
+        "lib/testB.lua"
+      ],
+      [
+        "diagnostic",
+        "\n                local a = require(\"testB\")\n                ",
+        "require-module-not-visible",
+        true
+      ]
+    ],
+    "library": "lib"
+  },
+  {
+    "id": "require_module_visibility_test:public_return_owner_is_visible_outside_current_project",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "file",
+        "\n                ---@public\n                local export = {}\n\n                return export\n                ",
+        "lib/test.lua"
+      ],
+      [
+        "diagnostic",
+        "\n                local a = require(\"test\")\n            ",
+        "require-module-not-visible",
+        false
+      ]
+    ],
+    "library": "lib"
+  },
+  {
+    "id": "require_module_visibility_test:internal_return_owner_is_not_visible_outside_current_project",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "file",
+        "\n                ---@internal\n                local export = {}\n\n                return export\n                ",
+        "lib/test.lua"
+      ],
+      [
+        "diagnostic",
+        "\n                local a = require(\"test\")\n            ",
+        "require-module-not-visible",
+        true
+      ]
+    ],
+    "library": "lib"
+  },
+  {
+    "id": "require_module_visibility_test:default_return_is_public_outside_current_project",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "file",
+        "\n                local m = {}\n\n                return m\n                ",
+        "lib/test.lua"
+      ],
+      [
+        "diagnostic",
+        "\n                local a = require(\"test\")\n            ",
+        "require-module-not-visible",
+        false
+      ]
+    ],
+    "library": "lib"
+  },
+  {
+    "id": "require_module_visibility_test:multiple_return_expressions_use_first_return_expression_as_base",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "file",
+        "\n                ---@public\n                local function export()\n                end\n\n                local flag = true\n                if flag then\n                    ---@internal\n                    return {}\n                end\n\n                return export\n                ",
+        "lib/test.lua"
+      ],
+      [
+        "diagnostic",
+        "\n                local a = require(\"test\")\n            ",
+        "require-module-not-visible",
+        true
+      ]
+    ],
+    "library": "lib"
+  },
+  {
+    "id": "require_module_visibility_test:explicit_internal_return_path_keeps_internal_visibility",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "file",
+        "\n                local flag = true\n                if flag then\n                    ---@internal\n                    return {\n                        ping = function()\n                        end,\n                    }\n                end\n\n                return {\n                    ping = function()\n                    end,\n                }\n                ",
+        "lib/test.lua"
+      ],
+      [
+        "diagnostic",
+        "\n                local a = require(\"test\")\n            ",
+        "require-module-not-visible",
+        true
+      ]
+    ],
+    "library": "lib"
+  },
+  {
+    "id": "require_module_visibility_test:return_call_expr_use_public_visibility",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "file",
+        "\n                local flag = true\n                local function make_api()\n                    return {\n                        ping = function()\n                        end,\n                    }\n                end\n                ---@public\n                local export = make_api()\n                return export\n\n                -- 我们暂时不处理直接返回函数调用表达式时附加可见性的情况\n                -- ---@public\n                -- return make_api()\n                ",
+        "lib/test.lua"
+      ],
+      [
+        "diagnostic",
+        "\n                local a = require(\"test\")\n            ",
+        "require-module-not-visible",
+        false
+      ]
+    ],
+    "library": "lib"
+  },
+  {
+    "id": "type_access_modifier:file_types_in_other_files_do_not_affect_current_file",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "file",
+        "\n                ---@class (file) Foo\n                local Foo = {}\n            ",
+        "lib.lua"
+      ],
+      [
+        "diagnostic",
+        "\n                ---@class Foo\n                local Foo = {}\n            ",
+        "inconsistent-type-access-modifier",
+        false,
+        null,
+        [],
+        "main.lua"
+      ]
+    ]
+  },
+  {
+    "id": "type_access_modifier:internal_types_in_different_workspaces_do_not_affect_each_other",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "file",
+        "\n                ---@class (partial,internal) Foo\n                local Foo = {}\n            ",
+        "lib/foo.lua"
+      ],
+      [
+        "diagnostic",
+        "\n                ---@class (partial,internal) Foo\n                local Foo = {}\n            ",
+        "inconsistent-type-access-modifier",
+        false,
+        null,
+        [],
+        "main.lua"
+      ]
+    ],
+    "library": "lib"
+  },
+  {
+    "id": "type_access_modifier:public_types_in_different_workspaces_do_not_affect_each_other",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "file",
+        "\n                ---@class (partial,public) Foo\n                local Foo = {}\n            ",
+        "lib/foo.lua"
+      ],
+      [
+        "diagnostic",
+        "\n                ---@class (partial,internal) Foo\n                local Foo = {}\n            ",
+        "inconsistent-type-access-modifier",
+        true,
+        null,
+        [],
+        "main.lua"
+      ]
+    ],
+    "library": "lib"
+  },
+  {
+    "id": "undefined_field_test:test_issue_345",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n                --- @class C\n                --- @field a string\n                --- @field b string\n\n                local scope --- @type 'a'|'b'\n\n                local m --- @type C\n\n                a = m[scope]\n        ",
+        "undefined-field",
+        false
+      ],
+      [
+        "display",
+        "a",
+        "string"
+      ]
+    ]
+  },
+  {
+    "id": "undefined_field_test:test_array_index_with_integer_literal_union",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "diagnostic",
+        "\n            ---@alias IntegerPartIndex\n            ---| 1\n            ---| 2\n\n            ---@alias NumericPartIndex\n            ---| 1\n            ---| number\n\n            local parts --- @type string[]\n            local id --- @type 1|2\n            local alias_id --- @type IntegerPartIndex\n            local numeric_id --- @type NumericPartIndex\n            result = parts[id]\n            alias_result = parts[alias_id]\n            numeric_result = parts[numeric_id]\n            ",
+        "undefined-field",
+        false
+      ],
+      [
+        "expr_ty",
+        "result",
+        "string?"
+      ],
+      [
+        "expr_ty",
+        "alias_result",
+        "string?"
+      ],
+      [
+        "expr_ty",
+        "numeric_result",
+        "string?"
+      ]
+    ]
+  },
+  {
+    "id": "call_non_callable_test:test_call_non_callable_fallback_from_initializer",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "initializer",
+        "local i = 1\n i()\n",
+        "call-non-callable"
+      ]
+    ]
+  },
+  {
+    "id": "deprecated_test:test_deprecated_alias_attaches_to_type_decl",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "property",
+        "\n            ---@deprecated test\n            ---@alias ConstTpl unknown\n        ",
+        "type_decl_deprecated",
+        "ConstTpl"
+      ]
+    ]
+  },
+  {
+    "id": "deprecated_test:test_deprecated_alias_after_alias_attaches_to_type_decl",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "property",
+        "\n            ---@alias ConstTpl unknown\n            ---@deprecated test\n        ",
+        "type_decl_deprecated",
+        "ConstTpl"
+      ]
+    ]
+  },
+  {
+    "id": "deprecated_test:test_deprecated_alias_keeps_attached_description",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "property",
+        "\n            ---this A\n            ---@deprecated message\n            ---@alias A<T> unknown\n        ",
+        "type_decl_description",
+        "A",
+        "this A"
+      ]
+    ]
+  },
+  {
+    "id": "deprecated_test:test_deprecated_class_attaches_to_type_decl",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "property",
+        "\n            ---@deprecated test\n            ---@class Foo\n            local Foo = {}\n        ",
+        "type_decl_deprecated",
+        "Foo"
+      ]
+    ]
+  },
+  {
+    "id": "deprecated_test:test_deprecated_class_after_class_attaches_to_decl",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "property",
+        "\n            ---@class Foo\n            ---@deprecated test\n            local Foo = {}\n        ",
+        "lua_decl_deprecated",
+        "Foo"
+      ]
+    ]
+  },
+  {
+    "id": "deprecated_test:test_deprecated_class_keeps_attached_description",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "property",
+        "\n            ---Old user class\n            ---@deprecated use ModernUser instead\n            ---@class OldUser\n            local OldUser = {}\n        ",
+        "type_decl_description",
+        "OldUser",
+        "Old user class"
+      ]
+    ]
+  },
+  {
+    "id": "deprecated_test:test_deprecated_message_uses_inline_text_only",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "property",
+        "\n            ---@deprecated use ModernUser instead\n            ---Old user class\n            ---@class OldUser\n            local OldUser = {}\n        ",
+        "type_decl_deprecated_message",
+        "OldUser",
+        "use ModernUser instead"
+      ]
+    ]
+  },
+  {
+    "id": "deprecated_test:test_deprecated_field_attaches_to_field",
+    "std": false,
+    "config": {},
+    "actions": [
+      [
+        "property",
+        "\n            ---@class APIResponse\n            ---@field success boolean\n            ---@deprecated use errorMessage instead\n            ---@field error string\n        ",
+        "field_deprecated",
+        "APIResponse",
+        "error"
+      ]
+    ]
+  }
+]

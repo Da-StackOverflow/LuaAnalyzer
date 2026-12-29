@@ -4,6 +4,7 @@ namespace LuaAnalyzer.Tests;
 public class MemberRuleTests
 {
     [Theory]
+    [InlineData("private", "obj.x=1", 1)]
     [InlineData("private", "return obj.x", 1)]
     [InlineData("protected", "obj.x=1", 1)]
     [InlineData("public", "return obj.x", 0)]

@@ -30,6 +30,9 @@ public sealed partial class SemanticBuilder
             var type = UnwrapModule(InferExpr(receiver, _root.InnermostAt(expr.Start)));
             var member = ClassMembers.Resolve(type, n => _globals?.FindClass(n) ?? _classByName.GetValueOrDefault(n), FindTypeAlias).FirstOrDefault(f => f.Name == key.Text);
             if (member?.Visibility is not ("private" or "protected")) continue;
+            if (IsFieldWrite(expr) && receiver.SyntaxKind==NameExpr && VisibleDeclaration(receiver)?.Syntax?.Parent is {} declaration &&
+                !FindLeadingDocs(declaration).Any(d=>d.FirstChild(DocTagType)!=null) &&
+                FindLeadingDocs(declaration).SelectMany(d=>d.ChildrenOfKind(DocTagClass)).LastOrDefault()?.NameText()==member.DeclaringClass) continue;
             SyntaxNode owner = expr.Parent;
             while (owner != null && owner.SyntaxKind != FuncStat) owner = owner.Parent;
             var context = owner?.FirstChild(IndexExpr)?.NameText();

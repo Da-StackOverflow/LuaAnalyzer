@@ -113,7 +113,7 @@ internal static partial class HtmlSite
                     if(relative.Split(Path.DirectorySeparatorChar).Any(s=>s is ".." or "." or "" || s.Contains(':'))) throw new IOException("Invalid mixin path");
                     var target=Path.Combine(stage,relative);Directory.CreateDirectory(Path.GetDirectoryName(target));File.Copy(source,target,true);
                 }
-            Directory.Move(stage,root);
+            SitePublication.Publish(stage,root);
         }
         catch { if(Directory.Exists(stage)) Directory.Delete(stage,true);throw; }
     }

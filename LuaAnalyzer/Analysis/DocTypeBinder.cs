@@ -31,7 +31,7 @@ public static class DocTypeBinder
             LuaSyntaxKind.TypeMapped => BindMapped(node),
             LuaSyntaxKind.TypeConditional => TypeChildren(node).ToArray() is [var test,var yes,var no] &&
                 TypeChildren(test).ToArray() is [var subject,var pattern]
-                ? new ConditionalType(Bind(subject),Bind(pattern),Bind(yes),Bind(no)) : LuaType.Unknown,
+                ? new ConditionalType(Bind(subject),Bind(pattern),Bind(yes),Bind(no)) { ConstructorPattern = test.FirstToken(LuaTokenKind.TkDocNew)!=null } : LuaType.Unknown,
             LuaSyntaxKind.TypeInfer => node.FirstChild(LuaSyntaxKind.DocGenericParameter)?.FirstToken(LuaTokenKind.TkName)?.Text is { } slot
                 ? new InferSlot(slot) : LuaType.Unknown,
             _ => Bind(FirstTypeChild(node)),
@@ -195,7 +195,9 @@ public static class DocTypeBinder
                 if (TypeChildren(slot).FirstOrDefault(t=>t.Start > split) is { } fallback)
                     defaults[name] = Bind(fallback);
             }
-        return new FunctionType(parameters, returns, async) { TypeParameters=bounds,GenericDefaults=defaults };
+        var constants=node.FirstChild(LuaSyntaxKind.DocGenericDeclareList)?.ChildrenOfKind(LuaSyntaxKind.DocGenericParameter)
+            .Where(p=>p.FirstToken(LuaTokenKind.TkDocConst)!=null).Select(p=>p.FirstToken(LuaTokenKind.TkName)?.Text).OfType<string>().ToHashSet();
+        return new FunctionType(parameters, returns, async) { TypeParameters=bounds,GenericDefaults=defaults,ConstParameters=constants ?? [] };
     }
 
     private static LuaType BindMultiLineUnion(SyntaxNode node)

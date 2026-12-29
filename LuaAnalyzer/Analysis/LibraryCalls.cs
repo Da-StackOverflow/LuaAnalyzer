@@ -77,6 +77,13 @@ public sealed partial class SemanticBuilder
             if (fieldKey is string name && obj.OwnKeys != null && !obj.OwnKeys.Contains(name)) return Result(LuaType.Nil);
             return Result(obj.Fields.LastOrDefault(f=>Equals(FieldKey(f),fieldKey))?.ValueType ?? LuaType.Nil);
         }
+        if (ReferenceEquals(fn,StdLib.FindMember("table","unpack",_emmyrc.RuntimeVersion)) &&
+            call.FirstChild(LuaSyntaxKind.CallArgList) is {} unpackArgs && Operands(unpackArgs).FirstOrDefault() is {} sequence &&
+            InferExpr(sequence,scope) is ArrayType array)
+            return Result(new VariadicType(MayBeNil(array.Element)?array.Element:new NullableType(array.Element)));
+        if (ReferenceEquals(fn,StdLib.FindMember("math","abs",_emmyrc.RuntimeVersion)) &&
+            call.FirstChild(LuaSyntaxKind.CallArgList) is {} absArgs && Operands(absArgs).FirstOrDefault() is {} operand &&
+            InferExpr(operand,scope).Equals(LuaType.Integer)) return Result(LuaType.Integer);
         if (Global("assert"))
         {
             var values=ArgumentSlots(call,scope,out _,retainTail:true).Select(x=>x.Type).ToArray();

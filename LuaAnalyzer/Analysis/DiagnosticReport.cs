@@ -8,7 +8,7 @@ public static class DiagnosticReport
     public static int Write(IEnumerable<(string Path, SemanticModel Model)> files, TextWriter output, bool json)
         => Write(files,output,json ? Format.FlatJson : Format.Text);
 
-    private static string Chinese(string code,string message)
+    internal static string Chinese(string code,string message)
     {
         if(message=="Implicit self is never used; use '.' instead of ':'.") return "未使用隐式参数 self，请用点号代替冒号。";
         if(message=="A path reaches the end of the function without returning a value.") return "存在未返回值就到达函数末尾的执行路径。";
@@ -61,7 +61,7 @@ public static class DiagnosticReport
     static string Escape(string value) => value.Replace("%","%25").Replace("\r","%0D").Replace("\n","%0A");
 
     public static int Write(IEnumerable<(string Path, SemanticModel Model)> files, TextWriter output, Format format,
-        DiagnosticSeverity threshold=DiagnosticSeverity.Hint, bool warningsAsErrors=false, string root=null,bool chinese=false)
+        DiagnosticSeverity threshold=DiagnosticSeverity.Hint, bool warningsAsErrors=false, string root=null,bool chinese=false,string locale=null)
     {
         var rows=new List<object>();
         bool errors=false;
@@ -77,7 +77,7 @@ public static class DiagnosticReport
                 var (line,col)=index.GetLineCol(d.Range.Start,text) ?? (0,0);
                 var (el,ec)=index.GetLineCol(d.Range.End,text) ?? (line,col);
                 var level=d.Severity switch { DiagnosticSeverity.Error=>"error", DiagnosticSeverity.Warning=>"warning", _=>"note" };
-                var localized=chinese ? Chinese(d.Code,d.Message) : d.Message;
+                var localized=locale==null && chinese ? Chinese(d.Code,d.Message) : DiagnosticMessages.Render(d,locale);
                 switch(format)
                 {
                     case Format.Text:

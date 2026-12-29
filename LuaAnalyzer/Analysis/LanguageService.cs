@@ -679,7 +679,7 @@ public sealed partial class LanguageService
         }
         if (tableType is NamedType or GenericType)
         {
-            var scoped=Symbols.ForFile(model.SyntaxTree.Root);
+            var scoped=FileSymbols(model);
             foreach (var field in ClassMembers.Resolve(tableType, name => model.Classes.FirstOrDefault(c => c.Name == name) ?? scoped.FindClass(name), name => model.Aliases.FirstOrDefault(a=>a.Name==name) ?? scoped.FindAlias(name)).Concat(StandardMembers(ClassMembers.Name(tableType), Workspace.Config.RuntimeVersion)))
             {
                 items.Add(new()
@@ -715,7 +715,7 @@ public sealed partial class LanguageService
 
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticModel,GlobalSymbolTable> _fileViews = new();
     private GlobalSymbolTable FileSymbols(SemanticModel model) =>
-        _fileViews.GetValue(model, m => Symbols.ForFile(m.SyntaxTree.Root));
+        _fileViews.GetValue(model, m => Symbols.ForFile(m.SyntaxTree.Root,Workspace.Files.FirstOrDefault(f=>f.Model==m)?.Path));
 
     private FieldSymbol FindField(LuaType type, string name, SemanticModel model)
     {

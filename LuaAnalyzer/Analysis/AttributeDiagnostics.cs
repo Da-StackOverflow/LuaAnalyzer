@@ -9,7 +9,7 @@ public sealed partial class SemanticBuilder
     {
         ["deprecated"] = [new("message", LuaType.String, true)],
         ["index_alias"] = [new("name", LuaType.String)],
-        ["lsp_optimization"] = [new("code", Choices("skip_table_fields_check", "delayed_definition"))],
+        ["lsp_optimization"] = [new("code", Choices("skip_table_fields_check", "check_table_field", "delayed_definition"))],
         ["constructor"] = [new("name", LuaType.String), new("root_class", LuaType.String, true), new("strip_self", LuaType.Boolean, true), new("return_mode", Choices("self", "doc", "default"), true)],
         ["field_accessor"] = [new("convention", Choices("camelCase", "PascalCase", "snake_case"), true), new("getter", LuaType.String, true), new("setter", LuaType.String, true)]
     };

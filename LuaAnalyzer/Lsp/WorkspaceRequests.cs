@@ -77,14 +77,14 @@ public sealed partial class LspServer
         return globals;
     }
 
-    private static List<DiagnosticDto> DiagnosticItems(string text,IEnumerable<SemanticDiagnostic> diagnostics) =>
-        diagnostics.Select(d=>new DiagnosticDto {Range=ToRange(text,d.Range),Code=d.Code,Message=d.Message,Severity=(int)d.Severity,
+    private List<DiagnosticDto> DiagnosticItems(string text,IEnumerable<SemanticDiagnostic> diagnostics) =>
+        diagnostics.Select(d=>new DiagnosticDto {Range=ToRange(text,d.Range),Code=d.Code,Message=DiagnosticMessages.Render(d,_locale),Severity=(int)d.Severity,
             Tags=d.Code switch { "unused" or "unreachable-code" => [1], "deprecated" => [2], _ => null }}).ToList();
 
     private JsonObject Report(LanguageService service,string uri,SemanticModel model,string previous)
     {
         var text=model?.SyntaxTree.Root.GetText() ?? string.Empty;
-        var items=model==null ? new List<DiagnosticDto>() : DiagnosticItems(text,model.Diagnostics);
+        var items=model==null || service.Workspace.LibraryOf(UriToPath(uri))!=null ? new List<DiagnosticDto>() : DiagnosticItems(text,model.Diagnostics);
         var bytes=JsonSerializer.SerializeToUtf8Bytes(new {uri,items},LspJson.Options);
         var id=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
         if(previous==id) return new JsonObject { ["kind"]="unchanged",["resultId"]=id };

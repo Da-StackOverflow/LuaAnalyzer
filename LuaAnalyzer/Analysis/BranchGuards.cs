@@ -15,8 +15,10 @@ public sealed partial class SemanticBuilder
     {
         if(lhs.SyntaxKind!=NameExpr || VisibleDeclaration(lhs) is not {} variable) return;
         var source=BranchValue(lhs,state);
-        if(source is not UnionType union) return;
         var other=BranchValue(rhs,state);
+        if(source is NamedType && rhs.SyntaxKind==IndexExpr && other is NullableType {Inner:NamedType parent} &&
+            Hierarchy(ClassMembers.Name(source)).Any(c=>c.Name==parent.Name)) { state[variable]=parent;return; }
+        if(source is not UnionType union) return;
         if(other.Equals(LuaType.Unknown)||other.Equals(LuaType.Any)) return;
         var alternatives=other is UnionType u?u.Types:[other];
         var kept=union.Types.Where(t=>alternatives.Any(v=>TypeCheck.IsAssignable(t,v)||TypeCheck.IsAssignable(v,t))).ToArray();
@@ -71,10 +73,20 @@ public sealed partial class SemanticBuilder
             if(ResolveAlias(branch) is ObjectType obj && obj.Fields.FirstOrDefault(f=>Equals(FieldKey(f),key)) is {} entry)
                 return Possible(entry.Constant is {} value ? new LiteralType(value) : entry.ValueType);
             var field=ClassMembers.Resolve(branch,n=>_globals?.FindClass(n)??_classByName.GetValueOrDefault(n),FindTypeAlias).FirstOrDefault(f=>f.Name==key);
-            return field==null || Possible(ResolveAlias(field.Type)) || field.Optional && Possible(LuaType.Nil);
+            if (field==null) return !RejectsField(branch,key) || Possible(LuaType.Nil);
+            return Possible(ResolveAlias(field.Type)) || field.Optional && Possible(LuaType.Nil);
         }
         var kept=union.Types.Where(Matches).ToArray();
-        if(kept.Length>0 && kept.Length<union.Types.Count) state[owner]=LuaType.UnionOf(kept);
+        if(kept.Length==union.Types.Count) return;
+        state[owner]=LuaType.UnionOf(kept);
+        if (kept.Length!=1 || MemberIdentity(receiver) is not {} root) return;
+        foreach(var member in ClassMembers.Resolve(kept[0],n=>_globals?.FindClass(n)??_classByName.GetValueOrDefault(n),FindTypeAlias))
+        {
+            var id=(root.root,root.path+"."+member.Name);
+            if(!state.MemberCasts.TryGetValue(id,out var narrowed) || MayBeNil(narrowed)) continue;
+            var present=IteratedValue(member.Type);
+            if(TypeCheck.IsAssignable(narrowed,present)) state.MemberCasts[id]=present;
+        }
     }
 
     private void RefineGuardCall(SyntaxNode call,State state,bool truth)
@@ -83,7 +95,7 @@ public sealed partial class SemanticBuilder
         var args=Operands(list).ToArray();
         var callable=BranchValue(prefix,state);
         // The TypeGuard<T> alias is boolean at runtime, but its original return annotation carries the predicate.
-        if(prefix.SyntaxKind==NameExpr && VisibleDeclaration(prefix) is {} guardSymbol &&
+        if(prefix.SyntaxKind==NameExpr && (VisibleDeclaration(prefix) ?? _globals?.FindValue(prefix.NameText())) is {} guardSymbol &&
            state.GetValueOrDefault(guardSymbol,guardSymbol.Type) is FunctionType raw &&
            raw.DeclaredReturns.FirstOrDefault() is GenericType {Base:NamedType {Name:"TypeGuard"}}) callable=raw;
         var receiver=prefix.SyntaxKind==IndexExpr && prefix.FirstToken(LuaTokenKind.TkColon)!=null ? Operands(prefix).FirstOrDefault() : null;
@@ -113,6 +125,14 @@ public sealed partial class SemanticBuilder
         if(callable is NullableType nullable) callable=nullable.Inner;
         if(callable is not FunctionType fn || fn.Returns.FirstOrDefault() is not GenericType { Base:NamedType {Name:"TypeGuard"}, Args.Count:1 } guard) return;
         var target=guard.Args[0];
+        if (target is GenericType or ConditionalType && fn.ConstParameters.Count>0)
+        {
+            var constants=new Dictionary<string,LuaType>();
+            foreach (var (parameter,argument) in fn.Params.Zip(args))
+                if (parameter.Type is NamedType slot && fn.ConstParameters.Contains(slot.Name) && LiteralKey(argument) is {} literal)
+                    constants[slot.Name]=new LiteralType(literal);
+            if (constants.Count>0) target=ResolveAlias(ClassMembers.Replace(target,constants));
+        }
         if(target is NamedType generic && fn.TypeParameters.ContainsKey(generic.Name))
         {
             var typeNames=args.Skip(1).Where((a,i)=>i+1<fn.Params.Count && fn.Params[i+1].Type.Equals(LuaType.String))

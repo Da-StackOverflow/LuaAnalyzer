@@ -20,6 +20,7 @@ public sealed partial class SemanticBuilder
         var ordered = call.FirstChild(NameExpr)?.NameText() == "ipairs";
         if (call.FirstChild(CallArgList) is not { } args || Operands(args).FirstOrDefault() is not { } source ||
             TableIdentity(source, input) is not int parent || Shape(input, parent) is not ObjectType obj || obj.Metatable != null) return null;
+        if(!ordered && LiteralPairs(source)!=null && !loop.FirstChild(Block).Descendants().Any(n=>n.SyntaxKind is IndexExpr or CallExpr)) return null;
         var variables = _root.InnermostAt(loop.Start).Symbols.Where(s => s.Syntax?.Range.Equals(loop.Range) == true)
             .OrderBy(s => s.Range.Start).ToArray();
         if (variables.Length < 2) return null;

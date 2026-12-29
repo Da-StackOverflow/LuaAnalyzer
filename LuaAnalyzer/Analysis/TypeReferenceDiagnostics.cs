@@ -39,6 +39,16 @@ public sealed partial class SemanticBuilder
                 }
             }
         }
+        if (_emmyrc.IsDiagnosticEnabled("undefined-field"))
+        foreach(var index in _tree.Root.Descendants().Where(n=>n.SyntaxKind==IndexExpr && !IsFieldWrite(n)))
+        {
+            // A read in a condition must be checked even when nil and condition diagnostics are disabled.
+            if (index.Parent?.SyntaxKind is IfStat or ElseIfClauseStat or WhileStat) InferExpr(index,_root.InnermostAt(index.Start));
+            if (Operands(index).FirstOrDefault() is not {SyntaxKind:NameExpr} root || VisibleDeclaration(root)!=null ||
+                _globals?.FindEnum(root.NameText()) is not {} enumeration || IndexKey(index) is not string name ||
+                enumeration.TableMembers.ContainsKey(name) || enumeration.Fields.Any(f=>f.Name==name) || enumeration.ConstantNames.ContainsValue(name)) continue;
+            ReportIssue("undefined-field",index.FirstToken(TkName)?.Range ?? Operands(index).Last().Range,$"Undefined field '{name}' on '{enumeration.Name}'.");
+        }
         if (!_emmyrc.IsDiagnosticEnabled("inject-field") && !_emmyrc.IsDiagnosticEnabled("param-type-mismatch") &&
             !_emmyrc.IsDiagnosticEnabled("assign-type-mismatch")) return;
         foreach (var expr in _tree.Root.DescendantsAndSelf().Where(n => n.SyntaxKind == IndexExpr && IsFieldWrite(n)))
@@ -55,6 +65,7 @@ public sealed partial class SemanticBuilder
             {
                 var actualField = InferExpr(assigned, scope);
                 var contract=_castContracts.GetValueOrDefault(expr.Range,declared.Type);
+                if (actualField is NullableType maybeField && assigned.SyntaxKind==IndexExpr) actualField=maybeField.Inner;
                 if (!(declared.Optional && !_castContracts.ContainsKey(expr.Range) && actualField == LuaType.Nil) && !FitsDiagnostic(contract, actualField, assigned))
                     ReportIssue("assign-type-mismatch", assigned.Range, $"Field '{fieldName}' expects '{contract}', got '{actualField}'.");
             }
@@ -153,6 +164,9 @@ public sealed partial class SemanticBuilder
         var actual = site == null ? LuaType.String : InferExpr(site, scope);
         if (actual.Equals(LuaType.Unknown) || actual.Equals(LuaType.Any)) return LuaType.Unknown;
         actual = DiagnosticBound(actual, expr);
+        // Optional parameters can be absent. Nilability is checked separately from the key domain.
+        if (actual is NullableType optionalKey && site?.SyntaxKind==NameExpr && VisibleDeclaration(site)?.Kind==SymbolKind.Param &&
+            TypeCheck.IsAssignable(key,optionalKey.Inner)) return value;
         if (receiver is ArrayType && TypeCheck.IsAssignable(LuaType.Number, actual))
         {
             if (receiver is ArrayType { ProvenLength: > 0 } bounded && LiteralKey(site) is long n && n > 0 && n <= bounded.ProvenLength) return value;

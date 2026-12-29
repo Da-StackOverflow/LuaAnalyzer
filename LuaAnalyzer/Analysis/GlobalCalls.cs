@@ -7,7 +7,9 @@ public sealed partial class SemanticBuilder
 
     private FunctionType ProtectedCallback(CallSlot[] slots, int prefix, bool open, bool report,int depth=0)
     {
-        if (slots.Length < prefix || CallTarget(slots[0].Type,null) is not { } target) return null;
+        if (slots.Length < prefix) return null;
+        if (slots[0].Type.Equals(LuaType.Any)) return new FunctionType([], [LuaType.Unknown]);
+        if (CallTarget(slots[0].Type,null) is not { } target) return null;
         var args = slots[prefix..];
         bool extended=ReferenceEquals(target,StdLib.FindGlobal("xpcall",_emmyrc.RuntimeVersion));
         if(depth<32 && (extended || ReferenceEquals(target,StdLib.FindGlobal("pcall",_emmyrc.RuntimeVersion))))
@@ -90,7 +92,7 @@ public sealed partial class SemanticBuilder
             var failure = i == 1 ? error : LuaType.Nil;
             state.Rows[result] = new(call.Start, i, decisions);
             state.Protected[result] = new(names[0], value, failure);
-            if (!local) state[result] = LuaType.UnionOf(value, failure);
+            if (!local || value.Equals(LuaType.Unknown) || slots[0].Site?.SyntaxKind == LuaSyntaxKind.ClosureExpr) state[result] = LuaType.UnionOf(value, failure);
         }
     }
 
@@ -104,7 +106,17 @@ public sealed partial class SemanticBuilder
         if (select)
         {
             var key = LiteralKey(slots[0].Site);
-            if (key is "#") return new FunctionType(fn.Params, [LuaType.Integer]);
+            if (key is "#") return new FunctionType(fn.Params, [open || call.Parent?.SyntaxKind==LuaSyntaxKind.LocalStat ? LuaType.Integer : new LiteralType((long)slots.Length-1)]);
+            if (key is long start && start>0 && call.FirstChild(LuaSyntaxKind.CallArgList) is {} list && Operands(list).ToArray() is [_,var dots] && dots.FirstToken(LuaTokenKind.TkDots)!=null)
+            {
+                for(var closure=call.Parent;closure!=null;closure=closure.Parent)
+                    if(closure.SyntaxKind==LuaSyntaxKind.ClosureExpr)
+                    {
+                        if(closure.Parent is {} owner && InferFunction(owner,closure) is FunctionType enclosing && enclosing.Params.LastOrDefault() is {Vararg:true} rest)
+                            return new FunctionType(fn.Params,[rest.Type is VariadicType ? rest.Type : new VariadicType(rest.Type)]);
+                        break;
+                    }
+            }
             int count = slots.Length - 1;
             if (key is string || key is 0L || (!open && key is long n && n < -count))
             {

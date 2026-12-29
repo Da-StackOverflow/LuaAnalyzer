@@ -83,7 +83,16 @@ public sealed partial class SemanticBuilder
                 RecordFieldSite(Allocation(expr.Start), token, entry, true);
             }
             else key = parts.Length == 2 ? LiteralKey(parts[0]) : null;
-            if (key is not (string or long or bool)) continue;
+            if (key is not (string or long or bool))
+            {
+                if(parts.Length==2 && parts[0].SyntaxKind==NameExpr)
+                {
+                    var domain=BranchValue(parts[0],input);
+                    if(domain.Equals(LuaType.String) || domain.Equals(LuaType.Integer) || domain.Equals(LuaType.Boolean))
+                        fields[entry.Range]=new ObjectField(null,BranchValue(value,input),keyType:domain);
+                }
+                continue;
+            }
             var fieldType = TableValue(value, state, input, Allocation(expr.Start), key);
             fields[key] = new ObjectField(key as string, fieldType, keyType: key is long or bool ? new LiteralType(key) : null)
                 { Constant = LiteralKey(value) };

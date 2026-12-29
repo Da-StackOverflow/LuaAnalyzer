@@ -2,6 +2,7 @@
 using LuaAnalyzer.Lsp;
 using LuaAnalyzer.Parser;
 
+if (Console.IsOutputRedirected) Console.OutputEncoding=new System.Text.UTF8Encoding(false);
 if (args.Length == 0) return await ServerCommand.RunAsync(args,Console.Error);
 
 if (args[0] is not ("--schema-json-gen" or "--edit-version" or "--std-i18n") &&
@@ -56,6 +57,8 @@ var dumpTree = false;
 var dumpSemantic = false;
 string path = null;
 string workspaceRoot = null;
+bool? loadStd = null;
+bool workspaceJson = false;
 var level = LuaLanguageLevel.Lua53;
 
 for (var i = 0; i < args.Length; i++)
@@ -80,6 +83,15 @@ for (var i = 0; i < args.Length; i++)
         case "--dump-types":
         case "--dump-semantic":
             dumpSemantic = true;
+            break;
+        case "--workspace-json": workspaceJson = dumpSemantic = true; break;
+        case "--load-stdlib":
+            if (++i >= args.Length || !bool.TryParse(args[i], out var enabled))
+            {
+                Console.Error.WriteLine("--load-stdlib requires true or false");
+                return 2;
+            }
+            loadStd = enabled;
             break;
         case "--workspace":
             if (i + 1 >= args.Length || args[i + 1].StartsWith('-'))
@@ -120,6 +132,11 @@ for (var i = 0; i < args.Length; i++)
     }
 }
 
+if ((workspaceJson || loadStd.HasValue) && workspaceRoot is null)
+{
+    Console.Error.WriteLine("Workspace options require --workspace DIR");
+    return 2;
+}
 if (path is null && workspaceRoot is null)
 {
     PrintHelp();
@@ -181,8 +198,22 @@ if (dumpSemantic)
 {
     if (workspaceRoot is not null)
     {
-        var ws = Workspace.OpenProject(workspaceRoot);
+        var settings = ProjectConfig.Load(workspaceRoot) ?? Emmyrc.Default;
+        var ws = Workspace.OpenProject(workspaceRoot, loadStd is bool enabledStd ? settings.WithStandardLibrary(enabledStd) : settings);
         ws.Analyze();
+        if (workspaceJson)
+        {
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(ws.Files.Select(file => new {
+                path = file.Path,
+                references = file.Model.SyntaxTree.Root.Descendants().Where(n=>n.SyntaxKind is LuaSyntaxKind.NameExpr or LuaSyntaxKind.LocalName).Select(n=>new {name=n.NameText(),start=n.Start,type=(n.SyntaxKind==LuaSyntaxKind.NameExpr ? file.Model.TypeAtReference(n) : file.Model.RootScope.InnermostAt(n.Start).Lookup(n.NameText()??"")?.Type)?.HumanizeType()}),
+                symbols = file.Model.RootScope.Symbols.Select(s => new { name = s.Name, module=(s.Type as ModuleType)?.ModuleName, declarationType=s.DeclarationType?.HumanizeType(), type = s.Type.HumanizeType(), detailed = file.Model.HumanizeTypeDetailed(s) }),
+                typeProperties = file.Model.Classes.Select(c=>c.Name).Concat(file.Model.Aliases.Select(a=>a.Name)).Select(name=>new {name,description=file.Model.Builder.TypeDescription(name),deprecated=file.Model.Builder.DeprecatedType(name)}),
+                deprecatedFields = file.Model.Classes.SelectMany(c=>c.Fields.Select(f=>new {owner=c.Name,name=f.Name,message=file.Model.Builder.DeprecatedField(c.Name,f.Name)})).Where(f=>f.message!=null),
+                deprecatedDeclarations = file.Model.RootScope.Symbols.Where(s=>s.Kind==SymbolKind.Local && file.Model.Builder.DeprecatedDeclaration(s)!=null).Select(s=>s.Name),
+                diagnostics = (ws.DiagnoseFile(file.FileId) ?? []).Select(d => new { code = d.Code, start = d.Range.Start, length = d.Range.Length, severity = (int)d.Severity, message = d.Message })
+            })));
+            return 0;
+        }
         foreach (var file in ws.Files)
         {
             Console.WriteLine($"{file.ModuleName}  {file.Path}  export={file.ExportType.DisplayName}");
@@ -250,6 +281,7 @@ static void PrintHelp()
           --dump-tree     parse and print the syntax tree
           --dump-semantic analyze symbols, types, diagnostics
           --dump-types    print compact symbol types (supports --workspace)
+          --workspace-json --workspace DIR [--load-stdlib true|false]  JSON symbols and diagnostics by file
           --workspace <dir>  LuaScripts root; uses built-in .emmyrc defaults
           --schema <schema.json> [output.lua]  emit annotations to stdout or a new file (-o also accepted)
           --schema --upstream <schema.json> [output.lua]  use schema.* names and multiline aliases
@@ -273,7 +305,7 @@ static void PrintHelp()
           -f, --output-format text|json|sarif|github    --json for legacy flat JSON
           --severity error|warn|info|hint    --warnings-as-errors
           -c, --config FILE[,FILE]    -i, --ignore GLOB[,GLOB]
-          --output stdout|NEW_FILE (JSON or SARIF)    --verbose    --locale en|zh-CN
+          --output stdout|NEW_FILE (JSON or SARIF)    --verbose    --locale en|zh-CN|zh-HK
           -V, --version    print the C# assembly version
           --lua51|--lua52|--lua53|--lua54|--lua55|--luajit
           <file.lua>

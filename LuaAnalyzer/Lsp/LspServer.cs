@@ -1345,7 +1345,7 @@ public sealed partial class LspServer
 
         var (text, path) = clear ? (string.Empty, null) : Doc(uri);
         var file=clear ? null : service.Workspace.FindFile(path);
-        IReadOnlyList<SemanticDiagnostic> diags = clear ? [] : file?.Model!=null && file.Text==text
+        IReadOnlyList<SemanticDiagnostic> diags = clear || service.Workspace.LibraryOf(path)!=null ? [] : file?.Model!=null && file.Text==text
             ? file.Model.Diagnostics : service.DiagnosticsInText(text, path);
         var dto = new PublishDiagnosticsParams
         {

@@ -1,6 +1,6 @@
 namespace LuaAnalyzer.Analysis;
 
-public sealed class GlobalSymbolTable
+public sealed partial class GlobalSymbolTable
 {
     private readonly Dictionary<string, ClassSymbol> _classes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AliasSymbol> _aliases = new(StringComparer.Ordinal);
@@ -20,19 +20,21 @@ public sealed class GlobalSymbolTable
     private static string[] Names(LuaAnalyzer.Parser.SyntaxNode root,LuaAnalyzer.Parser.LuaSyntaxKind kind) => root.DescendantsAndSelf()
         .Where(n=>n.SyntaxKind==kind).Select(n=>n.FirstToken(LuaAnalyzer.Parser.LuaTokenKind.TkName)?.Text)
         .Where(n=>!string.IsNullOrEmpty(n)).Distinct(StringComparer.Ordinal).ToArray();
-    internal GlobalSymbolTable ForFile(LuaAnalyzer.Parser.SyntaxNode root)
+    internal GlobalSymbolTable ForFile(LuaAnalyzer.Parser.SyntaxNode root,string path=null)
     {
         var space=Names(root,LuaAnalyzer.Parser.LuaSyntaxKind.DocTagNamespace).LastOrDefault();
         var imports=Names(root,LuaAnalyzer.Parser.LuaSyntaxKind.DocTagUsing);
-        if(space==null && imports.Length==0) return this;
+        if(space==null && imports.Length==0 && _fileTypes.Count==0 && _workspaceTypes.Count==0) return this;
         var view=(GlobalSymbolTable)MemberwiseClone();
         view._imports=space==null?imports:[space,..imports];
+        if(path!=null && _contexts.TryGetValue(path,out var context))
+        {
+            view._localTypes=_fileTypes.GetValueOrDefault(context.File);
+            view._internalTypes=_workspaceTypes.GetValueOrDefault(context.Workspace);
+            view._scopeFile=context.File;
+            view._scopeWorkspace=context.Workspace;
+        }
         return view;
-    }
-    private T Lookup<T>(Dictionary<string,T> index,string name) where T:class
-    {
-        foreach(var prefix in _imports) if(index.TryGetValue(prefix+"."+name,out var scoped)) return scoped;
-        return index.GetValueOrDefault(name);
     }
     private readonly Dictionary<string,Dictionary<string,Symbol>> _values = new(StringComparer.Ordinal);
     private readonly Dictionary<string,Dictionary<string, LuaType>> _extensions=new(StringComparer.Ordinal);
@@ -65,7 +67,16 @@ public sealed class GlobalSymbolTable
         }
     }
     internal IEnumerable<Symbol> UniqueValues => _values.Values.Where(d=>d.Count==1).Select(d=>d.Values.First());
-    internal Symbol FindValue(string name) => name!=null && _values.TryGetValue(name,out var defs) && defs.Count==1 ? defs.Values.First() : null;
+    internal Symbol FindValue(string name)
+    {
+        if (name == null || !_values.TryGetValue(name,out var defs) || defs.Count == 0) return null;
+        var first = defs.Values.First();
+        if (defs.Count == 1) return first;
+        // Multiple declarations cannot supply a unique navigation site. Only expose a common value shape.
+        if (first.Type is not FunctionType fn || fn.TypeParameters.Count != 0 || fn.Overloads.Count != 0 ||
+            !defs.Values.All(d => d.Type is FunctionType other && other.TypeParameters.Count == 0 && other.Overloads.Count == 0 && other.Equals(fn))) return null;
+        return new Symbol { Name=name, Kind=SymbolKind.Global, Range=default, Type=new FunctionType(fn.Params,fn.Returns,fn.Async) };
+    }
     private readonly Dictionary<(string Type,string Field),bool> _metaFields = new();
     public void AddFrom(SemanticModel model, string filePath = null, bool metaOverride = true)
     {
@@ -77,34 +88,35 @@ public sealed class GlobalSymbolTable
         foreach (var cls in model.Classes)
         {
             cls.FilePath ??= filePath;
-            MergeClass(cls,Qualify(cls.Name),meta,metaOverride);
+            Owner(model,filePath,Qualify(cls.Name)).MergeClass(cls,Qualify(cls.Name),meta,metaOverride);
         }
 
         foreach (var alias in model.Aliases)
         {
             alias.FilePath ??= filePath;
             var key=Qualify(alias.Name);
-            if(key==alias.Name) _aliases[key]=alias;
+            if(key==alias.Name) Owner(model,filePath,key)._aliases[key]=alias;
             else
             {
                 var copy=new AliasSymbol {Name=key,Type=alias.Type,Range=alias.Range,FilePath=alias.FilePath};
                 copy.Generics.AddRange(alias.Generics);
+                copy.ConstParameters.UnionWith(alias.ConstParameters);
                 foreach(var (name,type) in alias.GenericBounds) copy.GenericBounds[name]=type;
                 foreach(var (name,type) in alias.GenericDefaults) copy.GenericDefaults[name]=type;
-                _aliases[key]=copy;
+                Owner(model,filePath,key)._aliases[key]=copy;
             }
         }
 
         foreach (var en in model.Enums)
         {
             en.FilePath ??= filePath;
-            MergeEnum(en,Qualify(en.Name));
+            Owner(model,filePath,Qualify(en.Name)).MergeEnum(en,Qualify(en.Name));
         }
     }
 
-    public ClassSymbol FindClass(string name) => Lookup(_classes,name);
-    public AliasSymbol FindAlias(string name) => Lookup(_aliases,name);
-    public EnumSymbol FindEnum(string name) => Lookup(_enums,name);
+    public ClassSymbol FindClass(string name) => Scoped(name,t=>t._classes);
+    public AliasSymbol FindAlias(string name) => Scoped(name,t=>t._aliases);
+    public EnumSymbol FindEnum(string name) => Scoped(name,t=>t._enums);
 
     public LuaType ResolveNamed(string name)
     {
@@ -220,6 +232,8 @@ public sealed class GlobalSymbolTable
 
         foreach (var index in incoming.Indexers)
             if (!existing.Indexers.Contains(index)) existing.Indexers.Add(index);
+        existing.Constructor ??= incoming.Constructor;
+        existing.ConstParameters.UnionWith(incoming.ConstParameters);
         foreach (var op in incoming.Operators)
             if (!existing.Operators.Contains(op)) existing.Operators.Add(op);
         foreach (var parent in incoming.BaseTypes)

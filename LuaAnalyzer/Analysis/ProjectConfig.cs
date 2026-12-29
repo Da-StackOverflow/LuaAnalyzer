@@ -135,6 +135,7 @@ public static class ProjectConfig
         return new Emmyrc
         {
             RuntimeVersion = level,
+            ReadOnlyImportedTables = defaults.ReadOnlyImportedTables,
             HoverEnabled = Get("hover","enable")?.GetValue<bool>() ?? true,
             ReferencesEnabled = Get("references","enable")?.GetValue<bool>() ?? true,
             DocumentColorEnabled = Get("documentColor","enable")?.GetValue<bool>() ?? true,

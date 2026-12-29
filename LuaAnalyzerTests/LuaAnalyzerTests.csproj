@@ -20,12 +20,15 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <None Update="FormatterUpstream.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="DiagnosticRegistry.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="DiagnosticSequences.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="DiagnosticCases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="ParityProbe.lua" CopyToOutputDirectory="PreserveNewest" />
     <None Update="PackOperators.lua" CopyToOutputDirectory="PreserveNewest" />
     <None Update="CastProbe.lua" CopyToOutputDirectory="PreserveNewest" />
     <None Update="SemanticUpstream.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="CoreDisplay.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="CoreSequences.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="CoreDiagnosticContracts.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="InferCallUpstream.rs" CopyToOutputDirectory="PreserveNewest" />
     <None Update="InferUpstream.rs" CopyToOutputDirectory="PreserveNewest" />

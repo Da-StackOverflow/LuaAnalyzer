@@ -34,7 +34,8 @@ public sealed partial class SemanticBuilder
 
             if (fn.FirstChild(Block) is not { } body) continue;
             var returns = _returnAnnotations.GetValueOrDefault((owner.Range, owner.SyntaxKind));
-            if (returns?.LastOrDefault() is VariadicType) continue;
+            if (returns?.LastOrDefault() is VariadicType || docs.SelectMany(d=>d.ChildrenOfKind(DocTagReturnOverload))
+                .Any(tag=>tag.ChildNodes().LastOrDefault(n=>n.SyntaxKind!=DocDescription) is {} last && DocTypeBinder.Bind(last) is VariadicType)) continue;
             var max = returns?.Count == 1 && returns[0].Equals(LuaType.Nil) ? 0 : returns?.Count ?? 0;
             foreach (var overload in docs.SelectMany(d => d.ChildrenOfKind(DocTagReturnOverload)))
                 max = Math.Max(max, overload.ChildNodes().Count(n => n.SyntaxKind != DocDescription));

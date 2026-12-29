@@ -12,7 +12,7 @@ public sealed partial class SemanticBuilder
         var skip = fn.Params.Count > 0 && !IsRest(fn.Params[0]) ? 1 : 0;
         return new FunctionType(fn.Params.Skip(skip).ToArray(), fn.Returns, fn.Async)
         {
-            TypeParameters = fn.TypeParameters, GenericDefaults = fn.GenericDefaults,
+            TypeParameters = fn.TypeParameters, ConstParameters = fn.ConstParameters, GenericDefaults = fn.GenericDefaults,
             NoDiscardMessage = fn.NoDiscardMessage, Overloads = fn.Overloads.Select(BindMetacall).ToArray()
         };
     }
@@ -68,6 +68,11 @@ public sealed partial class SemanticBuilder
                 }
             var metaShape = Shape(meta) as ObjectType;
             var invoke = metaShape?.Fields.FirstOrDefault(f => f.Name == "__call")?.ValueType as FunctionType;
+            if (invoke != null && invoke.DeclaredReturns.Any(t=>t is NamedType { Name:"self" }))
+            {
+                var receiver = instance is ObjectType { Fields.Count:0 } ? LuaType.Table : instance;
+                invoke = (FunctionType)ClassMembers.Replace(invoke,new Dictionary<string,LuaType> { ["self"] = receiver });
+            }
             var setter = metaShape?.Fields.FirstOrDefault(f => f.Name == "__newindex")?.ValueType as FunctionType;
             var ownKeys = fields.Keys.ToHashSet(StringComparer.Ordinal);
             var lookup = prototype == null ? null : Shape(prototype);
