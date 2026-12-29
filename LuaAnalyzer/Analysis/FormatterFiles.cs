@@ -2,8 +2,14 @@ using System.Text;
 using System.Text.RegularExpressions;
 namespace LuaAnalyzer.Analysis;
 
-internal sealed class FormatterFiles
+public sealed class FormatterFiles
 {
+    public static IReadOnlyList<string> Discover(IEnumerable<string> inputs,IEnumerable<string> include=null)
+    {
+        var collector=new FormatterFiles();
+        if(include!=null)collector.Include.AddRange(include);
+        return collector.Collect(inputs);
+    }
     internal bool Hidden, Follow, NoIgnore;
     internal bool Recursive=true;
     internal readonly List<string> Include=[], Exclude=[];

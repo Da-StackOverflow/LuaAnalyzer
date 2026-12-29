@@ -5,6 +5,24 @@ namespace LuaAnalyzer.Analysis;
 
 public static partial class LuaFormatter
 {
+    public readonly record struct SequenceInfo(bool PreserveMultiline,int PrefixWidth);
+    public static SequenceInfo SequenceLayout(string source,SyntaxNode node,Layout layout)
+    {
+        int start=node.Start;
+        while(start>0 && source[start-1] is not ('\r' or '\n'))start--;
+        bool prefer=node.SyntaxKind switch {CallArgList=>layout.PreferCallArgsLayoutFromSource,TableObjectExpr or TableArrayExpr=>layout.PreferTableLayoutFromSource,_=>false};
+        return new(prefer && source.AsSpan(node.Start,node.End-node.Start).ContainsAny('\r','\n'),node.Start-start);
+    }
+    public static bool HasInlineComment(string source,SyntaxNode node)
+    {
+        foreach(var comment in node.ChildNodes().Where(n=>n.SyntaxKind==Comment))
+        {
+            int start=comment.Start;
+            while(start>node.Start && source[start-1] is ' ' or '\t')start--;
+            if(start>node.Start && source[start-1] is not ('\r' or '\n'))return true;
+        }
+        return false;
+    }
     private sealed class LayoutGap(int begin,LuaTokenData token,int depth,string space,bool first)
     {
         internal readonly int Begin=begin;
@@ -176,7 +194,7 @@ public static partial class LuaFormatter
                     var open=n.FirstToken(table ? TkLeftBrace : TkLeftParen);
                     if(open==null || !groups.TryGetValue(open.Start,out var group) || group.Mode==Expansion.Never ||
                         !positions.TryGetValue(open.Start,out int left) || !positions.TryGetValue(group.End,out int right) || right<=left+1 ||
-                        !Editable(open.Start,group.End+1) || !forced && !source.AsSpan(open.Start,group.End-open.Start).ContainsAny('\r','\n')) continue;
+                        !Editable(open.Start,group.End+1) || !forced && !SequenceLayout(source,n,layout).PreserveMultiline) continue;
                     // Only direct children are boundaries; commas inside closures and nested lists belong to their own nodes.
                     if(!table && gaps[left+1].Depth==gaps[left].Depth)
                     {

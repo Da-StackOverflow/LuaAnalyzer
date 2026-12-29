@@ -1,0 +1,243 @@
+[
+  [
+    "json",
+    "test_json_lexer_basic",
+    "\n{\n    \"name\": \"John Doe\",\n    \"age\": 30,\n    \"married\": true,\n    \"address\": null,\n    \"scores\": [85, 90, 78],\n    \"pi\": 3.14159,\n    \"negative\": -42\n}\n",
+    []
+  ],
+  [
+    "json",
+    "test_json_lexer_keywords",
+    "true false null",
+    []
+  ],
+  [
+    "json",
+    "test_json_lexer_numbers",
+    "42 -17 3.14 -2.5 1e10 1E-5 -1.23e+4",
+    []
+  ],
+  [
+    "json",
+    "test_json_lexer_strings",
+    "\"hello\" \"world with spaces\" \"escaped\\\"quote\" \"unicode\\u0041\"",
+    []
+  ],
+  [
+    "json",
+    "test_json_lexer_structure",
+    "{\"key\": [\"value1\", \"value2\"]}",
+    []
+  ],
+  [
+    "protobuf",
+    "test_simple_message",
+    "syntax = \"proto3\";\n\nmessage Person {\n    string name = 1;\n    int32 age = 2;\n}\n",
+    []
+  ],
+  [
+    "protobuf",
+    "test_comments",
+    "// Line comment\n/* Block comment */\nsyntax = \"proto3\";",
+    []
+  ],
+  [
+    "protobuf",
+    "test_numbers",
+    "123 456.789 1.5e-10",
+    []
+  ],
+  [
+    "protobuf",
+    "test_complex_protobuf",
+    "syntax = \"proto3\";\n\npackage com.example;\n\nimport \"google/protobuf/timestamp.proto\";\n\n// Service definition\nservice UserService {\n    rpc GetUser(GetUserRequest) returns (User);\n    rpc CreateUser(CreateUserRequest) returns (User);\n}\n\nmessage User {\n    int64 id = 1;\n    string name = 2;\n    string email = 3;\n    repeated string tags = 4;\n    google.protobuf.Timestamp created_at = 5;\n\n    enum Status {\n        UNKNOWN = 0;\n        ACTIVE = 1;\n        INACTIVE = 2;\n    }\n    Status status = 6;\n\n    oneof contact {\n        string phone = 7;\n        string address = 8;\n    }\n}\n\nmessage GetUserRequest {\n    int64 user_id = 1;\n}\n\nmessage CreateUserRequest {\n    string name = 1;\n    string email = 2;\n}",
+    []
+  ],
+  [
+    "protobuf",
+    "test_string_escaping",
+    "\"hello \\\"world\\\" \\n\"",
+    []
+  ],
+  [
+    "shell",
+    "test_shell_lexer_basic",
+    "#!/bin/bash\n# This is a comment\necho \"Hello, World!\"\nls -la /home\nif [ -f file.txt ]; then\n    cat file.txt\nfi",
+    []
+  ],
+  [
+    "shell",
+    "test_shell_lexer_variables",
+    "$HOME ${USER} $1 $@ $* $? $# $! $$ $-",
+    []
+  ],
+  [
+    "shell",
+    "test_shell_lexer_strings",
+    "'single quote' \"double quote\" `backtick command`",
+    []
+  ],
+  [
+    "shell",
+    "test_shell_lexer_operators",
+    "cmd1 | cmd2 && cmd3 || cmd4 > file < input >> append",
+    []
+  ],
+  [
+    "shell",
+    "test_shell_lexer_keywords",
+    "if [ condition ]; then\n    echo \"true\"\nelse\n    echo \"false\"\nfi\n\nfor item in list; do\n    echo $item\ndone",
+    []
+  ],
+  [
+    "shell",
+    "test_shell_lexer_comments",
+    "#!/bin/bash\n# This is a comment\necho \"not a comment\" # inline comment\n# Another comment",
+    []
+  ],
+  [
+    "shell",
+    "test_shell_lexer_numbers",
+    "echo 42 3.14 1e10 0xFF",
+    []
+  ],
+  [
+    "shell",
+    "test_shell_lexer_brackets_and_braces",
+    "array[0]=\"value\" { echo \"block\"; } (subshell)",
+    []
+  ],
+  [
+    "shell",
+    "test_shell_lexer_comprehensive_demo",
+    "#!/bin/bash\n# Advanced shell script demonstration\nset -euo pipefail\n\n# Variables and parameters\nUSER_HOME=\"${HOME:-/tmp}\"\nLOG_FILE=\"/var/log/script.log\"\nCOUNTER=0\n\n# Function definition\nfunction log_message() {\n    local message=\"$1\"\n    echo \"$(date): $message\" >> \"$LOG_FILE\"\n}\n\n# Conditional and loops\nif [[ -n \"$USER_HOME\" ]]; then\n    cd \"$USER_HOME\"\n\n    for file in *.txt; do\n        if [[ -f \"$file\" ]]; then\n            # Command substitution and pipes\n            file_size=$(stat -c%s \"$file\")\n            echo \"Processing: $file (size: $file_size bytes)\" | tee -a \"$LOG_FILE\"\n        fi\n    done\nfi\n\n# Background processes and job control\nlong_running_task &\nPID=$!\nwait $PID",
+    []
+  ],
+  [
+    "sql",
+    "test_keywords",
+    "SELECT FROM WHERE",
+    [
+      "Keyword",
+      "Keyword",
+      "Keyword"
+    ]
+  ],
+  [
+    "sql",
+    "test_identifiers",
+    "table_name column_name",
+    [
+      "Identifier",
+      "Identifier"
+    ]
+  ],
+  [
+    "sql",
+    "test_numbers",
+    "123 45.67 0xFF 1.23e-4",
+    [
+      "Integer",
+      "Float",
+      "HexNumber",
+      "Float"
+    ]
+  ],
+  [
+    "sql",
+    "test_strings",
+    "'single' \"double\" `backtick`",
+    [
+      "SingleQuotedString",
+      "DoubleQuotedString",
+      "BacktickString"
+    ]
+  ],
+  [
+    "sql",
+    "test_comments",
+    "-- line comment\n/* block comment */",
+    [
+      "LineComment",
+      "EndOfLine",
+      "BlockComment"
+    ]
+  ],
+  [
+    "sql",
+    "test_operators",
+    "= != <= >= <> || &&",
+    [
+      "Operator",
+      "Operator",
+      "Operator"
+    ]
+  ],
+  [
+    "sql",
+    "test_parameters",
+    "@param1 :param2",
+    [
+      "Parameter",
+      "Parameter"
+    ]
+  ],
+  [
+    "sql",
+    "test_punctuation",
+    "(); , . []",
+    [
+      "LeftParen",
+      "RightParen",
+      "Semicolon",
+      "Comma",
+      "Dot",
+      "LeftBracket",
+      "RightBracket"
+    ]
+  ],
+  [
+    "sql",
+    "test_data_types",
+    "INT VARCHAR DATETIME",
+    [
+      "DataType",
+      "DataType",
+      "DataType"
+    ]
+  ],
+  [
+    "sql",
+    "test_functions",
+    "COUNT SUM AVG",
+    [
+      "Function",
+      "Function",
+      "Function"
+    ]
+  ],
+  [
+    "sql",
+    "test_complex_sql",
+    "SELECT id, name FROM users WHERE age > 18;",
+    [
+      "Keyword",
+      "Identifier",
+      "Comma",
+      "Identifier",
+      "Keyword"
+    ]
+  ],
+  [
+    "vim",
+    "test_vim_lexer_basic",
+    "\n\" This is a comment\nfunction! TestFunction()\n    let g:my_var = \"hello world\"\n    echo \"Hello from Vim!\"\n    if exists('g:my_var')\n        echo g:my_var\n    endif\n    return 42\nendfunction\n",
+    []
+  ],
+  [
+    "vim",
+    "test_vim_lexer_keywords",
+    "function! if else endif let echo return",
+    []
+  ]
+]

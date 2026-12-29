@@ -160,7 +160,8 @@ public static class SchemaAnnotations
         {
             "null"=>"nil", "integer" or "number" or "string" or "boolean"=>type, "object"=>"table", "array"=>"any[]", _=>"any"
         };
-        static string Literal(JsonNode n) => n==null ? "nil" : n is JsonValue ? n.ToJsonString() : throw new JsonException("Non-scalar enum value.");
+        var literalOptions=upstream?new JsonSerializerOptions{Encoder=System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping}:null;
+        string Literal(JsonNode n) => n==null ? "nil" : n is JsonValue ? n.ToJsonString(literalOptions) : throw new JsonException("Non-scalar enum value.");
         // Keep original nodes: cloning a branch would lose its resource URI and anchors.
         bool ObjectParts(JsonObject schema,List<JsonObject> parts,HashSet<JsonObject> visited)
         {
@@ -331,7 +332,12 @@ public static class SchemaAnnotations
             var variants=obj["anyOf"] as JsonArray ?? obj["oneOf"] as JsonArray;
             if(variants is not {Count:>0} || variants.Any(v=>v is not JsonObject)) return false;
             output.AppendLine(aliasTag+name);
-            for(int i=0;i<variants.Count;i++) output.AppendLine("---| "+Describe(variants[i],name+"_"+i)+Note(variants[i].AsObject()));
+            for(int i=0;i<variants.Count;i++)
+            {
+                var item=variants[i].AsObject();
+                var choice=item["enum"] is JsonArray {Count:>0} options ? Literal(options[0]) : Describe(item,name+"_"+i);
+                output.AppendLine("---| "+choice+Note(item));
+            }
             return true;
         }
         if(upstream)
@@ -351,7 +357,7 @@ public static class SchemaAnnotations
                 var parts=combined ?? [s];
                 var required=parts.SelectMany(p=>(p["required"] as JsonArray)?.Select(x=>x.GetValue<string>()) ?? []).ToHashSet();
                 var fields=parts.SelectMany(p=>p["properties"] as JsonObject ?? new JsonObject()).GroupBy(p=>p.Key);
-                foreach(var group in fields)
+                foreach(var group in upstream ? fields.OrderBy(g=>g.Key,StringComparer.Ordinal).AsEnumerable() : fields)
                 {
                     var key=group.Key;
                     var field=Regex.IsMatch(key,@"^[A-Za-z_]\w*$")?key:"["+JsonSerializer.Serialize(key)+"]";

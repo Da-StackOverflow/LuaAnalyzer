@@ -174,17 +174,7 @@ public sealed class SyntaxNode : SyntaxElement
         ? FirstToken(LuaTokenKind.TkName)?.Text
         : FirstDescendantToken(LuaTokenKind.TkName)?.Text;
 
-    public IEnumerable<SyntaxNode> DescendantsAndSelf()
-    {
-        yield return this;
-        foreach (var child in ChildNodes())
-        {
-            foreach (var d in child.DescendantsAndSelf())
-            {
-                yield return d;
-            }
-        }
-    }
+    public IEnumerable<SyntaxNode> DescendantsAndSelf() => Descendants();
 
     public IEnumerable<SyntaxNode> Descendants()
     {
@@ -194,34 +184,26 @@ public sealed class SyntaxNode : SyntaxElement
         {
             var node = stack.Pop();
             yield return node;
-            var children = node.ChildNodes().ToList();
+            var children = node.Children;
             for (var i = children.Count - 1; i >= 0; i--)
-            {
-                stack.Push(children[i]);
-            }
+                if(children[i] is SyntaxNode child)stack.Push(child);
         }
     }
 
     public string GetText()
     {
         var sb = new StringBuilder(Width);
-        AppendText(sb);
-        return sb.ToString();
-    }
-
-    private void AppendText(StringBuilder sb)
-    {
-        foreach (var child in Children)
+        var pending=new Stack<GreenElement>();pending.Push(Green);
+        while(pending.TryPop(out var item))
         {
-            if (child is SyntaxToken token)
-            {
-                sb.Append(token.Text);
-            }
+            if(item is GreenToken token)sb.Append(token.Text);
             else
             {
-                ((SyntaxNode)child).AppendText(sb);
+                var children=((GreenNode)item).Children;
+                for(int i=children.Count-1;i>=0;i--)pending.Push(children[i]);
             }
         }
+        return sb.ToString();
     }
 
     public override string ToString() => Dump(0);

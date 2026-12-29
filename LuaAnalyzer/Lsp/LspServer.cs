@@ -16,7 +16,7 @@ public sealed partial class LspServer
     public static readonly string[] TokenTypes =
     [
         "namespace", "class", "enum", "interface", "type", "parameter", "variable",
-        "property", "function", "keyword", "comment", "string", "number", "operator", "macro",
+        "property", "function", "keyword", "comment", "string", "number", "operator", "macro", "method",
     ];
 
     public async Task RunAsync(Stream input, Stream output, CancellationToken ct = default)
@@ -119,7 +119,14 @@ public sealed partial class LspServer
     private static string Owner(string path, IEnumerable<string> roots) => path == null ? null : roots
         .Where(r => Path.GetRelativePath(r, path) is var rel && !Path.IsPathRooted(rel) && rel != ".." && !rel.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
         .MaxBy(r => r.Length);
-    private LanguageService ServiceFor(string uri) => Owner(UriToPath(uri), _projects.Keys) is string key ? _projects[key] : null;
+    private LanguageService ServiceFor(string uri)
+    {
+        var path=UriToPath(uri);
+        if(path==null) return null;
+        if(Owner(path,_projects.Keys) is string key) return _projects[key];
+        return _projects.Values.Select(s=>(Service:s,Root:Owner(path,s.Workspace.WatchRoots)))
+            .Where(p=>p.Root!=null).OrderByDescending(p=>p.Root.Length).FirstOrDefault().Service;
+    }
     private bool _dynamicWatch, _initialized, _diagnosticVersions;
     private const string WatchMethod="workspace/didChangeWatchedFiles";
     private string _activeWatch, _pendingWatch;
@@ -195,6 +202,8 @@ public sealed partial class LspServer
             await RetireAsync(old);
         }
         var globs = _projects.Values.SelectMany(s => s.Workspace.Config.Extensions).Select(ext => "**/*" + ext)
+            .Concat(_projects.Values.SelectMany(s=>s.Workspace.WatchRoots.Where(r=>Owner(r,_projects.Keys)==null)
+                .SelectMany(r=>s.Workspace.Config.Extensions.Select(ext=>r.Replace('\\','/').TrimEnd('/')+"/**/*"+ext))))
             .Concat(["**/.emmyrc.json", "**/.emmyrc.jsonc", "**/.emmyrc", "**/.luarc.json", "**/.emmyrc.lua"])
             .Distinct().Order(StringComparer.Ordinal).ToArray();
         if (_projects.Count==0)
@@ -230,7 +239,8 @@ public sealed partial class LspServer
         if (!_initialized || !_pullConfiguration || _projects.Count == 0 || _shutdown) return;
         _configurationRoots = _projects.Keys.ToArray();
         _pendingConfiguration = $"config-{++_configurationSequence}";
-        var items = _configurationRoots.Select(root => new { scopeUri = PathToUri(root), section = "emmylua" });
+        var sections=_clientId switch { "neovim"=>new[]{"Lua","emmylua"}, "vscode"=>new[]{"emmylua","files"}, _=>new[]{"emmylua"} };
+        var items = _configurationRoots.SelectMany(root => sections.Select(section=>new { scopeUri = PathToUri(root), section }));
         await LspIo.WriteMessageAsync(_output, new RpcMessage
         {
             Id = _pendingConfiguration, Method = "workspace/configuration",
@@ -242,10 +252,40 @@ public sealed partial class LspServer
     {
         _pendingConfiguration = null;
         if (_shutdown || reply.ContainsKey("error") || reply["result"] is not JsonArray entries ||
-            entries.Count != _configurationRoots.Length || entries.Any(e => e is not (null or JsonObject))) return;
+            entries.Any(e => e is not (null or JsonObject))) return;
+        int stride=_clientId is "vscode" or "neovim" ? 2 : 1;
+        if(entries.Count!=stride*_configurationRoots.Length) return;
+        static void RemoveNulls(JsonObject obj)
+        {
+            foreach(var (key,value) in obj.ToArray())
+                if(value==null) obj.Remove(key);else if(value is JsonObject child) RemoveNulls(child);
+        }
         var scoped = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 0; i < entries.Count; i++)
-            if (entries[i] is JsonObject settings) scoped[_configurationRoots[i]] = settings;
+        for (int i = 0; i < _configurationRoots.Length; i++)
+        {
+            var settings=entries[i*stride] as JsonObject;
+            if(_clientId=="neovim") settings=entries[i*stride+1] as JsonObject ?? settings;
+            if(_clientId=="vscode" && entries[i*stride+1] is JsonObject files)
+            {
+                settings??=new();
+                void Append(string section,string name,IEnumerable<string> values)
+                {
+                    var group=settings[section] as JsonObject;
+                    if(group==null) settings[section]=group=new();
+                    var list=group[name] as JsonArray;
+                    if(list==null) group[name]=list=new();
+                    foreach(var value in values) list.Add(value);
+                }
+                if(files["exclude"] is JsonObject exclude) Append("workspace","ignoreGlobs",exclude.Select(p=>p.Key));
+                if(files["associations"] is JsonObject assoc) Append("runtime","extensions",assoc.Where(p=>p.Value?.ToString() is "lua" or "Lua").Select(p=>p.Key));
+                if(IsString(files["encoding"],out var encoding))
+                {
+                    if(settings["workspace"] is not JsonObject) settings["workspace"]=new JsonObject();
+                    settings["workspace"]["encoding"]??=encoding;
+                }
+            }
+            if(settings!=null){RemoveNulls(settings);scoped[_configurationRoots[i]]=settings;}
+        }
         await ReloadAsync(scoped: scoped);
     }
 
@@ -263,7 +303,7 @@ public sealed partial class LspServer
             }
             var ws = Workspace.OpenProject(root, config.WithStandardLibrary(LoadStandardLibrary));
             foreach (var (uri, text) in _openDocs)
-                if (UriToPath(uri) is string path && Owner(path, roots) == folder) ws.AddFile(path, text);
+                if (UriToPath(uri) is string path && (Owner(path, roots) == folder || Owner(path,ws.WatchRoots)!=null)) ws.AddFile(path, text);
             ws.Analyze();
             projects[folder] = new LanguageService(ws);
         }
@@ -283,6 +323,16 @@ public sealed partial class LspServer
     }
     private async Task ReloadAsync(JsonObject settings = null, HashSet<string> folders = null, Dictionary<string, JsonObject> scoped = null)
     {
+        // Watch and folder events must still reload disk content even when settings match.
+        if(folders==null && (settings!=null || scoped!=null) && _projects.Keys.All(root=>
+            JsonNode.DeepEquals(_scopedSettings.GetValueOrDefault(root) ?? _settings,
+                scoped?.GetValueOrDefault(root) ?? settings ?? _settings)))
+        {
+            _scopedSettings=scoped ?? new(StringComparer.OrdinalIgnoreCase);
+            if(settings!=null) _settings=settings;
+            await RegisterWatchersAsync();
+            return;
+        }
         var token=_progressToken;
         _progressToken=null;
         if(token!=null) await ClientEvent("$/progress",new {token,value=new {kind="begin",title="Lua workspace",cancellable=false}});
@@ -405,6 +455,7 @@ public sealed partial class LspServer
         null => "other",
         _ when new[] { "Visual Studio Code", "Code - OSS", "VSCodium", "Antigravity" }.Any(name.Contains) => "vscode",
         _ when new[] { "IntelliJ", "JetBrains", "IDEA", "PyCharm", "CLion", "GoLand", "Rider", "Fleet", "Android Studio" }.Any(name.Contains) => "intellij",
+        _ when name.Contains("Zed") => "zed",
         _ => "other"
     };
     private string _locale;
@@ -480,8 +531,8 @@ public sealed partial class LspServer
                 "signatureHelpProvider": { "triggerCharacters": ["(", ","], "retriggerCharacters": ["(", ","] },
                 "semanticTokensProvider": {
                   "legend": {
-                    "tokenTypes": ["namespace","class","enum","interface","type","parameter","variable","property","function","keyword","comment","string","number","operator","macro"],
-                    "tokenModifiers": ["declaration","definition","readonly","static","deprecated","defaultLibrary"]
+                    "tokenTypes": ["namespace","class","enum","interface","type","parameter","variable","property","function","keyword","comment","string","number","operator","macro","method"],
+                    "tokenModifiers": ["declaration","definition","readonly","static","deprecated","defaultLibrary","documentation"]
                   },
                   "full": true,
                   "range": true
@@ -521,6 +572,8 @@ public sealed partial class LspServer
             return response;
         }
         if (_snippetSupport) FillSnippets(response["items"].AsArray(), candidates, service.Workspace.Config, text, offset);
+        if(source?.Model!=null && @params["context"]?["triggerKind"] is JsonValue triggerValue && triggerValue.TryGetValue<int>(out var kind))
+            CompleteContext(service,source,offset,response["items"].AsArray(),candidates,kind);
         foreach (var entry in response["items"].AsArray())
             entry["data"] = new JsonObject { ["uri"] = p.TextDocument.Uri, ["offset"] = offset };
         if (_snippetSupport && source != null)
@@ -542,6 +595,12 @@ public sealed partial class LspServer
         if (item["data"]["module"] is JsonValue module)
             return ResolveImport(item.AsObject(),service.Workspace,uri,text,offset,label,module.GetValue<string>());
         var candidate = service.CompleteInText(text,offset,path).FirstOrDefault(c => c.Label == label);
+        var prefix=text[(text[..offset].LastIndexOf('\n')+1)..offset].TrimStart();
+        string note=prefix.StartsWith("---",StringComparison.Ordinal) && prefix[3..].TrimStart().StartsWith('@') && !prefix.TrimEnd().Split('@').Last().Any(char.IsWhiteSpace)
+            ? ToolLocales.Lookup("tags",label.TrimStart('@'),_locale)
+            : candidate?.Kind==CompletionItemKind.Keyword || item["kind"]?.ToString()=="14" ? ToolLocales.Lookup("keywords",label,_locale) : null;
+        if(note!=null){item["documentation"]=new JsonObject { ["kind"]=_completionFormat,["value"]=note };return item;}
+        if(_clientId=="vscode" && ResolveRichCompletion(service,model,text,offset,item.AsObject(),label,candidate))return item;
         if (candidate == null) return item;
         var signature = candidate.Type?.DisplayName ?? candidate.Detail;
         if (signature == null) return item;
@@ -568,6 +627,7 @@ public sealed partial class LspServer
         var (text, path) = Doc(p.TextDocument.Uri);
         var offset = ToOffset(text, p.Position);
         var loc = _service.GotoDefinitionInText(text, offset, path);
+        if(path!=null && DefinitionOrigins(_service.Workspace.FindFile(path),offset,loc) is {} origins) return origins;
         if (loc is null)
         {
             var members = _service.MemberDefinitionsInText(text,offset,path);
@@ -604,6 +664,8 @@ public sealed partial class LspServer
             ? service.Hover(path,offset) : service.HoverInText(text, offset);
         if (hover is null)
         {
+            if(path!=null && service.Workspace.FindFile(path)?.Model?.SyntaxTree.Root.Descendants().FirstOrDefault(n=>n.SyntaxKind==LuaSyntaxKind.LiteralExpr && n.Parent?.SyntaxKind==LuaSyntaxKind.IndexExpr && n.Start<=offset && offset<=n.End) is {} literal)
+                return JsonSerializer.SerializeToNode(new HoverDto {Contents=new(){Kind=_hoverFormat,Value=literal.GetText()}},LspJson.Options);
             return null;
         }
 
@@ -617,6 +679,8 @@ public sealed partial class LspServer
         if (memberDocs != null) contents += "\n\n" + memberDocs;
         else if (hover.Location is { } location)
             contents = WithDocumentation(contents,_hoverFormat,text,path,location.FilePath,location.Range);
+        if(_hoverFormat=="markdown" && path!=null && service.Workspace.FindFile(path) is {Model:not null} current && current.Text==text)
+            contents=PresentHover(service,current,offset,hover,contents);
         var dto = new HoverDto
         {
             Contents = new() { Kind = _hoverFormat, Value = contents },
@@ -649,7 +713,7 @@ public sealed partial class LspServer
             ActiveSignature = help.ActiveSignature,
             Signatures = help.Candidates.DefaultIfEmpty(help).Select((candidate,index) => new SignatureInformationDto
             {
-                Label = candidate.Label,
+                Label = help.Callee!=null && candidate.Label.StartsWith("fun(",StringComparison.Ordinal) ? help.Callee+candidate.Label[3..] : candidate.Label,
                 Documentation = docs.ForCandidate(index,help.Candidates.Count),
                 Parameters = candidate.Parameters.Select(x => new ParameterInformationDto
                 {
@@ -659,6 +723,17 @@ public sealed partial class LspServer
             }).ToList(),
         };
         var result=JsonSerializer.SerializeToNode(dto,LspJson.Options);
+        foreach(var signature in result["signatures"].AsArray())
+        {
+            var parameters=signature["parameters"].AsArray();
+            signature["activeParameter"]=Math.Min(help.ActiveParameter,Math.Max(0,parameters.Count-1));
+            if(help.ProtectedCallback is {} callback && parameters.Count>0 && (string)parameters[0]["label"]=="f: function")
+            {
+                parameters[0]["label"]="f: "+(callback.Async ? "" : "sync ")+callback.DisplayName;
+                string returns=callback.Returns.Count==0 ? "" : ", "+string.Join(", ",callback.Returns.Select(t=>t.DisplayName));
+                signature["label"]="pcall("+string.Join(", ",parameters.Select(x=>(string)x["label"]))+"): (true|false)"+returns;
+            }
+        }
         if(_parameterOffsets) foreach(var signature in result["signatures"].AsArray())
         {
             var label=(string)signature["label"];
@@ -770,6 +845,7 @@ public sealed partial class LspServer
         var (text, path) = Doc(p.TextDocument.Uri);
         var offset = ToOffset(text, p.Position);
         var refs = _service.FindReferencesInText(text, offset, path);
+        if(path!=null) refs=ExportReferences(_service.Workspace.FindFile(path),offset,refs);
         if (@params["context"]?["includeDeclaration"]?.GetValue<bool>() == false)
         {
             if (refs.Any(r => r.IsDeclaration))
@@ -1038,7 +1114,7 @@ public sealed partial class LspServer
         var (text,path)=Doc(uri);
         var index=LineIndex.Parse(text);
         var result=new JsonArray();
-        foreach(var hint in DocumentHints(_service,path).OrderBy(h=>h.Offset))
+        foreach(var hint in DocumentHints(_service,path))
         {
             _requestToken.ThrowIfCancellationRequested();
             if(index.GetLineCol(hint.Offset,text) is not { } lc) continue;
@@ -1055,8 +1131,13 @@ public sealed partial class LspServer
     private sealed record HintView(int Offset,string Label,int Kind,string Tooltip,object Location=null);
     private IEnumerable<HintView> DocumentHints(LanguageService service,string path)
     {
-        foreach(var h in service.InlayHints(path)) yield return new(h.Offset,h.Label,h.Kind,h.Tooltip);
         var ws=service.Workspace;
+        if(!ws.Config.HintsEnabled)yield break;
+        if(_clientId=="vscode" && ws.FindFile(path) is {Model:not null} file)
+        {
+            foreach(var hint in LinkedHints(service,file)) yield return hint;
+        }
+        else foreach(var h in service.InlayHints(path).OrderBy(h=>h.Offset)) yield return new(h.Offset,h.Label,h.Kind,h.Tooltip);
         if(!ws.Config.HintsEnabled || !ws.Config.OverrideHint || ws.FindFile(path)?.Model is not { } model) yield break;
         foreach(var node in model.SyntaxTree.Root.DescendantsAndSelf().Where(n=>n.SyntaxKind==LuaSyntaxKind.FuncStat))
         {
@@ -1102,30 +1183,38 @@ public sealed partial class LspServer
         var (text, _) = Doc(p.TextDocument.Uri);
         var start = ToOffset(text, p.Range.Start);
         var end = ToOffset(text, p.Range.End);
-        var diags = p.Context.Diagnostics.Select(d => new SemanticDiagnostic
+        var diags = p.Context.Diagnostics.Select(d => new
         {
             Code = d.Code ?? "unknown",
-            Message = d.Message,
+            d.Data,
             Range = SourceRange.FromStartEnd(ToOffset(text, d.Range.Start), ToOffset(text, d.Range.End)),
         });
-        var actions = _service.CodeActionsInText(text, SourceRange.FromStartEnd(start, end), diags);
-        var dtos = actions.Select(a => new CodeActionDto
+        var actions=new JsonArray();var uri=p.TextDocument.Uri;
+        if(@params["context"]?["only"] is JsonArray {Count:>0} only && !only.Any(v=>(string)v=="quickfix"))return actions;
+        void Command(string title,string command,params object[] arguments)=>actions.Add(JsonSerializer.SerializeToNode(new {title,kind="quickfix",command=new {title,command,arguments}},LspJson.Options));
+        foreach(var d in diags.Where(d=>d.Range.End>=start && d.Range.Start<=end))
         {
-            Title = a.Title,
-            Kind = a.Kind,
-            Edit = new()
+            _requestToken.ThrowIfCancellationRequested();var range=ToRange(text,d.Range);var code=d.Code;
+            if(code=="preferred-local-alias" && d.Data is JsonObject data && IsString(data["preferredAlias"],out var alias))
+                actions.Add(JsonSerializer.SerializeToNode(new {title=ToolLocales.Action("Replace with local alias '%{name}'",alias,_locale),kind="quickfix",edit=new {changes=new Dictionary<string,object>{{uri,new[]{new {range,newText=alias}}}}}},LspJson.Options));
+            if(code=="need-check-nil")
             {
-                Changes =
-                {
-                    [p.TextDocument.Uri] = a.Edits.Select(e => new TextEditDto
-                    {
-                        Range = ToRange(text, e.Range),
-                        NewText = e.NewText,
-                    }).ToList(),
-                },
-            },
-        }).ToList();
-        return JsonSerializer.SerializeToNode(dtos, LspJson.Options);
+                int at=d.Range.Start;
+                if(at<text.Length && text[at] is not (':' or '.' or '['))at=d.Range.End;
+                var insert=ToRange(text,new SourceRange(at,0));
+                actions.Add(JsonSerializer.SerializeToNode(new {title=ToolLocales.Lookup("action","use cast to remove nil",_locale),kind="quickfix",edit=new {changes=new Dictionary<string,object>{{uri,new[]{new {range=insert,newText="--[[@cast -?]]"}}}}}},LspJson.Options));
+            }
+            if(code=="unknown-doc-tag")
+            {
+                int line=text.LastIndexOf('\n',Math.Max(0,d.Range.Start-1))+1;
+                var match=System.Text.RegularExpressions.Regex.Match(text[line..].Split('\n')[0],@"@([\w-]+)");
+                if(match.Success)Command("Add @"+match.Groups[1].Value+" to the list of known tags","emmy.add.doctag",match.Groups[1].Value,uri);
+            }
+            Command(ToolLocales.Action("Disable current line diagnostic (%{name})",code,_locale),"emmy.disable.code","line",uri,range,code);
+            Command(ToolLocales.Action("Disable all diagnostics in current file (%{name})",code,_locale),"emmy.disable.code","file",uri,range,code);
+            Command(ToolLocales.Action("Disable all diagnostics in current project (%{name})",code,_locale),"emmy.disable.code","project",uri,range,code);
+        }
+        return actions;
     }
 
     private JsonNode PrepareRename(JsonNode @params)

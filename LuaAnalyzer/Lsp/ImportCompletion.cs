@@ -83,6 +83,10 @@ public sealed partial class LspServer
                 !file.Model.Builder.HasModuleReturn || file.ExportType.Equals(LuaType.Unknown) || workspace.FindModule(file.ModuleName) != file ||
                 !file.Model.Builder.CanImport(workspace, source.Path, file.Path)) continue;
             var name = ImportName(file, workspace.Config.AutoRequireNamingConvention);
+            if(workspace.Config.AutoRequireNamingConvention=="keep-class" && name.StartsWith(prefix,StringComparison.OrdinalIgnoreCase) && scope.Lookup(name)==null && items.FirstOrDefault(t=>(string)t["label"]==name && (int?)t["kind"]==7) is {} duplicate)
+            {
+                items.Remove(duplicate);existing.Remove(name);
+            }
             void Offer(string label, string member, int kind)
             {
                 if (string.IsNullOrEmpty(label) || !label.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
@@ -91,12 +95,14 @@ public sealed partial class LspServer
                 var command = new { title = "Import " + file.ModuleName, command = "emmy.auto.require",
                     arguments = new object[] {uri, PathToUri(file.Path), position, name, member} };
                 var data = new {uri,offset,module=file.ModuleName,target=PathToUri(file.Path),member};
-                items.Add(JsonSerializer.SerializeToNode(new {label, kind, detail = file.ModuleName, command,data}, LspJson.Options));
+                items.Add(JsonSerializer.SerializeToNode(new {label, kind, detail = file.ModuleName, labelDetails=new {detail="    (in "+file.ModuleName+")"}, command,data}, LspJson.Options));
             }
+            if (file.ExportType is FunctionType && file.Model.Builder.SingleExport() is {SyntaxKind:LuaSyntaxKind.NameExpr} function)
+                Offer(function.NameText(),"",3);
             if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) Offer(name, "", 9);
             else if (file.ExportType is ObjectType obj)
                 foreach (var field in obj.Fields)
-                    if (field.ValueType is FunctionType or NamedType) Offer(field.Name, field.Name, field.ValueType is FunctionType ? 3 : 7);
+                    if (field.ValueType is FunctionType or NamedType || file.Model.SyntaxTree.Root.Descendants().Any(t=>t.SyntaxKind==LuaSyntaxKind.DocTagEnum && t.NameText()==field.Name)) Offer(field.Name, field.Name, field.ValueType is FunctionType ? 3 : 7);
         }
     }
 }

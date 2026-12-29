@@ -14,7 +14,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Upstream/**/*" WithCulture="false" LogicalName="Upstream/%(RecursiveDir)%(Filename)%(Extension)" />
-    <None Update="Upstream/LICENSE.txt;Upstream/Apache-2.0.txt;Upstream/template/static/fonts/*LICENSE*" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Upstream/std/builtin.lua;Upstream/LICENSE.txt;Upstream/Apache-2.0.txt;Upstream/template/static/fonts/*LICENSE*" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Tomlyn" Version="0.19.0" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>

@@ -78,7 +78,7 @@ internal static class MarkdownSite
                     var pipeline=code.Split('|',StringSplitOptions.TrimEntries);
                     var value=Lookup(pipeline[0]);
                     var text=value?.ToString() ?? "";
-                    bool escape=html;
+                    bool escape=html && !(pipeline.Length==1 && pipeline[0].EndsWith(".description",StringComparison.Ordinal) && trusted?.Contains(value)==true);
                     foreach(var filter in pipeline.Skip(1))
                     {
                         switch(filter)
@@ -142,7 +142,7 @@ internal static class MarkdownSite
         var result=new JsonObject();
         foreach(var key in new[]{"name","description","namespace"}) result[key]=item[key]?.DeepClone();
         result["display"]=(item["literal"] ?? item["typ"])?.DeepClone();
-        result["property"]=new JsonObject { ["description"]=item["description"]?.DeepClone(),["deprecated"]=item["deprecated"]?.GetValue<bool>()==true?item["deprecation_reason"]?.ToString()??"deprecated":null,["see"]=item["see"]?.DeepClone() };
+        result["property"]=new JsonObject { ["description"]=item["description"]?.DeepClone(),["deprecated"]=item["deprecated"]?.GetValue<bool>()==true?item["deprecation_reason"]?.ToString()??"deprecated":null,["see"]=item["see"]?.DeepClone(),["other"]=item["other"]?.DeepClone() };
         if(item["bases"] is JsonArray bases) result["supers"]=string.Join(", ",bases.Select(b=>b.ToString()));
         var methods=new JsonArray();var fields=new JsonArray();
         if(item["members"] is JsonArray members)

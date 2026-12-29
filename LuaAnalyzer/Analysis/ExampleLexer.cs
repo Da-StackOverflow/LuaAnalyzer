@@ -3,7 +3,7 @@ using T=LuaAnalyzer.Analysis.SemanticTokenType;
 namespace LuaAnalyzer.Analysis;
 
 // Only tokenize example text. Never run commands or load external language runtimes.
-internal static class ExampleLexer
+public static class ExampleLexer
 {
     private static readonly Dictionary<string,HashSet<string>> Keywords=new()
     {
@@ -47,7 +47,26 @@ internal static class ExampleLexer
         return quote==0 ? i : i+1;
     }
 
-    internal static IEnumerable<(SourceRange Range,T Type)> Scan(string s,string lang,CancellationToken cancellation)
+    public static IEnumerable<(SourceRange Range,string Kind)> SqlTokens(string text)
+    {
+        int end=0;
+        foreach(var (range,type) in Scan(text,"sql",default))
+        {
+            for(int i=end;i<range.Start;i++)if(text[i]=='\n')yield return (new(i,1),"EndOfLine");
+            end=range.End;
+            string word=text[range.Start..end];
+            yield return (range,type switch {
+                T.Keyword=>"Keyword",T.Function=>"Function",T.Class=>"DataType",
+                T.Variable=>word[0] is ':' or '@' or '$' or '?'?"Parameter":"Identifier",
+                T.Number=>word.StartsWith("0x",StringComparison.OrdinalIgnoreCase)?"HexNumber":word.IndexOfAny(['.','e','E'])>=0?"Float":"Integer",
+                T.Comment=>word.StartsWith("--")?"LineComment":"BlockComment",
+                T.String=>word[0] switch {'\''=>"SingleQuotedString",'"'=>"DoubleQuotedString",'`'=>"BacktickString",_=>"DollarQuotedString"},
+                _=>word switch {"("=>"LeftParen",")"=>"RightParen","["=>"LeftBracket","]"=>"RightBracket",","=>"Comma","."=>"Dot",";"=>"Semicolon",_=>"Operator"}});
+        }
+        for(int i=end;i<text.Length;i++)if(text[i]=='\n')yield return (new(i,1),"EndOfLine");
+    }
+
+    public static IEnumerable<(SourceRange Range,T Type)> Scan(string s,string lang,CancellationToken cancellation=default)
     {
         bool sql=lang=="sql", proto=lang=="protobuf", shell=lang=="shell", vim=lang=="vim", json=lang=="json";
         bool first=true;

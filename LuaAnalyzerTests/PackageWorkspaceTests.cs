@@ -35,6 +35,23 @@ public class PackageWorkspaceTests : IDisposable
         var ws=Open(System.Text.Json.JsonSerializer.Serialize(cfg));
         Assert.Equal("main.lua",Assert.Single(ws.Files).FileName);
     }
+    // lib.rs: sibling_package_workspace_folders_keep_distinct_workspace_ids
+    [Fact] public void DistinctSiblingPackages()
+    {
+        Put("module/socket/init.lua", "return true\n");
+        Put("module/net/init.lua", "return true\n");
+        var ws=Open("""{"workspace":{"packages":["module/socket","module/net"]}}""");
+        ws.Analyze();
+        var socket=ws.FindModule("socket");
+        var net=ws.FindModule("net");
+        Assert.NotNull(socket);
+        Assert.NotNull(net);
+        Assert.NotEqual(socket.FileId,net.FileId);
+        Assert.EndsWith("/module/socket", ws.LibraryOf(socket.Path));
+        Assert.EndsWith("/module/net", ws.LibraryOf(net.Path));
+        Assert.EndsWith("/socket/init.lua",socket.Path);
+        Assert.EndsWith("/net/init.lua",net.Path);
+    }
     [Theory]
     [InlineData("socket",false)]
     [InlineData("net",true)]

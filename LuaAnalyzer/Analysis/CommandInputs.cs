@@ -70,7 +70,7 @@ public static class DocumentationCommand
             args=CommandInputs.Expand(args);
             var configs=new List<string>();var include=new List<string>();var exclude=new List<string>();var inputs=new List<string>();
             string format=null,target=null,title=null,mixin=null,templates=null;
-            bool site=false;
+            bool site=false,upstream=false;
             bool verbose=false;
             for(int i=1;i<args.Length;i++)
             {
@@ -83,6 +83,7 @@ public static class DocumentationCommand
                         format=option is "-f" or "--output-format" ? Value().ToLowerInvariant() : option[2..];break;
                     case "--site-name":title=Value();break;
                     case "--site":site=true;break;
+                    case "--upstream":upstream=true;break;
                     case "--mixin":mixin=Value();site=true;break;
                     case "--override-template":templates=Value();site=true;break;
                     case "--verbose":verbose=true;break;
@@ -93,6 +94,16 @@ public static class DocumentationCommand
                     case "-o" or "--output":if(target!=null) throw new ArgumentException("Repeated output");target=Value();break;
                     default:if(option.StartsWith('-') || string.IsNullOrWhiteSpace(option)) throw new ArgumentException("Invalid docs argument: "+option);inputs.Add(option);break;
                 }
+            }
+            if(upstream)
+            {
+                format??="html";target??="./output";
+                if(format=="json")
+                {
+                    site=false;title=null;
+                    if(!target.Equals("stdout",StringComparison.OrdinalIgnoreCase) && Path.GetExtension(target)!=".json")target=Path.Combine(target,"doc.json");
+                }
+                else {site=true;title??="Docs";}
             }
             format??="markdown";
             if(inputs.Count==0 || format is not ("markdown" or "html" or "json") || title!=null && format=="json") throw new ArgumentException("Invalid documentation options");
@@ -109,19 +120,19 @@ public static class DocumentationCommand
                 {
                     var relative=Path.GetRelativePath(root,f.Path).Replace('\\','/');
                     if(filters.Length>0 && !filters.Any(p=>p.IsMatch(relative)) || !seen.Add(Path.GetFullPath(f.Path))) continue;
-                    files[f.Model]=relative;
-                    modules.Add((inputs.Count==1 && File.Exists(inputs[0]) || string.IsNullOrEmpty(f.ModuleName)?relative:f.ModuleName,f.Model));
+                    files[f.Model]=upstream?Path.GetFullPath(f.Path).Replace('\\','/'):relative;
+                    modules.Add((!upstream && inputs.Count==1 && File.Exists(inputs[0]) || string.IsNullOrEmpty(f.ModuleName)?relative:f.ModuleName,f.Model));
                 }
             }
             if(verbose) error.WriteLine("Files documented: "+modules.Count);
             if(site)
             {
-                var json=ApiDocumentation.Json(modules,files,config);
+                var json=ApiDocumentation.Json(modules,files,config,upstream,site);
                 if(format=="html") HtmlSite.Export(json,target,title,templates,mixin);
                 else MarkdownSite.Export(json,target,title,templates,mixin);
                 return 0;
             }
-            string result=format switch {"html"=>HtmlDocumentation.Render(modules,title),"json"=>ApiDocumentation.Json(modules,files,config),_=>ApiDocumentation.Markdown(modules,title)};
+            string result=format switch {"html"=>HtmlDocumentation.Render(modules,title),"json"=>ApiDocumentation.Json(modules,files,config,upstream,site),_=>ApiDocumentation.Markdown(modules,title)};
             CommandInputs.Save(target,result,output);
             return 0;
         }

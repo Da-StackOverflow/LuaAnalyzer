@@ -80,7 +80,30 @@ public sealed partial class LspServer
     private static string RequestKey(JsonNode id) => IsString(id,out var s) ? "s:"+s :
         id is JsonValue v && v.TryGetValue<long>(out var n) ? "n:"+n : null;
 
-    // Only the reader handles cancellation out of order. All workspace access and output stay serialized.
+    // Mutation frames are barriers. A batch shares a stable document generation, but
+    // each worker owns its current service and cancellation token. Semantic caches
+    // are exclusive per project; syntax-only queries need no semantic cache lock.
+    private static bool ConcurrentQuery(Frame frame) => frame.Stop!=null && frame.Message.Method is
+        "textDocument/hover" or "textDocument/completion" or "textDocument/definition" or
+        "textDocument/references" or "textDocument/implementation" or "textDocument/signatureHelp" or
+        "textDocument/documentSymbol" or "textDocument/inlayHint" or "textDocument/documentHighlight" or
+        "textDocument/formatting" or "textDocument/rangeFormatting" or "textDocument/inlineValue" or
+        "textDocument/foldingRange" or "textDocument/selectionRange" or "textDocument/documentColor";
+
+    private RpcMessage ReadSnapshot(Frame frame)
+    {
+        var worker=(LspServer)MemberwiseClone();
+        worker._requestToken=frame.Stop.Token;
+        var msg=frame.Message;
+        if(frame.Stop.IsCancellationRequested) return Failure(msg.Id,-32800,"Request cancelled");
+        if(msg.Method is "textDocument/formatting" or "textDocument/rangeFormatting" or "textDocument/inlineValue" or "textDocument/documentColor")
+            return worker.HandleRequest(msg);
+        var service=msg.Params is JsonObject p && p["textDocument"] is JsonObject d && IsString(d["uri"],out var uri) ? ServiceFor(uri) : null;
+        lock((object)service ?? this)
+            return frame.Stop.IsCancellationRequested ? Failure(msg.Id,-32800,"Request cancelled") : worker.HandleRequest(msg);
+    }
+
+    // The reader can cancel queued and executing requests independently.
     private async Task PumpAsync(Stream input,Stream output,CancellationToken ct)
     {
         using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -186,6 +209,22 @@ public sealed partial class LspServer
                     try { await HandleNotification(msg); }
                     catch(Exception ex) when(ex is JsonException or InvalidOperationException or FormatException or ArgumentException)
                     { await Console.Error.WriteLineAsync($"Invalid notification {msg.Method}: {ex.Message}"); }
+                    continue;
+                }
+                if(ConcurrentQuery(frame) && queue.Reader.TryPeek(out var following) && ConcurrentQuery(following))
+                {
+                    var batch=new List<Frame>{frame};
+                    while(batch.Count<8 && queue.Reader.TryPeek(out var next) && ConcurrentQuery(next) &&
+                          !_pendingEdits.Values.Any(e=>e.Key==next.Key) && queue.Reader.TryRead(out var added)) batch.Add(added);
+                    var results=await Task.WhenAll(batch.Select(f=>Task.Run(()=>ReadSnapshot(f))));
+                    for(int i=0;i<batch.Count;i++)
+                    {
+                        var f=batch[i];
+                        pending.TryRemove(f.Key,out _);
+                        var result=f.Stop.IsCancellationRequested ? Failure(f.Message.Id,-32800,"Request cancelled") : results[i];
+                        f.Stop.Dispose();
+                        await LspIo.WriteMessageAsync(output,result,token);
+                    }
                     continue;
                 }
                 _requestToken=frame.Stop?.Token ?? token;

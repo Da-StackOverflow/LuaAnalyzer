@@ -139,7 +139,7 @@ public sealed record FormatterSettings
 
     public static FormatterSettings ForFile(string file,FormatterSettings defaults=null)
     {
-        if (string.IsNullOrWhiteSpace(file)) return defaults ?? new();
+        if (string.IsNullOrWhiteSpace(file)) file=Path.Combine(Environment.CurrentDirectory,"stdin.lua");
         for (var dir=Directory.GetParent(Path.GetFullPath(file));dir!=null;dir=dir.Parent)
         foreach(var ext in new[]{"toml","json","yaml","yml"})
         foreach(var prefix in new[]{".luafmt.","luafmt."})

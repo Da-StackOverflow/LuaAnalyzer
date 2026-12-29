@@ -61,7 +61,7 @@ public sealed partial class SemanticBuilder
     private static bool ValidNumber(string raw, bool integer)
     {
         var text = raw.Replace("_", "");
-        if (integer) text = text.TrimEnd('u','U','l','L');
+        if (integer) return LuaTokenValues.IntegerValue(text) != null;
         if (text.StartsWith("0b", StringComparison.OrdinalIgnoreCase)) return text.Length > 2 && text.Skip(2).All(c => c is '0' or '1');
         if (!text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
             return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _);

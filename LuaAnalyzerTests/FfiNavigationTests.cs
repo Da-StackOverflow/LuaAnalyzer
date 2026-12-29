@@ -35,6 +35,27 @@ public class FfiNavigationTests
         Assert.Equal(name.Length,loc.Range.Length);
     }
     [Theory]
+    [InlineData("f.C.level()", "level")]
+    [InlineData("f.C.aa", "aa")]
+    [InlineData("f.C['aa']", "aa")]
+    public void MatchingIdentifierEnds(string expression,string name)
+    {
+        var text="local f=require('ffi')\nf.cdef[[int level(void); enum E { aa };]]\nlocal r="+expression;
+        var location=Service().GotoDefinitionInText(text,text.LastIndexOf(name,StringComparison.Ordinal)+1,"a.lua");
+        Assert.NotNull(location);
+        Assert.Equal(new SourceRange(text.IndexOf(name,StringComparison.Ordinal),name.Length),location.Range);
+    }
+    [Theory]
+    [InlineData("[=[\r\nint answer(void);]=]","answer")]
+    [InlineData("'int ans\\u{77}er(void);'","ans\\u{77}er")]
+    [InlineData("'int ans\\x77er(void);'","ans\\x77er")]
+    public void RawDeclarationSpan(string literal,string spelling)
+    {
+        var text="local f=require('ffi')\nf.cdef("+literal+")\nlocal r=f.C.answer()";
+        var location=Service().GotoDefinitionInText(text,text.LastIndexOf("answer",StringComparison.Ordinal)+1,"a.lua");
+        Assert.NotNull(location);Assert.Equal(new SourceRange(text.IndexOf(spelling,StringComparison.Ordinal),spelling.Length),location.Range);
+    }
+    [Theory]
     [InlineData("p.x","double x",7)]
     [InlineData("bits","int bits",4)]
     [InlineData("next.id","int id",4)]

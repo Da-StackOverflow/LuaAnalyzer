@@ -1,0 +1,926 @@
+{
+  "context/workspace_manager/tests.rs:apply_workspace_reload_rebuilds_external_root_watchers": {
+    "queries": 0,
+    "test": "ExternalMembership"
+  },
+  "context/workspace_manager/tests.rs:config_reload_is_not_cancelled_by_reindex": {
+    "queries": 0,
+    "test": "ExternalMembership"
+  },
+  "context/workspace_manager/tests.rs:apply_workspace_reload_loads_configured_workspace_roots": {
+    "queries": 0,
+    "test": "ExternalMembership"
+  },
+  "context/workspace_manager/tests.rs:apply_workspace_reload_removes_library_files_and_clears_diagnostics": {
+    "queries": 0,
+    "test": "ExternalMembership"
+  },
+  "context/workspace_manager/tests.rs:apply_workspace_reload_preserves_unsaved_open_text_across_membership_changes": {
+    "queries": 0,
+    "test": "ExternalMembership"
+  },
+  "completion/add_completions/check_match_word.rs:test_match_keyword_english": {
+    "queries": 0,
+    "test": "Word"
+  },
+  "completion/add_completions/check_match_word.rs:test_match_keyword_chinese": {
+    "queries": 0,
+    "test": "Word"
+  },
+  "completion/add_completions/check_match_word.rs:test_match_keyword_mixed": {
+    "queries": 0,
+    "test": "Word"
+  },
+  "completion/add_completions/check_match_word.rs:test_match_keyword_empty_input": {
+    "queries": 0,
+    "test": "Word"
+  },
+  "configuration/mod.rs:unchanged_config_notification_does_not_reload_workspace": {
+    "queries": 0,
+    "test": "RepeatedConfiguration"
+  },
+  "document_formatting/format_diff.rs:benchmark_small_file": {
+    "queries": 0,
+    "test": "FormatBenchmark"
+  },
+  "document_formatting/format_diff.rs:benchmark_medium_file": {
+    "queries": 0,
+    "test": "FormatBenchmark"
+  },
+  "document_formatting/format_diff.rs:benchmark_large_file": {
+    "queries": 0,
+    "test": "FormatBenchmark"
+  },
+  "document_formatting/format_diff.rs:benchmark_identical_files": {
+    "queries": 0,
+    "test": "FormatBenchmark"
+  },
+  "document_formatting/format_diff.rs:test_correctness": {
+    "queries": 0,
+    "test": "LineDiff"
+  },
+  "document_range_formatting/mod.rs:range_edit_expands_only_to_selected_statement_lines": {
+    "queries": 0,
+    "test": "RangeEdit"
+  },
+  "document_range_formatting/mod.rs:range_edit_keeps_full_multiline_expansion_when_selecting_block": {
+    "queries": 0,
+    "test": "RangeEdit"
+  },
+  "initialized/std_i18n.rs:test_generate_translated": {
+    "queries": 0,
+    "test": "upstream-ignored"
+  },
+  "initialized/std_i18n.rs:test_apply_meta_translates_return_union_item": {
+    "queries": 0,
+    "test": "StandardMetadata"
+  },
+  "initialized/std_i18n.rs:test_apply_meta_uses_anchor_when_range_drifts": {
+    "queries": 0,
+    "test": "StandardMetadata"
+  },
+  "initialized/std_i18n.rs:test_apply_meta_relocates_dash_dash_doc_block": {
+    "queries": 0,
+    "test": "StandardMetadata"
+  },
+  "initialized/std_i18n.rs:test_parse_generated_v2_meta": {
+    "queries": 0,
+    "test": "StandardMetadata"
+  },
+  "initialized/std_i18n.rs:test_apply_generated_meta_to_std_source": {
+    "queries": 0,
+    "test": "StandardMetadata"
+  },
+  "test/code_actions_test.rs:test_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/code_actions_test.rs:test_add_doc_tag": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_resolve_test.rs:test_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_resolve_test.rs:test_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_resolve_test.rs:test_table_field_function_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_resolve_test.rs:test_table_field_function_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_resolve_test.rs:test_intersection": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_resolve_test.rs:test_version_visibility": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_array_append_index_completion_after_len_operator": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_array_append_index_completion_for_integer_indexed_class": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_array_append_index_completion_only_after_left_bracket": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_2": {
+    "queries": 3,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_3": {
+    "queries": 3,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_overload_completion_literal_param_detail": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_overload_completion_all_doc_literal_param_details": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_4": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_5": {
+    "queries": 2,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_union_array_literal_param_completion": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_recursive_union_array_literal_param_completion": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_enum": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_enum_string": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_type_comparison": {
+    "queries": 3,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_issue_272": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_function_self": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_class_attr": {
+    "queries": 3,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_str_tpl_ref_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_str_tpl_ref_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_str_tpl_ref_3": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_str_tpl_ref_4": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_table_field_function_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_table_field_function_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_issue_499": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_enum_field_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_issue_502": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_class_function_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_class_function_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_class_function_3": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_class_function_4": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_auto_require": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_auto_require_table_field": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_field_is_alias_function": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_namespace_base": {
+    "queries": 3,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_auto_require_field_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_issue_558": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_index_key_alias": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_issue_572": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_file_start": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_field_index_function": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_private_config": {
+    "queries": 2,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_require_private": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_doc_completion": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_doc_completion_in_members": {
+    "queries": 7,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_doc_completion_myst_empty": {
+    "queries": 3,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_doc_completion_rst_empty": {
+    "queries": 4,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_doc_completion_rst_default_role_empty": {
+    "queries": 4,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_issue_646": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_colon_member_completion_after_method_trigger": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_colon_member_completion_before_scope_boundaries": {
+    "queries": 9,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_see_completion": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_generic_extends_completion": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_generic_partial": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_intersection_completion": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_super_generic": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_keyof_enum": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_generic_constraint": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_generic_constraint_inline_object_completion": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_function_generic_value_is_nil": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/completion_test.rs:test_module_return_signature": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_basic_definition": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_table_field_definition_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_table_field_definition_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_field": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_label_definition": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_overload": {
+    "queries": 2,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_return_field": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_return_field_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_require_return_table_fallback": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_generic_type": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_export_function": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_export_function_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_doc_resolve": {
+    "queries": 7,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_variable_param": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_see": {
+    "queries": 2,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_accessors": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_intersection": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_table_field_require_module": {
+    "queries": 2,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_metatable_require_index": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_nested_metatable_require_index": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_metatable_require_index_via_getter": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_metatable_require_member_via_getter": {
+    "queries": 2,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_parent_class_method": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/definition_test.rs:test_goto_parent_class_method_via_require": {
+    "queries": 3,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_1": {
+    "queries": 3,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_3": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_mixed_class_field_and_real_definition": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_4": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_return_overload_hover": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_return_overload_description_hover": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_return_overload_call_hover": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_return_overload_hover_short_row_keeps_nil": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_return_overload_call_hover_short_generic_row_keeps_nil": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_pcall_return_overload_hover": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_table_field_function_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_issue_499": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_issue_499_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_issue_499_3": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_issue_499_4": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_table_field_origin_decl": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_first_generic": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_table_field_function": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_return_union_function": {
+    "queries": 0,
+    "test": "commented-no-assertions"
+  },
+  "test/hover_function_test.rs:test_require_function": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_generic_function": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_other_file_function": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_hover_generic_function_params_description": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_annotation_search": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_field_remove_first": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_first_strtpl": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_call_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_call_hover_shows_all_overloads_when_no_match": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_call_hover_shows_all_generic_overloads_when_no_match": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_fix_method_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_fix_global_index_function_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_fix_global_index_function_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_fix_ref": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_intersection_type": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_table_const_method": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_regression_generic_table_field_should_be_function_owner": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_generic_table_field_value_without_inference_source": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_generic_table_field_hover_filters_union_parent_without_field": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_table_field_hover_keeps_same_owner_same_name_overloads": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_function_candidate_checks_all_origin_decls": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_function_test.rs:test_generic_table_field_uses_known_context_type": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_hover_class_index_signature": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_hover_class_nil_type_key_hidden": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_right_to_left": {
+    "queries": 2,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_hover_nil": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_function_infer_return_val": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_hover_param_string": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_hover_param_func": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_hover_generic_param_constraint_and_field_description": {
+    "queries": 3,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_hover_special_alias_call_type_syntax": {
+    "queries": 7,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_hover_narrowed_function_type": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_decl_desc": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_issue_535": {
+    "queries": 2,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_signature_desc": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_class_desc": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_hover_class_bound_local_decl_description": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_hover_class_bound_member_description": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_attribute_hover_uses_arg_types": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_alias_desc": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_type_desc": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_field_key": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_field_key_for_generic": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_before_dot_returns_object_info": {
+    "queries": 4,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_see_tag": {
+    "queries": 2,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_other_tag": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_class_with_nil": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_hover_right_expr": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_hover_metatable_require_field": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_hover_nested_metatable_require_field": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/hover_test.rs:test_hover_parent_class_method": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/implementation_test.rs:test_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/implementation_test.rs:test_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/implementation_test.rs:test_3": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/implementation_test.rs:test_table_field_definition_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/implementation_test.rs:test_table_field_definition_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/implementation_test.rs:test_separation_of_define_and_impl": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/inlay_hint_test.rs:test_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/inlay_hint_test.rs:test_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/inlay_hint_test.rs:test_local_hint_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/inlay_hint_test.rs:test_local_hint_2": {
+    "queries": 2,
+    "test": "Protocol"
+  },
+  "test/inlay_hint_test.rs:test_meta_call_hint": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/inlay_hint_test.rs:test_class_def_var_hint": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/inlay_hint_test.rs:test_class_call_hint": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/inlay_hint_test.rs:test_index_key_alias_hint": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/inlay_hint_test.rs:test_enum_param_hint": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/inlay_hint_test.rs:test_enum_param_hint_suppressed": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/inlay_hint_test.rs:test_enum_param_hint_1": {
+    "queries": 2,
+    "test": "Protocol"
+  },
+  "test/inlay_hint_test.rs:test_enum_param_hint_key": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/inlay_hint_test.rs:test_generic_type_override": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/references_test.rs:test_function_references": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/references_test.rs:test_function_references_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/references_test.rs:test_module_return": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/references_test.rs:test_module_return_2": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/references_test.rs:test_constructor_attribute_references_class_call": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/references_test.rs:test_goto_label_references": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/references_test.rs:test_references_excludes_declaration_when_requested": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/references_test.rs:test_member_references_alias_cycle_does_not_stack_overflow": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/rename_test.rs:test_int_key": {
+    "queries": 2,
+    "test": "Protocol"
+  },
+  "test/rename_test.rs:test_int_key_in_class": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/rename_test.rs:test_rename_class_field": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/rename_test.rs:test_rename_generic_type": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/rename_test.rs:test_rename_class_field_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/rename_test.rs:test_doc_param": {
+    "queries": 2,
+    "test": "Protocol"
+  },
+  "test/rename_test.rs:test_namespace_class": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/rename_test.rs:test_namespace_class_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/semantic_token_test.rs:test_require_alias_prefix_is_namespace_in_index_expr": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/semantic_token_test.rs:test_return_overload_tag_is_documentation_keyword": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/semantic_token_test.rs:test_return_overload_rows_highlight_types": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/semantic_token_test.rs:test_mapped_type_parameter_is_highlighted": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/semantic_token_test.rs:test_local_function": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/semantic_token_test.rs:test_issue_1028_i18n_semantic_tokens_repeated_prefix_guard_chain": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/signature_helper_test.rs:test_1": {
+    "queries": 1,
+    "test": "Protocol"
+  },
+  "test/signature_helper_test.rs:test_2": {
+    "queries": 1,
+    "test": "Protocol"
+  }
+}

@@ -77,8 +77,18 @@ public sealed partial class SemanticBuilder
 
     private void ApplyCallEffects(SyntaxNode call, State caller)
     {
-        if (Operands(call).FirstOrDefault() is { SyntaxKind: CallExpr } factory)
-            ApplyCallEffects(factory, caller);
+        Stack<SyntaxNode> outer=null;
+        while(Operands(call).FirstOrDefault() is { SyntaxKind: CallExpr } factory)
+        {
+            (outer??=new()).Push(call);
+            call=factory;
+        }
+        ApplySingleCall(call,caller);
+        if(outer!=null)while(outer.TryPop(out var next))ApplySingleCall(next,caller);
+    }
+
+    private void ApplySingleCall(SyntaxNode call,State caller)
+    {
         ApplySequenceCall(call, caller);
         if (_remainingCalls <= 0 || _activeClosures.Count >= 24 ||
             call.FirstChild(CallArgList) is not { } list) return;

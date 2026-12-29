@@ -61,8 +61,11 @@ public static class DiagnosticReport
     static string Escape(string value) => value.Replace("%","%25").Replace("\r","%0D").Replace("\n","%0A");
 
     public static int Write(IEnumerable<(string Path, SemanticModel Model)> files, TextWriter output, Format format,
-        DiagnosticSeverity threshold=DiagnosticSeverity.Hint, bool warningsAsErrors=false, string root=null,bool chinese=false,string locale=null)
+        DiagnosticSeverity threshold=DiagnosticSeverity.Hint, bool warningsAsErrors=false, string root=null,bool chinese=false,string locale=null,bool upstream=false)
     {
+        if(upstream)locale??=chinese?"zh_CN":"en";
+        if(upstream && format==Format.Text)return TerminalReport.Write(files,output,root,threshold,warningsAsErrors,locale);
+        var options=new JsonSerializerOptions{WriteIndented=upstream};
         var rows=new List<object>();
         bool errors=false;
         foreach(var (path,model) in files.OrderBy(f=>f.Path,StringComparer.Ordinal))
@@ -93,7 +96,7 @@ public static class DiagnosticReport
                         else diagnostics.Add(new {range,severity=(int)d.Severity,code=d.Code,source="EmmyLua",message=localized,tags=new[]{tag}});
                         break;
                     case Format.Github:
-                        var file=GithubPath(path,root);
+                        var file=upstream && path==root?"":GithubPath(path,root);
                         file=Escape(file.Replace('\\','/')).Replace(":","%3A").Replace(",","%2C");
                         var command=level=="note" ? "notice" : level;
                         output.WriteLine($"::{command} file={file},line={line+1},col={col+1},endLine={el+1},endColumn={ec+1}::{Escape(localized)}");
@@ -107,20 +110,20 @@ public static class DiagnosticReport
                     default: throw new ArgumentOutOfRangeException(nameof(format));
                 }
             }
-            if(format==Format.Json) rows.Add(new {file=path,diagnostics});
+            if(format==Format.Json) rows.Add(new {file=upstream?path.Replace('\\','/'):path,diagnostics});
         }
         if(format==Format.Sarif)
         {
-            var driver=new {name="LuaAnalyzer",version=typeof(DiagnosticReport).Assembly.GetName().Version.ToString()};
-            var runs=new[]{new {tool=new {driver},columnKind="utf16CodeUnits",results=rows}};
+            object driver=upstream?new {name="emmylua_check",version=MaintenanceCommand.ToolVersion("emmylua_check"),informationUri="https://github.com/EmmyLuaLs/emmylua-analyzer-rust",organization="EmmyLuaLs"}:new {name="LuaAnalyzer",version=typeof(DiagnosticReport).Assembly.GetName().Version.ToString()};
+            object runs=upstream?new[]{new {tool=new {driver},results=rows}}:new[]{new {tool=new {driver},columnKind="utf16CodeUnits",results=rows}};
             output.WriteLine(JsonSerializer.Serialize(new Dictionary<string,object>
             {
                 ["version"]="2.1.0",
                 ["$schema"]="https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
                 ["runs"]=runs
-            }));
+            },options));
         }
-        else if(format is Format.Json or Format.FlatJson) output.WriteLine(JsonSerializer.Serialize(rows));
+        else if(format is Format.Json or Format.FlatJson) output.WriteLine(JsonSerializer.Serialize(rows,options));
         return errors ? 1 : 0;
     }
 }

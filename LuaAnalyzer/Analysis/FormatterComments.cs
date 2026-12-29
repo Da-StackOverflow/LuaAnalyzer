@@ -9,6 +9,14 @@ public static partial class LuaFormatter
         bool? Calls=null,bool? Parameters=null,bool? Across=null,bool? SameKind=null,
         bool? Space=null,bool? DescriptionSpace=null,int Column=0);
 
+    public static string RenderComment(string raw,string prefix)
+    {
+        if(!raw.StartsWith("--",StringComparison.Ordinal) || raw.StartsWith("--[",StringComparison.Ordinal))return raw;
+        int n=raw.StartsWith("---",StringComparison.Ordinal)?3:2;
+        if(n==3 && raw.Length>3 && raw[3]=='@' && prefix.EndsWith('@'))n++;
+        return prefix+raw[n..].TrimStart(' ','\t');
+    }
+
     private static IReadOnlyList<Change> CommentEdits(string source,ParserConfig config,int width,bool spaces,
         SourceRange? selection,int limit,Layout layout)
     {
@@ -66,7 +74,7 @@ public static partial class LuaFormatter
             var content=raw[count..].TrimStart(' ','\t');
             string formatted=raw;
             if((doc ? c.DescriptionSpace : c.Space) is bool space && content.Length>0 && content[0] is not ('-' or '@' or '|' or '[') && !content.StartsWith("fmt:",StringComparison.Ordinal))
-                formatted=space && raw.Length>count && raw[count] is ' ' or '\t' ? raw : raw[..count]+(space ? " " : "")+content;
+                formatted=space && raw.Length>count && raw[count] is ' ' or '\t' ? raw : RenderComment(raw,raw[..count]+(space ? " " : ""));
             if(!doc && text.AsSpan(begin,start-begin).Trim().IsEmpty &&
                 owners.LastOrDefault(n=>n.Start<=start && start<n.End)?.SyntaxKind is TableObjectExpr or TableArrayExpr or TableEmptyExpr) formatted=raw;
             if(formatted!=raw)

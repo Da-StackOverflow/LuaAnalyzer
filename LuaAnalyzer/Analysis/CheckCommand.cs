@@ -12,7 +12,7 @@ public static class CheckCommand
         var ignore=new List<string>();
         var threshold=DiagnosticSeverity.Hint;
         var format=Format.Text;
-        bool strict=false,verbose=false,zh=false,explicitFormat=false;
+        bool strict=false,verbose=false,zh=false,explicitFormat=false,upstream=false;
         string destination="stdout",locale=null;
         LuaLanguageLevel? level=null;
         string Local(string en,string cn)=>zh ? cn : en;
@@ -32,6 +32,7 @@ public static class CheckCommand
                 switch(arg)
                 {
                     case "--check": break;
+                    case "--upstream":upstream=true;break;
                     case "--workspace": inputs.Add(Value()); break;
                     case "--json": format=Format.FlatJson; break;
                     case "--warnings-as-errors": strict=true; break;
@@ -71,17 +72,24 @@ public static class CheckCommand
             var models=new Dictionary<string,SemanticModel>(comparer);
             var paths=inputs.Select(p=>Path.GetFullPath(p)).Distinct(comparer).ToArray();
             string root=paths.Length==1 ? Directory.Exists(paths[0]) ? paths[0] : Path.GetDirectoryName(paths[0]) : Environment.CurrentDirectory;
+            if(upstream && paths.Length==1 && format==Format.Github)root=paths[0];
             foreach(var path in paths)
                 if(!Directory.Exists(path) && !File.Exists(path)) throw new IOException(Local("Input not found: ","找不到输入：")+path);
             foreach(var (project,_) in CommandInputs.Load(paths,configs,ignore,level))
                 foreach(var file in project.Files.Where(f=>project.LibraryOf(f.Path)==null)) models.TryAdd(Path.GetFullPath(file.Path),file.Model);
             if(verbose) error.WriteLine(Local("Files analyzed: ","已分析文件数：")+models.Count);
             var files=models.Select(p=>(p.Key,p.Value));
-            if(stdout) return DiagnosticReport.Write(files,output,format,threshold,strict,root,zh,locale);
+            int Write(TextWriter sink)
+            {
+                int code=DiagnosticReport.Write(files,sink,format,threshold,strict,root,zh,locale,upstream);
+                if(upstream && code==0)error.WriteLine("Check finished");
+                return code;
+            }
+            if(stdout)return Write(output);
             var target=Path.GetFullPath(destination);
             Directory.CreateDirectory(Path.GetDirectoryName(target));
             using var writer=new StreamWriter(new FileStream(target,FileMode.CreateNew,FileAccess.Write));
-            return DiagnosticReport.Write(files,writer,format,threshold,strict,root,zh,locale);
+            return Write(writer);
         }
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or ArgumentException or JsonException or FormatException or InvalidOperationException or NotSupportedException or System.Text.RegularExpressions.RegexMatchTimeoutException)
         {

@@ -335,9 +335,17 @@ public sealed partial class SemanticBuilder
         internal static FfiLiteral Decode(SyntaxToken token)
         {
             var raw=token.Text;
-            var body=SemanticModel.UnquoteLuaString(raw);
-            int origin=token.Start+(raw.Length-body.Length)/2;
-            if (raw.StartsWith('[') || !body.Contains('\\')) return new(body,origin,null);
+            // Decode directly from the spelling so each decoded unit retains its source span.
+            if(raw.StartsWith('['))
+            {
+                var value=LuaTokenValues.String(raw);
+                int closingWidth=raw.IndexOf('[',1)+1;
+                return new(value,token.Start+(value==raw?0:raw.Length-closingWidth-value.Length),null);
+            }
+            if(raw.Length<2 || raw[0] is not ('\'' or '"') || raw[^1]!=raw[0])return new(raw,token.Start,null);
+            var body=raw[1..^1];
+            int origin=token.Start+1;
+            if (!body.Contains('\\')) return new(body,origin,null);
             var units=new List<SourceRange>();
             var text=new System.Text.StringBuilder();
             for (int i=0;i<body.Length;)
@@ -354,6 +362,13 @@ public sealed partial class SemanticBuilder
                     }
                     if (e=='x' && i+2<=body.Length && byte.TryParse(body.AsSpan(i,2),System.Globalization.NumberStyles.AllowHexSpecifier,null,out var hex))
                     { c=(char)hex; i+=2; }
+                    else if(e=='u' && i<body.Length && body[i]=='{' && body.IndexOf('}',i+1) is var close && close>i+1 &&
+                        int.TryParse(body.AsSpan(i+1,close-i-1),System.Globalization.NumberStyles.AllowHexSpecifier,null,out var scalar) && System.Text.Rune.IsValid(scalar))
+                    {
+                        i=close+1;
+                        foreach(char unit in char.ConvertFromUtf32(scalar)){text.Append(unit);units.Add(new(origin+first,i-first));}
+                        continue;
+                    }
                     else if (char.IsAsciiDigit(e))
                     {
                         int n=e-'0';

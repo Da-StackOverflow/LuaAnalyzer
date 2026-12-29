@@ -18,7 +18,16 @@ public class ParserSnapshotTests
     [MemberData(nameof(Cases),DisableDiscoveryEnumeration=true)]
     public void OriginalTree(string name,string code,string expected)
     {
-        var tree=LuaParser.Parse(code);
+        CompareTree(name,code,expected,ParserConfig.Default);
+    }
+
+    public static IEnumerable<object[]> Dialects()=>JsonSerializer.Deserialize<string[][]>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"DialectSnapshots.json")));
+    [Theory,MemberData(nameof(Dialects))]
+    public void DialectTree(string name,string code,string expected,string level)=>CompareTree(name,code,expected,new ParserConfig(Enum.Parse<LuaLanguageLevel>(level)));
+
+    static void CompareTree(string name,string code,string expected,ParserConfig config)
+    {
+        var tree=LuaParser.Parse(code,config);
         var lines=expected.Trim().Split('\n');
         int index=0;
         var text=new StringBuilder();

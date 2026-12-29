@@ -318,6 +318,8 @@ public sealed class SignatureHelpDto
 
 public sealed class DiagnosticDto
 {
+    [JsonPropertyName("data"), JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public System.Text.Json.Nodes.JsonNode Data { get; set; }
     [JsonPropertyName("range")]
     public Range Range { get; set; } = new();
 

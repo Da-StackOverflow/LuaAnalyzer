@@ -53,8 +53,31 @@ public sealed partial class LspServer
             PreferBinaryChainOperandPerLine=options?["preferBinaryChainOperandPerLine"] is JsonValue flag && flag.TryGetValue<bool>(out var enabled) ? enabled : defaults.PreferBinaryChainOperandPerLine,
             TableExpand=Mode("tableExpand",defaults.TableExpand),CallArgsExpand=Mode("callArgsExpand",defaults.CallArgsExpand),
             FuncParamsExpand=Mode("funcParamsExpand",defaults.FuncParamsExpand) };
-        var edits = LuaFormatter.Edits(text,settings.ResolveParser(ServiceFor(uri)?.Workspace.ParserConfig),Number("tabSize",settings.Width),
-            options?["insertSpaces"]?.GetValue<bool>() ?? settings.Spaces,selection,Number("maxLineWidth",settings.MaxLineWidth),layout);
+        var parser=settings.ResolveParser(ServiceFor(uri)?.Workspace.ParserConfig);
+        int width=Number("tabSize",settings.Width),limit=Number("maxLineWidth",settings.MaxLineWidth);
+        bool spaces=options?["insertSpaces"]?.GetValue<bool>() ?? settings.Spaces;
+        if(!onType && selection is {} selected && text[selected.End-1] is not ('\r' or '\n'))
+        {
+            var change=LuaFormatter.FormatRange(text,selected,parser,width,spaces,limit,layout);
+            if(text.AsSpan(change.Range.Start,change.Range.Length).SequenceEqual(change.Text))return new JsonArray();
+            return JsonSerializer.SerializeToNode(new[]{new {range=ToRange(text,change.Range),newText=change.Text}},LspJson.Options);
+        }
+        var edits = LuaFormatter.Edits(text,parser,width,spaces,selection,limit,layout);
+        var diff=_service.Workspace.Config.FormatUseDiff;
+        bool nativeClient=_clientId is "vscode" or "neovim" or "zed" or "intellij";
+        if(selection==null && (diff.HasValue || nativeClient || edits.Count>128))
+        {
+            var formatted=new System.Text.StringBuilder(text.Length);int cursor=0;
+            foreach(var edit in edits.OrderBy(e=>e.Range.Start))
+            {
+                _requestToken.ThrowIfCancellationRequested();
+                formatted.Append(text,cursor,edit.Range.Start-cursor).Append(edit.Text);cursor=edit.Range.End;
+            }
+            var output=formatted.Append(text,cursor,text.Length-cursor).ToString();
+            if(_clientId is "intellij" or "other") output=output.Replace("\r\n","\n");
+            edits=(diff ?? !nativeClient) && Math.Abs(text.Count(c=>c=='\n')-output.Count(c=>c=='\n'))<50
+                ? FormatDiff.Compare(text,output) : [new LuaFormatter.Change(new SourceRange(0,text.Length),output)];
+        }
         return JsonSerializer.SerializeToNode(edits.Select(e => new { range=ToRange(text,e.Range),newText=e.Text }),LspJson.Options);
     }
 
@@ -111,7 +134,54 @@ public sealed partial class LspServer
             member = token.Text;
         }
         var classes = workspace.Files.Where(f => f.Model != null).SelectMany(f => f.Model.Classes.Select(c => (file:f,cls:c))).ToArray();
-        if (!classes.Any(x => x.cls.Name == name)) return result;
+        JsonArray Writes()
+        {
+            var seen=new HashSet<(string,int)>();
+            void Add(LuaFile f,SourceRange range)
+            {
+                if(seen.Add((f.Path,range.Start))) result.Add(JsonSerializer.SerializeToNode(new {uri=PathToUri(f.Path),range=ToRange(f.Text,range)},LspJson.Options));
+            }
+            var local=Declarations(model.RootScope).FirstOrDefault(s=>s.Range.Start==token.Start && s.Name==token.Text) ?? model.ResolveNameAt(token.Start);
+            if(member==null && local?.Kind!=SymbolKind.Local && token.Parent.SyntaxKind==NameExpr && token.Parent.Parent?.SyntaxKind is not (CallExpr or IndexExpr or LocalStat or ReturnStat or AssignStat)) Add(workspace.FindFile(path),token.Range);
+            static LuaType DeclaredType(SemanticModel source,SyntaxToken variable)=>Declarations(source.RootScope).FirstOrDefault(s=>s.Range.Start==variable.Start)?.Type ?? LuaType.Unknown;
+            var tableKey=token.Parent.SyntaxKind==TableFieldAssign;
+            if(tableKey && token.Parent.Parent?.Parent is {SyntaxKind:LocalStat} declaration)
+            {
+                member=token.Text;
+                var variable=declaration.FirstChild(LocalName)?.FirstToken(LuaTokenKind.TkName);
+                if(variable!=null) name=ClassMembers.Name(DeclaredType(model,variable));
+            }
+            foreach(var file in workspace.Files.Where(f=>f.Model!=null))
+            {
+                _requestToken.ThrowIfCancellationRequested();
+                var source=file.Model;
+                if(member!=null && name!=null)
+                    foreach(var field in source.Classes.Where(c=>c.Name==name).SelectMany(c=>c.Fields).Where(f=>f.Name==member)) Add(file,field.Range);
+                foreach(var node in source.SyntaxTree.Root.Descendants())
+                {
+                    if(member==null && node.SyntaxKind is LocalName or NameExpr && node.NameText()==token.Text)
+                    {
+                        if(node.SyntaxKind==NameExpr && (node.Parent?.SyntaxKind!=AssignStat || node.Start>=node.Parent.FirstToken(LuaTokenKind.TkAssign)?.Start)) continue;
+                        var bound=source.ResolveNameAt(node.Start);
+                        if(local?.Kind==SymbolKind.Local ? source==model && (node.Start==local.Range.Start || bound==local) : bound?.Kind!=SymbolKind.Local) Add(file,node.Range);
+                    }
+                    if(member==null) continue;
+                    if(node.SyntaxKind==IndexExpr && SemanticBuilder.NavigationKey(node) is {} k && k.Text==member &&
+                        (node.Parent?.SyntaxKind==FuncStat || node.Parent?.SyntaxKind==AssignStat && node.Start<node.Parent.FirstToken(LuaTokenKind.TkAssign)?.Start))
+                    {
+                        if(name!=null && Receiver(source,node)==name || source==model && node.Start==token.Parent.Start) Add(file,k.Range);
+                    }
+                    if(node.SyntaxKind==TableFieldAssign && node.FirstToken(LuaTokenKind.TkName) is {} fieldKey && fieldKey.Text==member &&
+                        node.Parent?.Parent is {SyntaxKind:LocalStat} owner && owner.FirstChild(LocalName)?.FirstToken(LuaTokenKind.TkName) is {} variable)
+                    {
+                        var bound=DeclaredType(source,variable);
+                        if(source==model && node.Start==token.Parent.Start || name!=null && bound!=null && ClassMembers.Name(bound)==name) Add(file,fieldKey.Range);
+                    }
+                }
+            }
+            return result;
+        }
+        if (!classes.Any(x => x.cls.Name == name) || token.Parent.SyntaxKind==TableFieldAssign) return Writes();
         var derived = new HashSet<string> {name};
         bool changed;
         do
@@ -122,6 +192,7 @@ public sealed partial class LspServer
         } while (changed);
         if (member != null)
         {
+            if(fieldOwner==null && derived.Count==1 && classes.Any(x=>x.cls.Name==name && x.cls.Fields.Any(f=>f.Name==member))) return Writes();
             foreach (var file in workspace.Files.Where(f => f.Model != null))
             {
                 var root = file.Model.SyntaxTree.Root;
@@ -131,8 +202,9 @@ public sealed partial class LspServer
                     result.Add(JsonSerializer.SerializeToNode(new {uri=PathToUri(file.Path),range=ToRange(root.GetText(),site.Range)},LspJson.Options));
                 }
             }
-            return result;
+            return result.Count==0 ? Writes() : result;
         }
+        if(token.Parent.SyntaxKind==NameExpr && derived.Count==1) return Writes();
         foreach (var (file,cls) in classes.Where(x => x.cls.Name != name && derived.Contains(x.cls.Name)))
         {
             var root = file.Model.SyntaxTree.Root;

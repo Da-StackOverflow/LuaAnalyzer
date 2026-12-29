@@ -1,0 +1,186 @@
+[
+  [
+    "test_md",
+    "\n--- # Inline code\n---\n--- `code`\n--- `` code ` with ` backticks ``\n--- `code``with``backticks`\n--- `broken code\n--- [link]\n--- [link `with backticks]`]\n--- [link [with brackets] ]\n--- [link](explicit_href)\n--- [link](explicit()href)\n--- [link](<explicit)href>)\n--- Paragraph with `code`!\n--- Paragraph with [link]!\n--- \\` escaped backtick\n--- *em* em*in*text\n--- _em_ em_in_text\n--- **strong** strong**in**text\n--- __strong__ strong__in__text\n--- broken *em\n--- broken em*\n--- broken **strong\n--- broken strong**\n--- ***both*** both***in***text\n--- ***both end* separately**\n--- ***both end** separately*\n--- *both **start separately***\n--- **both *start separately***\n--- *`foo`*\n---\n--- # Blocks\n---\n--- ## Thematic breaks\n---\n--- - - -\n--- _ _ _\n--- * * *\n--- - _ -\n---\n--- ## Lists\n---\n--- - List\n--- * List 2\n--- + List 3\n--- -Broken list\n---\n--- -    List with indented text\n---\n--- -     List with code\n---       Continuation\n---\n---       Continuation 2\n---\n--- -测试 <- not a list\n---\n--- - 测试 <- list\n---\n--- -\n---   List that starts with empty string\n---\n---  Not list\n---\n---   -  not code\n---\n---         still not code\n---\n---     code\n---\n--- ## Numbered lists\n---\n--- 1. List\n--- 2: List\n--- 3) List\n---   Not list\n---\n--- ## Code\n---\n---     This is code\n---      This is also code\n---       function foo() end\n---\n--- ## Fenced code\n---\n--- ```syntax\n--- code\n--- ```\n--- not code\n--- ~~~syntax\n--- code\n--- ```\n--- still code\n--- ~~~\n---\n--- ````code with 4 fences\n--- ```\n--- ````\n---\n--- ```inline code```\n--- not code\n---\n--- ```lua\n--- function foo()\n---     local long_string = [[\n---         content\n---     ]]\n--- end\n--- ```\n---\n--- ## Quotes\n---\n--- > Quote\n--- > Continues\n---\n--- > Quote 2\n---\n--- ## Disabled MySt extensions\n---\n--- $$\n--- math\n--- $$\n---\n--- ```{directive}\n--- ```\n---\n--- ## Link anchor\n---\n--- [link]: https://example.com\n",
+    "--- <Scope><Markup>#</Markup> Inline code</Scope>\n---\n--- <Markup>`</Markup><Code>code</Code><Markup>`</Markup>\n--- <Markup>``</Markup><Code> code ` with ` backticks </Code><Markup>``</Markup>\n--- <Markup>`</Markup><Code>code``with``backticks</Code><Markup>`</Markup>\n--- `broken code\n--- <Link>[link]</Link>\n--- <Link>[link `with backticks]`]</Link>\n--- <Link>[link [with brackets] ]</Link>\n--- <Link>[link](explicit_href)</Link>\n--- <Link>[link](explicit()href)</Link>\n--- <Link>[link](<explicit)href>)</Link>\n--- Paragraph with <Markup>`</Markup><Code>code</Code><Markup>`</Markup>!\n--- Paragraph with <Link>[link]</Link>!\n--- <Markup>\\`</Markup> escaped backtick\n--- <Em><Markup>*</Markup>em<Markup>*</Markup></Em> em<Em><Markup>*</Markup>in<Markup>*</Markup></Em>text\n--- <Em><Markup>_</Markup>em<Markup>_</Markup></Em> em_in_text\n--- <Strong><Markup>**</Markup>strong<Markup>**</Markup></Strong> strong<Strong><Markup>**</Markup>in<Markup>**</Markup></Strong>text\n--- <Strong><Markup>__</Markup>strong<Markup>__</Markup></Strong> strong__in__text\n--- broken *em\n--- broken em*\n--- broken **strong\n--- broken strong**\n--- <Em><Strong><Markup>***</Markup>both<Markup>***</Markup></Strong></Em> both<Em><Strong><Markup>***</Markup>in<Markup>***</Markup></Strong></Em>text\n--- <Em><Strong><Markup>***</Markup>both end<Markup>*</Markup></Strong></Em><Strong> separately<Markup>**</Markup></Strong>\n--- <Em><Strong><Markup>***</Markup>both end<Markup>**</Markup></Strong></Em><Em> separately<Markup>*</Markup></Em>\n--- <Em><Markup>*</Markup>both <Strong><Markup>**</Markup>start separately<Markup>***</Markup></Strong></Em>\n--- <Strong><Markup>**</Markup>both <Em><Markup>*</Markup>start separately<Markup>***</Markup></Em></Strong>\n--- <Em><Markup>*</Markup><Markup>`</Markup><Code>foo</Code><Markup>`</Markup><Markup>*</Markup></Em>\n---\n--- <Scope><Markup>#</Markup> Blocks</Scope>\n---\n--- <Scope><Markup>##</Markup> Thematic breaks</Scope>\n---\n--- <Scope><Markup>-</Markup> <Markup>-</Markup> <Markup>-</Markup></Scope>\n--- <Scope><Markup>_</Markup> <Markup>_</Markup> <Markup>_</Markup></Scope>\n--- <Scope><Markup>*</Markup> <Markup>*</Markup> <Markup>*</Markup></Scope>\n--- <Scope><Markup>-</Markup> _ -\n---\n--- </Scope><Scope><Markup>##</Markup> Lists</Scope>\n---\n--- <Scope><Markup>-</Markup> List\n--- </Scope><Scope><Markup>*</Markup> List 2\n--- </Scope><Scope><Markup>+</Markup> List 3\n--- </Scope>-Broken list\n---\n--- <Scope><Markup>-</Markup>    List with indented text\n---\n--- </Scope><Scope><Markup>-</Markup> <Scope>    <CodeBlock>List with code</CodeBlock>\n---       <CodeBlock>Continuation</CodeBlock>\n---\n---       <CodeBlock>Continuation 2</CodeBlock>\n---\n--- </Scope></Scope>-测试 <- not a list\n---\n--- <Scope><Markup>-</Markup> 测试 <- list\n---\n--- </Scope><Scope><Markup>-</Markup>\n---   List that starts with empty string\n---\n--- </Scope> Not list\n---\n--- <Scope>  <Markup>-</Markup>  not code\n---\n---         still not code\n---\n--- </Scope><Scope>    <CodeBlock>code</CodeBlock>\n---\n--- </Scope><Scope><Markup>##</Markup> Numbered lists</Scope>\n---\n--- <Scope><Markup>1.</Markup> List\n--- </Scope><Scope><Markup>2:</Markup> List\n--- </Scope><Scope><Markup>3)</Markup> List\n--- </Scope>  Not list\n---\n--- <Scope><Markup>##</Markup> Code</Scope>\n---\n--- <Scope>    <CodeBlock>This is code</CodeBlock>\n---     <CodeBlock> This is also code</CodeBlock>\n---     <CodeBlock>  function foo() end</CodeBlock>\n---\n--- </Scope><Scope><Markup>##</Markup> Fenced code</Scope>\n---\n--- <Scope><Markup>```</Markup><CodeBlock>syntax</CodeBlock>\n--- <CodeBlock>code</CodeBlock>\n--- <Markup>```</Markup></Scope>\n--- not code\n--- <Scope><Markup>~~~</Markup><CodeBlock>syntax</CodeBlock>\n--- <CodeBlock>code</CodeBlock>\n--- <CodeBlock>```</CodeBlock>\n--- <CodeBlock>still code</CodeBlock>\n--- <Markup>~~~</Markup></Scope>\n---\n--- <Scope><Markup>````</Markup><CodeBlock>code with 4 fences</CodeBlock>\n--- <CodeBlock>```</CodeBlock>\n--- <Markup>````</Markup></Scope>\n---\n--- <Markup>```</Markup><Code>inline code</Code><Markup>```</Markup>\n--- not code\n---\n--- <Scope><Markup>```</Markup><CodeBlock>lua</CodeBlock>\n--- <CodeBlockHl(Keyword)>function</CodeBlockHl(Keyword)> <CodeBlockHl(Function)>foo</CodeBlockHl(Function)><CodeBlockHl(Operators)>()</CodeBlockHl(Operators)>\n---     <CodeBlockHl(Keyword)>local</CodeBlockHl(Keyword)> <CodeBlockHl(Variable)>long_string</CodeBlockHl(Variable)> <CodeBlockHl(Operators)>=</CodeBlockHl(Operators)> <CodeBlockHl(String)>[[</CodeBlockHl(String)>\n--- <CodeBlockHl(String)>        content</CodeBlockHl(String)>\n--- <CodeBlockHl(String)>    ]]</CodeBlockHl(String)>\n--- <CodeBlockHl(Keyword)>end</CodeBlockHl(Keyword)>\n--- <Markup>```</Markup></Scope>\n---\n--- <Scope><Markup>##</Markup> Quotes</Scope>\n---\n--- <Scope><Markup>></Markup> Quote\n--- <Markup>></Markup> Continues\n---</Scope>\n--- <Scope><Markup>></Markup> Quote 2\n---</Scope>\n--- <Scope><Markup>##</Markup> Disabled MySt extensions</Scope>\n---\n--- $$\n--- math\n--- $$\n---\n--- <Scope><Markup>```</Markup><CodeBlock>{directive}</CodeBlock>\n--- <Markup>```</Markup></Scope>\n---\n--- <Scope><Markup>##</Markup> Link anchor</Scope>\n---\n--- <Scope><Link>[link]</Link><Markup>:</Markup> <Link>https://example.com</Link></Scope>",
+    null,
+    false,
+    false
+  ],
+  [
+    "test_myst",
+    "\n--- # Inline\n---\n--- {lua:obj}`a.b.c`, {lua:obj}`~a.b.c`,\n--- {lua:obj}`<a.b.c>`, {lua:obj}`<~a.b.c>`, {lua:obj}`title <~a.b.c>`.\n--- $inline math$, text, $$more inline math$$, a simple $dollar,\n--- $$even more inline math$$.\n---\n--- # Directives\n---\n--- ```{directive}\n--- ```\n--- ```{directive}\n--- Body\n--- ```\n--- ```{directive}\n--- :param: value\n--- Body\n--- ```\n--- ```{directive}\n--- ---\n--- param\n--- ---\n--- Body\n--- ```\n--- ````{directive1}\n--- Body\n--- ```{directive2}\n--- Body\n--- ```\n--- Body\n--- ````\n--- ```{code-block} lua\n--- function foo() end\n--- ```\n---\n--- # Math\n---\n--- $$\n--- \\frac{1}{2}\n--- $$\n---\n--- Text\n---\n--- $$\n--- \\frac{1}{2}\n--- $$ (anchor)\n",
+    "--- <Scope><Markup>#</Markup> Inline</Scope>\n---\n--- <Markup>{</Markup><Arg>lua:obj</Arg><Markup>}`</Markup><Ref>a.b.c</Ref><Markup>`</Markup>, <Markup>{</Markup><Arg>lua:obj</Arg><Markup>}`</Markup><Code>~</Code><Ref>a.b.c</Ref><Markup>`</Markup>,\n--- <Markup>{</Markup><Arg>lua:obj</Arg><Markup>}`</Markup><Code><</Code><Ref>a.b.c</Ref><Code>></Code><Markup>`</Markup>, <Markup>{</Markup><Arg>lua:obj</Arg><Markup>}`</Markup><Code><~</Code><Ref>a.b.c</Ref><Code>></Code><Markup>`</Markup>, <Markup>{</Markup><Arg>lua:obj</Arg><Markup>}`</Markup><Code>title <~</Code><Ref>a.b.c</Ref><Code>></Code><Markup>`</Markup>.\n--- <Markup>$</Markup><Code>inline math</Code><Markup>$</Markup>, text, <Markup>$$</Markup><Code>more inline math</Code><Markup>$$</Markup>, a simple $dollar,\n--- <Markup>$$</Markup><Code>even more inline math</Code><Markup>$$</Markup>.\n---\n--- <Scope><Markup>#</Markup> Directives</Scope>\n---\n--- <Scope><Markup>```{</Markup><Arg>directive</Arg><Markup>}</Markup>\n--- <Markup>```</Markup></Scope>\n--- <Scope><Markup>```{</Markup><Arg>directive</Arg><Markup>}</Markup>\n--- Body\n--- <Markup>```</Markup></Scope>\n--- <Scope><Markup>```{</Markup><Arg>directive</Arg><Markup>}</Markup>\n--- <Markup>:</Markup><Arg>param</Arg><Markup>:</Markup> <CodeBlock>value</CodeBlock>\n--- Body\n--- <Markup>```</Markup></Scope>\n--- <Scope><Markup>```{</Markup><Arg>directive</Arg><Markup>}</Markup>\n--- <Markup>---</Markup>\n--- <CodeBlock>param</CodeBlock>\n--- <Markup>---</Markup>\n--- Body\n--- <Markup>```</Markup></Scope>\n--- <Scope><Markup>````{</Markup><Arg>directive1</Arg><Markup>}</Markup>\n--- Body\n--- <Scope><Markup>```{</Markup><Arg>directive2</Arg><Markup>}</Markup>\n--- Body\n--- <Markup>```</Markup></Scope>\n--- Body\n--- <Markup>````</Markup></Scope>\n--- <Scope><Markup>```{</Markup><Arg>code-block</Arg><Markup>}</Markup> <CodeBlock>lua</CodeBlock>\n--- <CodeBlockHl(Keyword)>function</CodeBlockHl(Keyword)> <CodeBlockHl(Function)>foo</CodeBlockHl(Function)><CodeBlockHl(Operators)>()</CodeBlockHl(Operators)> <CodeBlockHl(Keyword)>end</CodeBlockHl(Keyword)>\n--- <Markup>```</Markup></Scope>\n---\n--- <Scope><Markup>#</Markup> Math</Scope>\n---\n--- <Scope><Markup>$$</Markup>\n--- <CodeBlock>\\frac{1}{2}</CodeBlock>\n--- <Markup>$$</Markup></Scope>\n---\n--- Text\n---\n--- <Scope><Markup>$$</Markup>\n--- <CodeBlock>\\frac{1}{2}</CodeBlock>\n--- <Markup>$$</Markup> <Arg>(anchor)</Arg></Scope>",
+    null,
+    false,
+    false
+  ],
+  [
+    "test_javadoc_link",
+    "\n--- This is a {@link MyClass#method} reference.\n--- Another {@link com.example.Class#field} reference.\n--- Simple {@link Object} reference.\n--- Invalid {not a link} and {@incomplete link.\n--- With escape {@link Class\\#method} test.\n",
+    "--- This is a <CodeBlockHl(Operators)>{</CodeBlockHl(Operators)><CodeBlockHl(Decorator)>@link</CodeBlockHl(Decorator)> <JavadocLink>MyClass#method</JavadocLink><CodeBlockHl(Operators)>}</CodeBlockHl(Operators)> reference.\n--- Another <CodeBlockHl(Operators)>{</CodeBlockHl(Operators)><CodeBlockHl(Decorator)>@link</CodeBlockHl(Decorator)> <JavadocLink>com.example.Class#field</JavadocLink><CodeBlockHl(Operators)>}</CodeBlockHl(Operators)> reference.\n--- Simple <CodeBlockHl(Operators)>{</CodeBlockHl(Operators)><CodeBlockHl(Decorator)>@link</CodeBlockHl(Decorator)> <JavadocLink>Object</JavadocLink><CodeBlockHl(Operators)>}</CodeBlockHl(Operators)> reference.\n--- Invalid {not a link} and {@incomplete link.\n--- With escape <CodeBlockHl(Operators)>{</CodeBlockHl(Operators)><CodeBlockHl(Decorator)>@link</CodeBlockHl(Decorator)> <JavadocLink>Class\\#method</JavadocLink><CodeBlockHl(Operators)>}</CodeBlockHl(Operators)> test.",
+    null,
+    false,
+    false
+  ],
+  [
+    "test_myst_primary_domain",
+    "--- See {obj}`ref`",
+    "--- See <Markup>{</Markup><Arg>obj</Arg><Markup>}`</Markup><Ref>ref</Ref><Markup>`</Markup>",
+    null,
+    false,
+    true
+  ],
+  [
+    "test_myst_search_at_offset",
+    "--- See {lua:obj}`x` {lua:obj}`ref`",
+    "--- See {lua:obj}`x` {lua:obj}`<Ref>ref</Ref>`",
+    31,
+    false,
+    false
+  ],
+  [
+    "test_myst_search_at_offset",
+    "--- See {lua:obj}`x` {lua:obj}`ref`",
+    "--- See {lua:obj}`x` {lua:obj}`<Ref>ref</Ref>`",
+    32,
+    false,
+    false
+  ],
+  [
+    "test_myst_search_at_offset",
+    "--- See {lua:obj}`x` {lua:obj}`ref`",
+    "--- See {lua:obj}`x` {lua:obj}`<Ref>ref</Ref>`",
+    34,
+    false,
+    false
+  ],
+  [
+    "test_md_no_indent",
+    "\n---```lua\n---\n--- local t = 213\n---```\n---\n--- .. code-block:: lua\n---\n---    local t = 123\n---    yes = 1123\nlocal t = 123\n",
+    "---<Scope><Markup>```</Markup><CodeBlock>lua</CodeBlock>\n---\n--- <CodeBlockHl(Keyword)>local</CodeBlockHl(Keyword)> <CodeBlockHl(Variable)>t</CodeBlockHl(Variable)> <CodeBlockHl(Operators)>=</CodeBlockHl(Operators)> <CodeBlockHl(Number)>213</CodeBlockHl(Number)>\n---<Markup>```</Markup></Scope>\n---\n--- .. code-block:: lua\n---\n---<Scope>    <CodeBlock>local t = 123</CodeBlock>\n---    <CodeBlock>yes = 1123</CodeBlock></Scope>\nlocal t = 123",
+    null,
+    false,
+    false
+  ],
+  [
+    "test_rst",
+    "\n--- Inline markup\n--- =============\n---\n--- Not valid markup\n--- ----------------\n---\n--- - 2 * x a ** b (* BOM32_* ` `` _ __ | (breaks rule 1)\n--- - || (breaks rule 3)\n--- - \"*\" '|' (*) [*] {*} <*> “*” »*« ›*‹ «*» »*» ›*› (breaks rule 5)\n--- - 2*x a**b O(N**2) e**(x*y) f(x)*f(y) a|b file*.* __init__ __init__() (breaks rule 6)\n---\n---\n--- Valid markup\n--- ------------\n---\n--- Style: *em*, **strong**, ***strong, with stars***, *broken `em`.\n--- Implicit ref: `something`, `a\\` b`. Broken: `something\n--- Explicit ref: :role:`ref`. Broken: :role:`ref\n--- Lua ref: :lua:obj:`a.b.c`, :lua:obj:`~a.b.c`, :lua:obj:`title <a.b.c>`.\n--- Code block: ``code``, ``code `backticks```,\n--- ``escapes don't work here\\``, ``{ 1, 2, nil, 4 }``.\n--- Broken code block: ``foo *bar*\n--- Implicit hyperlinks: target_, anonymous__, not a link___.\n--- Explicit hyperlinks: `target`_, `anonymous`__.\n--- Malformed ref: :lua:obj:`~a.b.c`__ (still parsed as ref).\n--- Hyperlink: `foo bar`_, `foo bar`__, `foo <bar>`_.\n--- Internal hyperlink: _`foo bar`. Broken _`foo bar\n--- Footnote: [1]_, [2], [3\n--- Replacement: |foo|, |bar|_, |baz|__.\n--- *2 * x  *a **b *.rst*\n--- *2*x a**b O(N**2) e**(x*y) f(x)*f(y) a*(1+2)*\n---\n--- Block markup\n--- ============\n---\n--- Lists\n--- -----\n---\n--- - List 1\n---   Continuation\n---\n---   Continuation 2\n---\n--- -  List 2\n---    Continuation\n---   Not a continuation\n---\n--- - List\n---\n---   - Nested list\n---\n--- - List\n--- Not list\n---\n--- - List\n--- -\n--- - List\n---\n---\n--- Numbered lists\n--- --------------\n---\n--- 1.  List.\n---\n--- 1)  List.\n---\n--- (1) List.\n---\n--- A) This is not\n--- a list\n---\n--- A) This is a list.\n---\n--- 1) This is not a list...\n--- 2. because list style changes without a blank line.\n---\n--- 1) This is a list...\n--- 2) because list style doesn't change.\n---\n--- \\A. Einstein was a really smart dude.\n---\n--- 1. Item 1 initial text.\n---\n---    a) Item 1a.\n---    b) Item 1b.\n---\n--- 2. a) Item 2a.\n---    b) Item 2b.\n---\n--- 1. List\n--- 2.\n--- 3. List\n---\n---\n--- Field list\n--- ----------\n---\n--- :Field: content\n--- :Field:2: Content\n--- :Field:3: Content\n---           Continuation\n--- :Field\\: 4: Content\n---\n---\n--- Line block\n--- ----------\n---\n--- | Lend us a couple of bob till Thursday.\n--- | I'm absolutely skint.\n--- | But I'm expecting a postal order and I can pay you back\n---   as soon as it comes.\n--- | Love, Ewan.\n---\n---   Not a continuation.\n---\n---\n--- Block quotes\n--- ------------\n---\n--- This is an ordinary paragraph, introducing a block quote.\n---\n---     \"It is my business to know things.  That is my trade.\"\n---\n---     -- Sherlock Holmes\n---\n--- * List item.\n---\n--- ..\n---\n---     Block quote 3.\n---\n---\n--- Doctest blocks\n--- --------------\n---\n--- >>> print('this is a Doctest block')\n--- this is a Doctest block\n--- >>> print('foo bar')\n--- ... None\n--- foo bar\n---\n--- Explicit markup\n--- ---------------\n---\n--- .. Comment\n---\n---    With continuation\n---\n--- .. [1] Footnote\n---\n--- .. [#] Long footnote\n---    with continuation.\n---\n---    - And nested content.\n---\n--- .. _target:\n---\n--- .. _hyperlink-name: link-block\n---\n--- .. _`FAQTS: Computers: Programming: Languages: Python`:\n---    http://python.faqts.com/\n---\n--- .. _entirely-below:\n---    https://docutils.\n---    sourceforge.net/rst.html\n---\n--- .. _Chapter One\\: \"Tadpole Days\":\n---\n--- It's not easy being green...\n---\n--- .. directive::\n---\n--- .. directive:: args\n---    :param: value\n---    param 2\n---\n---    Content.\n---\n---    - Nested content.\n---\n--- .. code-block:: python\n---\n---    def foo():\n---        pass\n---\n--- .. code-block:: lua\n---    :linenos:\n---\n---    function foo(x)\n---        print([[\n---            long string\n---        ]])\n---    end\n---\n---\n--- Implicit hyperlink target\n--- -------------------------\n---\n--- __ anonymous-hyperlink-target-link-block\n---\n---\n--- Literal blocks\n--- --------------\n---\n--- ::\n---\n---   This is code!\n---\n--- Some code::\n---\n---   Code...\n---\n---   ...continues.\n---\n--- ::\n---\n--- - This is also code!\n--- -\n--- - Continues.\n---\n--- - And this is list.\n",
+    "--- <Scope>Inline markup\n--- <Markup>=============</Markup></Scope>\n---\n--- <Scope>Not valid markup\n--- <Markup>----------------</Markup></Scope>\n---\n--- <Scope><Markup>-</Markup> 2 * x a ** b (* BOM32_* ` `` _ __ | (breaks rule 1)</Scope>\n--- <Scope><Markup>-</Markup> || (breaks rule 3)</Scope>\n--- <Scope><Markup>-</Markup> \"*\" '|' (*) [*] {*} <*> “*” »*« ›*‹ «*» »*» ›*› (breaks rule 5)</Scope>\n--- <Scope><Markup>-</Markup> 2*x a**b O(N**2) e**(x*y) f(x)*f(y) a|b file*.* __init__ __init__() (breaks rule 6)</Scope>\n---\n---\n--- <Scope>Valid markup\n--- <Markup>------------</Markup></Scope>\n---\n--- Style: <Em><Markup>*</Markup>em<Markup>*</Markup></Em>, <Strong><Markup>**</Markup>strong<Markup>**</Markup></Strong>, <Strong><Markup>**</Markup>*strong, with stars*<Markup>**</Markup></Strong>, *broken <Markup>`</Markup><Code>em</Code><Markup>`</Markup>.\n--- Implicit ref: <Markup>`</Markup><Code>something</Code><Markup>`</Markup>, <Markup>`</Markup><Code>a\\` b</Code><Markup>`</Markup>. Broken: `something\n--- Explicit ref: <Markup>:</Markup><Arg>role</Arg><Markup>:`</Markup><Code>ref</Code><Markup>`</Markup>. Broken: :role:`ref\n--- Lua ref: <Markup>:</Markup><Arg>lua:obj</Arg><Markup>:`</Markup><Ref>a.b.c</Ref><Markup>`</Markup>, <Markup>:</Markup><Arg>lua:obj</Arg><Markup>:`</Markup><Code>~</Code><Ref>a.b.c</Ref><Markup>`</Markup>, <Markup>:</Markup><Arg>lua:obj</Arg><Markup>:`</Markup><Code>title <</Code><Ref>a.b.c</Ref><Code>></Code><Markup>`</Markup>.\n--- Code block: <Markup>``</Markup><Code>code</Code><Markup>``</Markup>, <Markup>``</Markup><Code>code `backticks`</Code><Markup>``</Markup>,\n--- <Markup>``</Markup><Code>escapes don't work here\\</Code><Markup>``</Markup>, <Markup>``</Markup><Code>{ 1, 2, nil, 4 }</Code><Markup>``</Markup>.\n--- Broken code block: ``foo <Em><Markup>*</Markup>bar<Markup>*</Markup></Em>\n--- Implicit hyperlinks: <Link>target</Link><Markup>_</Markup>, <Link>anonymous</Link><Markup>__</Markup>, not a link___.\n--- Explicit hyperlinks: <Markup>`</Markup><Link>target</Link><Markup>`_</Markup>, <Markup>`</Markup><Link>anonymous</Link><Markup>`__</Markup>.\n--- Malformed ref: <Markup>:</Markup><Arg>lua:obj</Arg><Markup>:`</Markup><Code>~</Code><Ref>a.b.c</Ref><Markup>`__</Markup> (still parsed as ref).\n--- Hyperlink: <Markup>`</Markup><Link>foo bar</Link><Markup>`_</Markup>, <Markup>`</Markup><Link>foo bar</Link><Markup>`__</Markup>, <Markup>`</Markup><Link>foo <bar></Link><Markup>`_</Markup>.\n--- Internal hyperlink: <Markup>_`</Markup><Link>foo bar</Link><Markup>`</Markup>. Broken _`foo bar\n--- Footnote: <Markup>[</Markup><Link>1</Link><Markup>]_</Markup>, [2], [3\n--- Replacement: <Markup>|</Markup><Code>foo</Code><Markup>|</Markup>, <Markup>|</Markup><Link>bar</Link><Markup>|_</Markup>, <Markup>|</Markup><Link>baz</Link><Markup>|__</Markup>.\n--- <Em><Markup>*</Markup>2 * x  *a **b *.rst<Markup>*</Markup></Em>\n--- <Em><Markup>*</Markup>2*x a**b O(N**2) e**(x*y) f(x)*f(y) a*(1+2)<Markup>*</Markup></Em>\n---\n--- <Scope>Block markup\n--- <Markup>============</Markup></Scope>\n---\n--- <Scope>Lists\n--- <Markup>-----</Markup></Scope>\n---\n--- <Scope><Markup>-</Markup> List 1\n---   Continuation\n---\n---   Continuation 2</Scope>\n---\n--- <Scope><Markup>-</Markup>  List 2\n---    Continuation</Scope>\n--- <Scope>  Not a continuation</Scope>\n---\n--- <Scope><Markup>-</Markup> List\n---\n---   <Scope><Markup>-</Markup> Nested list</Scope></Scope>\n---\n--- <Scope><Markup>-</Markup> List</Scope>\n--- Not list\n---\n--- <Scope><Markup>-</Markup> List</Scope>\n--- <Scope><Markup>-</Markup></Scope>\n--- <Scope><Markup>-</Markup> List</Scope>\n---\n---\n--- <Scope>Numbered lists\n--- <Markup>--------------</Markup></Scope>\n---\n--- <Scope><Markup>1.</Markup>  List.</Scope>\n---\n--- <Scope><Markup>1)</Markup>  List.</Scope>\n---\n--- <Scope><Markup>(1)</Markup> List.</Scope>\n---\n--- A) This is not\n--- a list\n---\n--- <Scope><Markup>A)</Markup> This is a list.</Scope>\n---\n--- 1) This is not a list...\n--- 2. because list style changes without a blank line.\n---\n--- <Scope><Markup>1)</Markup> This is a list...</Scope>\n--- <Scope><Markup>2)</Markup> because list style doesn't change.</Scope>\n---\n--- <Markup>\\A</Markup>. Einstein was a really smart dude.\n---\n--- <Scope><Markup>1.</Markup> Item 1 initial text.\n---\n---    <Scope><Markup>a)</Markup> Item 1a.</Scope>\n---    <Scope><Markup>b)</Markup> Item 1b.</Scope></Scope>\n---\n--- <Scope><Markup>2.</Markup> <Scope><Markup>a)</Markup> Item 2a.</Scope>\n---    <Scope><Markup>b)</Markup> Item 2b.</Scope></Scope>\n---\n--- <Scope><Markup>1.</Markup> List</Scope>\n--- <Scope><Markup>2.</Markup></Scope>\n--- <Scope><Markup>3.</Markup> List</Scope>\n---\n---\n--- <Scope>Field list\n--- <Markup>----------</Markup></Scope>\n---\n--- :Field: content\n--- :Field:2: Content\n--- :Field:3: Content\n---           Continuation\n--- :Field<Markup>\\:</Markup> 4: Content\n---\n---\n--- <Scope>Line block\n--- <Markup>----------</Markup></Scope>\n---\n--- <Scope><Markup>|</Markup> Lend us a couple of bob till Thursday.</Scope>\n--- <Scope><Markup>|</Markup> I'm absolutely skint.</Scope>\n--- <Scope><Markup>|</Markup> But I'm expecting a postal order and I can pay you back\n---   as soon as it comes.</Scope>\n--- <Scope><Markup>|</Markup> Love, Ewan.</Scope>\n---\n--- <Scope>  Not a continuation.</Scope>\n---\n---\n--- <Scope>Block quotes\n--- <Markup>------------</Markup></Scope>\n---\n--- This is an ordinary paragraph, introducing a block quote.\n---\n--- <Scope>    \"It is my business to know things.  That is my trade.\"\n---\n---     -- Sherlock Holmes</Scope>\n---\n--- <Scope><Markup>*</Markup> List item.</Scope>\n---\n--- ..\n---\n--- <Scope>    Block quote 3.</Scope>\n---\n---\n--- <Scope>Doctest blocks\n--- <Markup>--------------</Markup></Scope>\n---\n--- <Scope><Markup>>>></Markup> <CodeBlock>print('this is a Doctest block')</CodeBlock>\n--- <CodeBlock>this is a Doctest block</CodeBlock>\n--- <Markup>>>></Markup> <CodeBlock>print('foo bar')</CodeBlock>\n--- <Markup>...</Markup> <CodeBlock>None</CodeBlock>\n--- <CodeBlock>foo bar</CodeBlock>\n---</Scope>\n--- <Scope>Explicit markup\n--- <Markup>---------------</Markup></Scope>\n---\n--- <Scope><Markup>..</Markup> Comment\n---\n---    With continuation</Scope>\n---\n--- <Scope><Markup>..</Markup> <Markup>[</Markup><Arg>1</Arg><Markup>]</Markup> Footnote</Scope>\n---\n--- <Scope><Markup>..</Markup> <Markup>[</Markup><Arg>#</Arg><Markup>]</Markup> Long footnote\n---    <CodeBlock>with continuation.</CodeBlock>\n---\n---    <Scope><Markup>-</Markup> And nested content.</Scope></Scope>\n---\n--- <Scope><Markup>..</Markup> <Markup>_</Markup><Arg>target</Arg><Markup>:</Markup></Scope>\n---\n--- <Scope><Markup>..</Markup> <Markup>_</Markup><Arg>hyperlink-name</Arg><Markup>:</Markup> <Link>link-block</Link></Scope>\n---\n--- <Scope><Markup>..</Markup> <Markup>_</Markup><Arg>`FAQTS: Computers: Programming: Languages: Python`</Arg><Markup>:</Markup>\n---    <Link>http://python.faqts.com/</Link></Scope>\n---\n--- <Scope><Markup>..</Markup> <Markup>_</Markup><Arg>entirely-below</Arg><Markup>:</Markup>\n---    <Link>https://docutils.</Link>\n---    <Link>sourceforge.net/rst.html</Link></Scope>\n---\n--- <Scope><Markup>..</Markup> <Markup>_</Markup><Arg>Chapter One\\: \"Tadpole Days\"</Arg><Markup>:</Markup></Scope>\n---\n--- It's not easy being green...\n---\n--- <Scope><Markup>..</Markup> <Arg>directive</Arg><Markup>::</Markup></Scope>\n---\n--- <Scope><Markup>..</Markup> <Arg>directive</Arg><Markup>::</Markup> <CodeBlock>args</CodeBlock>\n---    <Markup>:</Markup><Arg>param</Arg><Markup>:</Markup> <CodeBlock>value</CodeBlock>\n---    <CodeBlock>param 2</CodeBlock>\n---\n---    Content.\n---\n---    <Scope><Markup>-</Markup> Nested content.</Scope></Scope>\n---\n--- <Scope><Markup>..</Markup> <Arg>code-block</Arg><Markup>::</Markup> <CodeBlock>python</CodeBlock>\n---\n---    <CodeBlock>def foo():</CodeBlock>\n---    <CodeBlock>    pass</CodeBlock></Scope>\n---\n--- <Scope><Markup>..</Markup> <Arg>code-block</Arg><Markup>::</Markup> <CodeBlock>lua</CodeBlock>\n---    <Markup>:</Markup><Arg>linenos</Arg><Markup>:</Markup>\n---\n---    <CodeBlockHl(Keyword)>function</CodeBlockHl(Keyword)> <CodeBlockHl(Function)>foo</CodeBlockHl(Function)><CodeBlockHl(Operators)>(</CodeBlockHl(Operators)><CodeBlockHl(Variable)>x</CodeBlockHl(Variable)><CodeBlockHl(Operators)>)</CodeBlockHl(Operators)>\n---        <CodeBlockHl(Function)>print</CodeBlockHl(Function)><CodeBlockHl(Operators)>(</CodeBlockHl(Operators)><CodeBlockHl(String)>[[</CodeBlockHl(String)>\n---    <CodeBlockHl(String)>        long string</CodeBlockHl(String)>\n---    <CodeBlockHl(String)>    ]]</CodeBlockHl(String)><CodeBlockHl(Operators)>)</CodeBlockHl(Operators)>\n---    <CodeBlockHl(Keyword)>end</CodeBlockHl(Keyword)></Scope>\n---\n---\n--- <Scope>Implicit hyperlink target\n--- <Markup>-------------------------</Markup></Scope>\n---\n--- <Scope><Link>__</Link> <Link>anonymous-hyperlink-target-link-block</Link></Scope>\n---\n---\n--- <Scope>Literal blocks\n--- <Markup>--------------</Markup></Scope>\n---\n--- ::\n---\n---   <Scope><CodeBlock>This is code!</CodeBlock></Scope>\n---\n--- Some code::\n---\n---   <Scope><CodeBlock>Code...</CodeBlock>\n---\n---   <CodeBlock>...continues.</CodeBlock></Scope>\n---\n--- ::\n---\n--- <Markup>-</Markup><Scope><CodeBlock> This is also code!</CodeBlock>\n--- <Markup>-</Markup>\n--- <Markup>-</Markup><CodeBlock> Continues.</CodeBlock></Scope>\n---\n--- <Scope><Markup>-</Markup> And this is list.</Scope>",
+    null,
+    false,
+    false
+  ],
+  [
+    "test_rst_no_indent",
+    "\n---```lua\n---\n--- local t = 213\n---```\n---\n--- .. code-block:: lua\n---\n---    local t = 123\n---    yes = 1123\nlocal t = 123\n",
+    "---```lua\n---\n---<Scope> local t = 213</Scope>\n---```\n---\n---<Scope> <Scope><Markup>..</Markup> <Arg>code-block</Arg><Markup>::</Markup> <CodeBlock>lua</CodeBlock>\n---\n---    <CodeBlockHl(Keyword)>local</CodeBlockHl(Keyword)> <CodeBlockHl(Variable)>t</CodeBlockHl(Variable)> <CodeBlockHl(Operators)>=</CodeBlockHl(Operators)> <CodeBlockHl(Number)>123</CodeBlockHl(Number)>\n---    <CodeBlockHl(Variable)>yes</CodeBlockHl(Variable)> <CodeBlockHl(Operators)>=</CodeBlockHl(Operators)> <CodeBlockHl(Number)>1123</CodeBlockHl(Number)></Scope></Scope>\nlocal t = 123",
+    null,
+    true,
+    false
+  ],
+  [
+    "test_rst_default_role",
+    "--- See `ref`",
+    "--- See <Markup>`</Markup><Ref>ref</Ref><Markup>`</Markup>",
+    null,
+    true,
+    false
+  ],
+  [
+    "test_rst_primary_domain",
+    "--- See :obj:`ref`",
+    "--- See <Markup>:</Markup><Arg>obj</Arg><Markup>:`</Markup><Ref>ref</Ref><Markup>`</Markup>",
+    null,
+    false,
+    true
+  ],
+  [
+    "test_rst_search_at_offset",
+    "--- See :lua:obj:`x` :lua:obj:`ref`",
+    "--- See :lua:obj:`x` :lua:obj:`<Ref>ref</Ref>`",
+    31,
+    false,
+    false
+  ],
+  [
+    "test_rst_search_at_offset",
+    "--- See :lua:obj:`x` :lua:obj:`ref`",
+    "--- See :lua:obj:`x` :lua:obj:`<Ref>ref</Ref>`",
+    32,
+    false,
+    false
+  ],
+  [
+    "test_rst_search_at_offset",
+    "--- See :lua:obj:`x` :lua:obj:`ref`",
+    "--- See :lua:obj:`x` :lua:obj:`<Ref>ref</Ref>`",
+    34,
+    false,
+    false
+  ],
+  [
+    "test_rst_search_at_offset",
+    "--- See :lua:obj:`x` :lua:obj:`",
+    "--- See :lua:obj:`x` :lua:obj:`<Ref></Ref>",
+    31,
+    false,
+    false
+  ],
+  [
+    "test_rst_search_at_offset",
+    "--- See :lua:obj:`x` :lua:obj:``...",
+    "--- See :lua:obj:`x` :lua:obj:`<Ref>`</Ref>...",
+    31,
+    false,
+    false
+  ],
+  [
+    "test_rst_search_at_offset_default_role",
+    "--- See `ab`",
+    "--- See `<Ref>ab</Ref>`",
+    9,
+    true,
+    false
+  ],
+  [
+    "test_rst_search_at_offset_default_role",
+    "--- See `ab`",
+    "--- See `<Ref>ab</Ref>`",
+    10,
+    true,
+    false
+  ],
+  [
+    "test_rst_search_at_offset_default_role",
+    "--- See `ab`",
+    "--- See `<Ref>ab</Ref>`",
+    11,
+    true,
+    false
+  ],
+  [
+    "test_rst_search_at_offset_default_role",
+    "--- See `",
+    "--- See `<Ref></Ref>",
+    9,
+    true,
+    false
+  ],
+  [
+    "test_rst_search_at_offset_default_role",
+    "--- See `...",
+    "--- See `<Ref>...</Ref>",
+    9,
+    true,
+    false
+  ],
+  [
+    "test_rst_search_at_offset_default_role",
+    "--- See ``",
+    "--- See `<Ref>`</Ref>",
+    9,
+    true,
+    false
+  ]
+]

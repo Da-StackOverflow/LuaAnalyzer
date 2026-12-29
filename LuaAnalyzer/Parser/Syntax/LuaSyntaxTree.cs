@@ -3,6 +3,7 @@ namespace LuaAnalyzer.Parser;
 public sealed class LuaSyntaxTree
 {
     public GreenNode GreenRoot { get; }
+    public int RemainingMarkDepth { get; internal init; }
     public IReadOnlyList<LuaParseError> Errors { get; }
 
     public LuaSyntaxTree(GreenNode greenRoot, IReadOnlyList<LuaParseError> errors)

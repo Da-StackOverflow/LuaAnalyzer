@@ -19,6 +19,10 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <None Update="ToolLocales.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="LspCoverage.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="LspSequences.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="LspWords.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="FormatterUpstream.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="DiagnosticRegistry.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="DiagnosticSequences.json" CopyToOutputDirectory="PreserveNewest" />
@@ -34,6 +38,7 @@
     <None Update="InferUpstream.rs" CopyToOutputDirectory="PreserveNewest" />
     <None Update="TypeCheckUpstream.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="TypeContracts.lua" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="DialectSnapshots.json;TokenValues.json;LexerSnapshots.json;ReferencePaths.json;FrontendCoverage.json;EmbeddedExamples.json;MarkupExamples.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="ParserSnapshots.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -79,6 +79,7 @@ public sealed partial class LspServer
 
     private List<DiagnosticDto> DiagnosticItems(string text,IEnumerable<SemanticDiagnostic> diagnostics) =>
         diagnostics.Select(d=>new DiagnosticDto {Range=ToRange(text,d.Range),Code=d.Code,Message=DiagnosticMessages.Render(d,_locale),Severity=(int)d.Severity,
+            Data=d.Code=="preferred-local-alias" && d.Message?.Split('\'') is [_,var alias,..] ? new JsonObject{["preferredAlias"]=alias}:null,
             Tags=d.Code switch { "unused" or "unreachable-code" => [1], "deprecated" => [2], _ => null }}).ToList();
 
     private JsonObject Report(LanguageService service,string uri,SemanticModel model,string previous)

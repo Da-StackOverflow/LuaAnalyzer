@@ -31,24 +31,48 @@ public static class ProjectConfig
         JsonNode.Parse(File.ReadAllText(path),documentOptions:new JsonDocumentOptions {AllowTrailingCommas=true,CommentHandling=JsonCommentHandling.Skip}) as JsonObject
         ?? throw new JsonException("Expected configuration object: "+path);
 
+    public static JsonObject Expand(JsonObject source)
+    {
+        var result=new JsonObject();
+        void Add(JsonObject target,JsonObject obj,int depth)
+        {
+            foreach(var (key,value) in obj.OrderBy(p=>p.Key.Contains('.')).ThenBy(p=>p.Key,StringComparer.Ordinal))
+            {
+                var segments=key.Split('.');
+                if(depth+segments.Length>64)throw new JsonException("Excessive configuration nesting.");
+                var parent=target;
+                foreach(var segment in segments[..^1])
+                {
+                    parent[segment]??=new JsonObject();
+                    parent=parent[segment] as JsonObject??throw new JsonException("Conflicting configuration key: "+key);
+                }
+                var field=segments[^1];
+                if(value is JsonObject child)
+                {
+                    parent[field]??=new JsonObject();
+                    Add(parent[field] as JsonObject??throw new JsonException("Conflicting configuration key: "+key),child,depth+segments.Length);
+                }
+                else parent[field]??=value?.DeepClone();
+            }
+        }
+        // Sort the expanded keys, not their original dotted spellings.
+        static void Sort(JsonObject obj)
+        {
+            var fields=obj.OrderBy(pair=>pair.Key,StringComparer.Ordinal).ToArray();
+            obj.Clear();
+            foreach(var (key,value) in fields)
+            {
+                if(value is JsonObject child) Sort(child);
+                obj.Add(key,value);
+            }
+        }
+        Add(result,source,0);
+        Sort(result);
+        return result;
+    }
+
     private static Emmyrc Combine(IEnumerable<JsonObject> layers)
     {
-        static JsonObject Expand(JsonObject source)
-        {
-            var result = new JsonObject();
-            foreach (var (key, value) in source.Where(p => !p.Key.Contains('.')))
-                result[key] = value?.DeepClone();
-            foreach (var (key, value) in source)
-            {
-                var dot = key.IndexOf('.');
-                if (dot <= 0) continue;
-                var section = key[..dot];
-                var field = key[(dot+1)..];
-                result[section] ??= new JsonObject();
-                result[section][field] ??= value?.DeepClone();
-            }
-            return result;
-        }
         static void Merge(JsonObject target, JsonObject updates)
         {
             foreach (var (key, value) in updates)
@@ -134,8 +158,10 @@ public static class ProjectConfig
                 };
         return new Emmyrc
         {
+            SourceSettings=root,
             RuntimeVersion = level,
             ReadOnlyImportedTables = defaults.ReadOnlyImportedTables,
+            FormatUseDiff = Get("format","useDiff")?.GetValue<bool>(),
             HoverEnabled = Get("hover","enable")?.GetValue<bool>() ?? true,
             ReferencesEnabled = Get("references","enable")?.GetValue<bool>() ?? true,
             DocumentColorEnabled = Get("documentColor","enable")?.GetValue<bool>() ?? true,

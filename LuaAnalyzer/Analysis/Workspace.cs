@@ -70,6 +70,7 @@ public sealed class Workspace
     private readonly Dictionary<string, HashSet<LuaFile>> _pathLeaves = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, LuaFile> _lookups = new(StringComparer.Ordinal);
     private readonly HashSet<string> _extensions;
+    internal IEnumerable<string> WatchRoots => Roots.Concat(_libraries).Concat(_entries.Select(e=>e.Directory)).Distinct(StringComparer.OrdinalIgnoreCase);
     private readonly string[] _extractionRoots;
     private bool _indexChanged = true;
     private readonly Dictionary<LuaFile, SyntaxNode[]> _importSites = [];
@@ -244,6 +245,36 @@ public sealed class Workspace
         if (!Config.DiagnosticsEnabled || cancellationToken.IsCancellationRequested || FileById(fileId) is not {} file || LibraryOf(file.Path)!=null) return null;
         return file.Model?.Diagnostics;
     }
+    public int ReindexCount { get; private set; }
+
+    public IReadOnlyList<Uri> ReloadWorkspaceFiles(IEnumerable<(string Path,string Text)> files,
+        IEnumerable<(Uri Uri,string Text)> openFiles)
+    {
+        var pending=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var (path,text) in files)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(path);
+            pending[NormalizePath(path)]=text;
+        }
+        foreach(var (uri,text) in openFiles)
+        {
+            if(uri is not { IsAbsoluteUri:true,IsFile:true } || text==null)throw new ArgumentException("Invalid open document.");
+            pending[NormalizePath(FileUriCodec.ToPath(uri)??throw new ArgumentException("Invalid file URI."))]=text;
+        }
+        var reindex=_files.Count!=0;
+        var stale=_files.Where(f=>!pending.ContainsKey(f.Path)).ToArray();
+        var removed=stale.Select(f=>f.Uri).ToArray();
+        foreach(var file in stale)RemoveFile(file.Path);
+        foreach(var (path,text) in pending)
+        {
+            if(text==null)ClearContent(path);
+            else if(FindFile(path)?.Text!=text)AddFile(path,text,FindFile(path)?.ModuleName);
+        }
+        if(reindex){Analyze();ReindexCount++;}
+        else AnalyzeFiles(pending.Keys);
+        return removed;
+    }
+
     public void Analyze() => AnalyzeCore(null);
 
     private Dictionary<LuaFile,List<LuaFile>> _dependents = new();
@@ -528,7 +559,7 @@ public sealed class Workspace
     }
     private readonly List<Entry> _entries = [];
     private Entry EntryFor(string full) => _entries.FirstOrDefault(e => full.StartsWith(e.Directory + "/", StringComparison.OrdinalIgnoreCase));
-    internal string LibraryOf(string path)
+    public string LibraryOf(string path)
     {
         if (path == null) return null;
         var full = NormalizePath(path);

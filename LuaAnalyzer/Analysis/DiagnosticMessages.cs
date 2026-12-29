@@ -60,6 +60,8 @@ public static class DiagnosticMessages
     {
         string code=diagnostic.Code,text=diagnostic.Message;
         if(string.IsNullOrEmpty(locale) || code is "deprecated" or "discard-returns") return text;
+        if(code=="unused" && text=="Implicit self is never used; use '.' instead of ':'." && Language(locale)=="en")
+            return "Implicit self is never used, if this is intentional, please use '.' instead of ':' to define the method";
         if(code is "missing-global-doc" or "incomplete-signature-doc")
         {
             bool global=code=="missing-global-doc";

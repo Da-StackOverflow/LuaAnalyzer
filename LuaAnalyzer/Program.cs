@@ -2,11 +2,18 @@
 using LuaAnalyzer.Lsp;
 using LuaAnalyzer.Parser;
 
+if (Console.IsInputRedirected) Console.InputEncoding=new System.Text.UTF8Encoding(false);
 if (Console.IsOutputRedirected) Console.OutputEncoding=new System.Text.UTF8Encoding(false);
 if (args.Length == 0) return await ServerCommand.RunAsync(args,Console.Error);
 
-if (args[0] is not ("--schema-json-gen" or "--edit-version" or "--std-i18n") &&
-    args.Any(arg => arg is "--help" or "-h"))
+if(args[0] is "emmylua_doc_cli" or "emmylua_check" or "schema_to_emmylua" or "schema_json_gen" or "std_i18n" or "edit_version")
+{
+    var command=args[0];
+    if(args is [_,"-V" or "--version"]){Console.WriteLine(command+" "+MaintenanceCommand.ToolVersion(command));return 0;}
+    if(command=="edit_version" && args.Length is 2 or 3 && !args.Skip(1).Any(x=>x.StartsWith('-')))args=[..args,"--apply"];
+    args=["--"+(command switch {"emmylua_doc_cli"=>"docs","emmylua_check"=>"check","schema_to_emmylua"=>"schema",_=>command.Replace('_','-')}),..(command=="edit_version"?Array.Empty<string>():new[]{"--upstream"}),..args.Skip(1)];
+}
+if (args.Any(arg => arg is "--help" or "-h"))
 {
     PrintHelp();
     return 0;
@@ -15,6 +22,14 @@ if (args[0] is not ("--schema-json-gen" or "--edit-version" or "--std-i18n") &&
 if (args[0] is "--schema-json-gen" or "--edit-version" or "--std-i18n")
     return MaintenanceCommand.Run(args,Console.Out,Console.Error);
 
+if(args[0]=="--dump-description")
+{
+    var syntax=args.Contains("--rst")?DescriptionSyntax.Rst:args.Contains("--myst")?DescriptionSyntax.Myst:DescriptionSyntax.Markdown;
+    int index=Array.IndexOf(args,"--cursor");
+    if(index>=0 && (index+1>=args.Length || !int.TryParse(args[index+1],out _)))return 2;
+    var parser=new DescriptionParser(Console.In.ReadToEnd(),syntax,args.Contains("--default-lua-role"),args.Contains("--primary-lua"),index<0?null:int.Parse(args[index+1]));
+    Console.Write(parser.Render());return 0;
+}
 if(args[0]=="--docs") return DocumentationCommand.Run(args,Console.Out,Console.Error);
 if(args[0]=="--lsp") return await ServerCommand.RunAsync(args,Console.Error);
 if(args[0]=="--schema")
@@ -60,6 +75,7 @@ string workspaceRoot = null;
 bool? loadStd = null;
 bool workspaceJson = false;
 var level = LuaLanguageLevel.Lua53;
+var extraSyntax=LuaFeaturesSet.Empty;
 
 for (var i = 0; i < args.Length; i++)
 {
@@ -74,6 +90,14 @@ for (var i = 0; i < args.Length; i++)
         case "--json": PrintHelp(); return 2;
         case "--lua55": level = LuaLanguageLevel.Lua55; break;
         case "--format": PrintHelp(); return 0;
+        case "--features":
+            if(++i>=args.Length){PrintHelp();return 2;}
+            foreach(var key in args[i].Split(',',StringSplitOptions.TrimEntries))
+            {
+                if(!Enum.GetNames<LuaFeatures>().Contains(key,StringComparer.OrdinalIgnoreCase)){Console.Error.WriteLine("Unknown Lua feature: "+key);return 2;}
+                extraSyntax=extraSyntax.With(Enum.Parse<LuaFeatures>(key,true));
+            }
+            break;
         case "--dump-tokens":
             dumpTokens = true;
             break;
@@ -154,7 +178,7 @@ if (path == null && (dumpTokens || dumpTree))
     return 2;
 }
 if (path == null) dumpSemantic = true;
-var config = new ParserConfig(level);
+var config = new ParserConfig(level,extraSyntax);
 string text = "";
 if (path is not null)
 {
@@ -274,8 +298,14 @@ static void PrintHelp()
           --lsp [--load-stdlib true|false] [--resources-path DIR]  override std_i18n translations
           --format --check [--color auto|always|never] [--inline] [--unified]
           --luajit2 | --luajit3   select LuaJIT syntax for dump, check or format
+          --features NAME,...  enable additional syntax features for source dumps
           --dump-tokens   print lexer tokens (default if --dump-tree is omitted)
-          --schema-json-gen [-o NEW_FILE]  generate C# Emmyrc configuration schema
+          --schema-json-gen [--upstream] [-o NEW_FILE]  extended schema or bundled upstream schema
+          --std-i18n --upstream STD NEW_DIR [OLD_LOCALES]  regenerate meta and zh_CN files
+          --docs --upstream INPUT... [-f html|markdown|json] [-o DIR|FILE|stdout]  default HTML site
+          --check --upstream INPUT...  source context and summary, or structured reports
+          Commands: emmylua_doc_cli, emmylua_check, schema_to_emmylua, schema_json_gen, std_i18n, edit_version
+          edit_version VERSION [ROOT]            apply workspace version changes immediately
           --edit-version VERSION [ROOT] [--apply]  preview or apply workspace version changes
           --std-i18n STD_DIR NEW_DIR [LOCALE_DIR]  extract docs and merge zh_CN translations
           --dump-tree     parse and print the syntax tree

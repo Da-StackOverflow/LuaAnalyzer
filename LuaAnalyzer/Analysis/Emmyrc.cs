@@ -5,12 +5,14 @@ namespace LuaAnalyzer.Analysis;
 
 public sealed class Emmyrc
 {
+    internal System.Text.Json.Nodes.JsonObject SourceSettings { get; init; }
     // The original standalone API treated imported tables as read-only. Project analysis checks only new fields.
     public bool ReadOnlyImportedTables { get; init; } = true;
     public bool StrictTypeCall { get; init; }
     public bool MetaOverrideFileDefine { get; init; } = true;
     public bool DocBaseConstMatchBaseType { get; init; }
     public bool StrictArrayIndex { get; init; }
+    public bool? FormatUseDiff { get; init; }
     public bool HoverEnabled { get; init; } = true;
     public bool ReferencesEnabled { get; init; } = true;
     public bool DocumentColorEnabled { get; init; } = true;

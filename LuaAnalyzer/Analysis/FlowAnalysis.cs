@@ -20,24 +20,40 @@ public sealed partial class SemanticBuilder
     private void EvaluateOperators(SyntaxNode expr, State state)
     {
         if (expr.SyntaxKind is not (BinaryExpr or UnaryExpr or ParenExpr)) return;
-        var args = Operands(expr).ToArray();
-        if (expr.SyntaxKind == ParenExpr)
+        // Preserve left-to-right effects and apply the parent hook only after both operands.
+        var stack=new Stack<(SyntaxNode Node,SyntaxNode[] Args,LuaTokenKind Op)>();
+        stack.Push((expr,null,default));
+        while(stack.TryPop(out var frame))
         {
-            _sequenceResults.Remove(expr.Range);
-            _returnedFunctions.Remove(expr.Range);
-            if (args is not [var inner]) return;
-            if (inner.SyntaxKind == CallExpr) ApplyCallEffects(inner,state);
-            else EvaluateOperators(inner,state);
-            if (inner.SyntaxKind is not (BinaryExpr or UnaryExpr or ParenExpr or CallExpr)) return;
-            if (_sequenceResults.TryGetValue(inner.Range,out var result)) _sequenceResults[expr.Range]=result;
-            if (_returnedFunctions.TryGetValue(inner.Range,out var functions)) _returnedFunctions[expr.Range]=functions;
-            return;
+            var (node,args,op)=frame;
+            if(args!=null)
+            {
+                if(node.SyntaxKind!=ParenExpr)ApplyOperator(node,op,args,state);
+                else
+                {
+                    var range=args[0].Range;
+                    if(_sequenceResults.TryGetValue(range,out var result))_sequenceResults[node.Range]=result;
+                    if(_returnedFunctions.TryGetValue(range,out var functions))_returnedFunctions[node.Range]=functions;
+                }
+                continue;
+            }
+            args=Operands(node).ToArray();
+            if(node.SyntaxKind==ParenExpr)
+            {
+                _sequenceResults.Remove(node.Range);_returnedFunctions.Remove(node.Range);
+                if(args is not [var inner] || inner.SyntaxKind is not (BinaryExpr or UnaryExpr or ParenExpr or CallExpr))continue;
+                if(inner.SyntaxKind==CallExpr)ApplyCallEffects(inner,state);
+            }
+            else
+            {
+                var hooks=node.SyntaxKind==UnaryExpr?UnaryHooks:OperatorHooks;
+                op=node.ChildTokens().Select(t=>t.TokenKind).FirstOrDefault(hooks.ContainsKey);
+                if(!hooks.ContainsKey(op))continue;
+            }
+            stack.Push((node,args,op));
+            for(int i=args.Length-1;i>=0;i--)
+                if(args[i].SyntaxKind is BinaryExpr or UnaryExpr or ParenExpr)stack.Push((args[i],null,default));
         }
-        var hooks = expr.SyntaxKind == UnaryExpr ? UnaryHooks : OperatorHooks;
-        var op = expr.ChildTokens().Select(t=>t.TokenKind).FirstOrDefault(hooks.ContainsKey);
-        if (!hooks.ContainsKey(op)) return;
-        foreach (var arg in args) EvaluateOperators(arg,state);
-        ApplyOperator(expr,op,args,state);
     }
 
     private bool ApplyOperator(SyntaxNode site, LuaTokenKind token, SyntaxNode[] args, State state)
@@ -468,18 +484,29 @@ public sealed partial class SemanticBuilder
 
     private void Refine(SyntaxNode cond, State state, bool truth)
     {
-        if (cond == null) return;
-        var parts = Operands(cond).ToArray();
-        if (cond.SyntaxKind == ParenExpr || cond.FirstToken(TkNot) != null)
+        if(cond==null)return;
+        var pending=new Stack<(SyntaxNode Node,bool Truth)>();
+        pending.Push((cond,truth));
+        while(pending.TryPop(out var frame))
         {
-            Refine(parts.FirstOrDefault(),state,cond.SyntaxKind == ParenExpr ? truth : !truth);
-            return;
+            var (node,positive)=frame;
+            if(node.SyntaxKind==ParenExpr || node.FirstToken(TkNot)!=null)
+            {
+                if(Operands(node).FirstOrDefault() is {} child)pending.Push((child,node.SyntaxKind==ParenExpr?positive:!positive));
+            }
+            else if(node.SyntaxKind==BinaryExpr && (positive?IsAnd(node):IsOr(node)))
+            {
+                var children=node.Children;
+                for(int i=children.Count-1;i>=0;i--)
+                    if(children[i] is SyntaxNode part && IsExpr(part.SyntaxKind))pending.Push((part,positive));
+            }
+            else RefineSingle(node,state,positive);
         }
-        if (cond.SyntaxKind == BinaryExpr && (truth ? IsAnd(cond) : IsOr(cond)))
-        {
-            foreach (var p in parts) Refine(p,state,truth);
-            return;
-        }
+    }
+
+    private void RefineSingle(SyntaxNode cond,State state,bool truth)
+    {
+        var parts=Operands(cond).ToArray();
         if (_emmyrc.StrictArrayIndex && cond.SyntaxKind == BinaryExpr && parts.Length == 2)
         {
             var reversed=parts[1].SyntaxKind==UnaryExpr;

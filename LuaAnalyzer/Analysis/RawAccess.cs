@@ -157,13 +157,38 @@ public sealed partial class SemanticBuilder
     private object LiteralKey(SyntaxNode expr)
     {
         if (expr?.SyntaxKind == NameExpr) return _keyReads.GetValueOrDefault(expr.Start) is KeyChoices ? null : _keyReads.GetValueOrDefault(expr.Start);
-        if (expr?.SyntaxKind == ParenExpr) return LiteralKey(Operands(expr).FirstOrDefault());
-        if (expr?.SyntaxKind == UnaryExpr && expr.FirstToken(LuaTokenKind.TkMinus) != null &&
-            LiteralKey(Operands(expr).FirstOrDefault()) is long number && number != long.MinValue) return -number;
-        if (expr?.SyntaxKind == BinaryExpr && Operands(expr).ToArray() is [var lhs, var rhs])
+        if(expr?.SyntaxKind is BinaryExpr or ParenExpr or UnaryExpr)
         {
-            var left = LiteralKey(lhs);
-            var right = LiteralKey(rhs);
+            var todo=new Stack<(SyntaxNode Node,bool Exit)>();var values=new Stack<object>();
+            todo.Push((expr,false));
+            while(todo.TryPop(out var frame))
+            {
+                var node=frame.Node;
+                if(node.SyntaxKind is not (BinaryExpr or UnaryExpr or ParenExpr))
+                {
+                    var leaf=LiteralKey(node);if(leaf==null)return null;values.Push(leaf);continue;
+                }
+                if(!frame.Exit)
+                {
+                    var children=Operands(node).ToArray();
+                    if(children.Length!=(node.SyntaxKind==BinaryExpr?2:1))return null;
+                    todo.Push((node,true));
+                    for(int i=children.Length-1;i>=0;i--)todo.Push((children[i],false));
+                    continue;
+                }
+                if(node.SyntaxKind==ParenExpr)continue;
+                var right=values.Pop();
+                if(node.SyntaxKind==UnaryExpr)
+                {
+                    if(node.FirstToken(LuaTokenKind.TkMinus)==null || right is not long number || number==long.MinValue)return null;
+                    values.Push(-number);continue;
+                }
+                var value=Combine(node,values.Pop(),right);if(value==null)return null;values.Push(value);
+            }
+            return values.Pop();
+        }
+        static object Combine(SyntaxNode expr,object left,object right)
+        {
             if (left is string s && right is string t && expr.FirstToken(LuaTokenKind.TkConcat) != null && s.Length + t.Length <= 65536) return s+t;
             if (left is not long a || right is not long b) return null;
             try
@@ -173,6 +198,7 @@ public sealed partial class SemanticBuilder
                 if (expr.FirstToken(LuaTokenKind.TkMul) != null) return checked(a*b);
             }
             catch (OverflowException) { return null; }
+            return null;
         }
         if (expr?.SyntaxKind != LiteralExpr) return null;
         var token = expr.ChildTokens().FirstOrDefault();

@@ -40,6 +40,7 @@ public static partial class ApiDocumentation
             }
             return model.FindSymbol(name) is {Type:FunctionType} named ? named.Range.Start : null;
         }
+        internal string[] BeforeLine(int line)=>Leading(line>=0 && line<lines.Length ? index.GetOffset(line,0,text) : null);
         internal string[] Leading(int? offset)
         {
             if(offset==null) return [];
@@ -95,7 +96,7 @@ public static partial class ApiDocumentation
     }
     internal static string AliasTitle(AliasSymbol a)=>a.Name+(a.Generics.Count==0?"":"<"+string.Join(", ",a.Generics)+">");
 
-    public static string Json(IEnumerable<(string Module,SemanticModel Model)> documents,IReadOnlyDictionary<SemanticModel,string> files=null,Emmyrc config=null)
+    public static string Json(IEnumerable<(string Module,SemanticModel Model)> documents,IReadOnlyDictionary<SemanticModel,string> files=null,Emmyrc config=null,bool upstream=false,bool site=false)
     {
         config??=Emmyrc.Default;
         var modules=new List<object>(); var types=new List<object>(); var globals=new List<object>();
@@ -128,7 +129,13 @@ public static partial class ApiDocumentation
             object[] members=exported switch {ObjectType t=>Fields(t),FunctionType f=>[Member("default",f,notes.Site("default",f))],_=>[]};
             var tags=model.SyntaxTree.Root.DescendantsAndSelf().Where(n=>n.SyntaxKind is LuaSyntaxKind.DocTagNamespace or LuaSyntaxKind.DocTagUsing).ToArray();
             IEnumerable<string> TagNames(LuaSyntaxKind kind)=>tags.Where(t=>t.SyntaxKind==kind).Select(t=>t.FirstToken(LuaTokenKind.TkName)?.Text).Where(n=>!string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.Ordinal);
-            modules.Add(new {name,file,typ=exported?.DisplayName,members,@namespace=TagNames(LuaSyntaxKind.DocTagNamespace).LastOrDefault(),@using=TagNames(LuaSyntaxKind.DocTagUsing).ToArray()});
+            int typeStart=types.Count,globalStart=globals.Count;
+            var ret=model.SyntaxTree.Root.DescendantsAndSelf().FirstOrDefault(n=>n.SyntaxKind==LuaSyntaxKind.ReturnStat && Workspace.IsChunkLevelReturn(n) && model.Builder.ReachableModuleReturns?.Contains(n.Start)!=false);
+            if(!upstream || ret!=null)
+            {
+                object module=new {name,file,typ=upstream && exported is ObjectType?null:exported?.DisplayName,members=upstream && !site && exported is FunctionType?Array.Empty<object>():members,@namespace=TagNames(LuaSyntaxKind.DocTagNamespace).LastOrDefault(),@using=TagNames(LuaSyntaxKind.DocTagUsing).ToArray()};
+                modules.Add(upstream?ProjectItem(module,notes,site,notes.Leading(ret?.Start)):module);
+            }
             foreach(var c in model.Classes.OrderBy(c=>c.Name,StringComparer.Ordinal))
                 types.Add(new {type="class",name=c.Name,is_interface=c.IsInterface,description=c.Description,loc=new[]{Loc(c.Range.Start)},bases=c.BaseTypes.Select(t=>t.DisplayName),
                     generics=c.Generics.Select(g=>new {name=g,@base=c.GenericBounds.GetValueOrDefault(g)?.DisplayName,@default=c.GenericDefaults.GetValueOrDefault(g)?.DisplayName}),
@@ -140,6 +147,11 @@ public static partial class ApiDocumentation
                 types.Add(new {type="alias",name=a.Name,typ=a.Type.DisplayName,loc=new[]{Loc(a.Range.Start)},description=SourceNotes.Description(notes.Leading(a.Range.Start)),generics=a.Generics.Select(g=>new {name=g,@base=a.GenericBounds.GetValueOrDefault(g)?.DisplayName,@default=a.GenericDefaults.GetValueOrDefault(g)?.DisplayName})});
             foreach(var s in model.RootScope.Symbols.Where(s=>s.Kind==SymbolKind.Global && s.Syntax!=null).OrderBy(s=>s.Name,StringComparer.Ordinal))
                 globals.Add(s.Type is ObjectType table ? new {type="table",name=s.Name,loc=Loc(s.Range.Start),members=Fields(table)} : new {type="field",name=s.Name,typ=s.Type.DisplayName,loc=Loc(s.Range.Start),description=SourceNotes.Description(notes.Leading(s.Range.Start)),signature=s.Type is FunctionType?Member(s.Name,s.Type,s.Range.Start):null});
+            if(upstream)
+            {
+                for(int i=typeStart;i<types.Count;i++)types[i]=ProjectItem(types[i],notes,site);
+                for(int i=globalStart;i<globals.Count;i++)globals[i]=ProjectItem(globals[i],notes,site);
+            }
         }
         var settings=new {
             runtime=new {version=config.RuntimeVersion.ToString(),requirePattern=config.RequirePattern,extensions=config.Extensions,requireLikeFunction=config.RequireLikeFunction},
@@ -153,6 +165,6 @@ public static partial class ApiDocumentation
             documentColor=new {enable=config.DocumentColorEnabled},inlineValues=new {enable=config.InlineValuesEnabled},
             semanticTokens=new {enable=config.SemanticTokensEnabled,renderDocumentationMarkup=config.RenderDocumentationMarkup},doc=new {knownTags=config.KnownTags.Order(StringComparer.Ordinal)}
         };
-        return JsonSerializer.Serialize(new {modules,types,globals,config=settings},new JsonSerializerOptions {WriteIndented=true});
+        return JsonSerializer.Serialize(new {modules,types,globals,config=upstream?DocumentConfig(config,settings):(object)settings},new JsonSerializerOptions {WriteIndented=true});
     }
 }

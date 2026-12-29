@@ -136,7 +136,7 @@ public static class FormatterCommand
                 if(prefix!=0) encoding=new UTF8Encoding(true,true);
                 original=encoding.GetString(bytes,prefix,bytes.Length-prefix);
             }
-            var formatted=Format(original);
+            var formatted=rustDefaults?CheckText(original,path,settings).Formatted:Format(original);
             if(verify && formatted!=Format(formatted)) throw new FormatException("Formatting is not idempotent: "+path);
             if(original!=formatted)
             {
@@ -173,7 +173,23 @@ public static class FormatterCommand
         }
     }
 
-    private static IEnumerable<object> ChangedLines(string before,string after)
+    public sealed record LineChange(int start_line,int end_line);
+    public sealed record SyntaxIssue(int Line,int Column,string Message);
+    public sealed record CheckResult(string Formatted,bool Changed,LineChange[] ChangedLineRanges,SyntaxIssue SyntaxError,string ConfigPath);
+    public static CheckResult CheckText(string text,string path=null,FormatterSettings settings=null)
+    {
+        settings??=FormatterSettings.ForFile(path,FormatterSettings.RustDefaults);
+        var config=settings.ResolveParser();
+        var error=LuaParser.Parse(text,config).Errors.FirstOrDefault(e=>e.Kind==LuaParseErrorKind.SyntaxError);
+        if(error!=null)
+        {
+            var pos=LineIndex.Parse(text).GetLineCol(error.Range.Start,text)??(0,0);
+            return new(text,false,[],new(pos.Item1+1,pos.Item2+1,error.Message),settings.SourcePath);
+        }
+        var output=LuaFormatter.Format(text,config,settings.Width,settings.Spaces,maxLineWidth:settings.MaxLineWidth,layout:settings.Layout);
+        return new(output,text!=output,ChangedLines(text,output).ToArray(),null,settings.SourcePath);
+    }
+    public static IEnumerable<LineChange> ChangedLines(string before,string after)
     {
         static string[] Lines(string text)
         {
@@ -182,7 +198,7 @@ public static class FormatterCommand
             while(reader.ReadLine() is string line) lines.Add(line);
             return lines.ToArray();
         }
-        return Differences(Lines(before),Lines(after)).Select(r=>new {start_line=r.Begin+1,end_line=r.End});
+        return Differences(Lines(before),Lines(after)).Select(r=>new LineChange(r.Begin+1,r.End));
     }
 
     private static void Diff(TextWriter writer,string before,string after,bool color,bool inline)

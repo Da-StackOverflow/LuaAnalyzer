@@ -7,6 +7,13 @@ namespace LuaAnalyzer.Analysis;
 
 public static class MaintenanceCommand
 {
+    public static string ToolVersion(string name)=>name switch
+    {
+        "emmylua_check" or "emmylua_doc_cli"=>"0.25.1",
+        "schema_to_emmylua"=>"0.2.0",
+        "std_i18n" or "edit_version" or "schema_json_gen"=>"0.1.0",
+        _=>throw new ArgumentException(nameof(name))
+    };
     public static int Run(string[] args,TextWriter output,TextWriter error)
     {
         try
@@ -14,6 +21,11 @@ public static class MaintenanceCommand
             if(args.Length>0 && args[0]=="--schema-json-gen") args=CommandInputs.Expand(args);
             switch(args)
             {
+                case ["--schema-json-gen","--upstream"]: output.Write(OriginalSchema());break;
+                case ["--schema-json-gen","--upstream","-o" or "--output",var path] when !path.StartsWith('-'):
+                    CommandInputs.Save(path,OriginalSchema(),output);break;
+                case ["--std-i18n","--upstream",var input,var destination,.. var prior] when prior.Length<=1:
+                    StandardLocales.Export(input,destination,prior.FirstOrDefault(),output,true);break;
                 case ["--schema-json-gen"]: output.Write(ConfigurationSchema()); break;
                 case ["--schema-json-gen","-o" or "--output",var file] when !file.StartsWith('-'):
                     CommandInputs.Save(file,ConfigurationSchema(),output);
@@ -34,6 +46,7 @@ public static class MaintenanceCommand
         { error.WriteLine(e.Message); return 2; }
     }
 
+    public static string OriginalSchema()=>UpstreamData.Read("schema.json").ReplaceLineEndings("\n").TrimEnd('\n')+"\n";
     public static string ConfigurationSchema()
     {
         var props=new JsonObject { ["$schema"]=new JsonObject { ["type"]="string" } };

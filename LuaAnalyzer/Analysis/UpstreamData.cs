@@ -50,7 +50,20 @@ public sealed class StandardDocumentation
                 if(!node.Children.TryGetValue("e",out var entries) || entries is not YamlSequenceNode seq) continue;
                 foreach(var tuple in seq.Children.OfType<YamlSequenceNode>())
                 {
-                    if(tuple.Children.Count<3 || tuple[2].ToString()!="doc") continue;
+                    if(tuple.Children.Count<3) continue;
+                    if(tuple[2].ToString()=="tail")
+                    {
+                        var id=tuple[0].ToString();
+                        var shortId=id.Replace(module+"lib.",module+".",StringComparison.Ordinal);
+                        if(translations.TryGetValue(id,out var translated) && !string.IsNullOrWhiteSpace(translated)) zh[id]=zh[shortId]=translated.Trim();
+                        if(tuple[3] is YamlSequenceNode {Children.Count:4} span && int.TryParse(span[0].ToString(),out int row) && (uint)row<lines.Length && int.TryParse(span[1].ToString(),out int col) && int.TryParse(span[3].ToString(),out int stop))
+                        {
+                            var bytes=System.Text.Encoding.UTF8.GetBytes(lines[row]);
+                            if(col>=0 && stop>=col && stop<=bytes.Length) en[id]=en[shortId]=System.Text.Encoding.UTF8.GetString(bytes,col,stop-col).Trim();
+                        }
+                        continue;
+                    }
+                    if(tuple[2].ToString()!="doc") continue;
                     var key=tuple[0].ToString();var alias=key.Replace(module+"lib.",module+".",StringComparison.Ordinal);
                     if(node.Children.TryGetValue("g",out var desc) && desc is YamlScalarNode {Value:{Length:>0} value}) en[key]=en[alias]=value.Trim();
                     if(tuple.Children.Count>3 && tuple[3] is YamlSequenceNode {Children.Count:4} range && int.TryParse(range[0].ToString(),out var begin) && int.TryParse(range[2].ToString(),out var end) && begin>=0 && end<=lines.Length && begin<end)

@@ -14,7 +14,7 @@ internal static partial class HtmlSite
             if(File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) throw new IOException("Linked template: "+path);
             return MarkdownSite.ExpandIncludes(folder,File.ReadAllText(path));
         }
-        if(folder!=null && !File.Exists(Path.Combine(folder,name))) return fallback;
+        if(folder!=null && File.Exists(Path.Combine(folder,"base.html")) && !File.Exists(Path.Combine(folder,name))) return fallback;
         string child=Load(name);
         if(!Regex.IsMatch(child,"""^\s*\{%\s*extends\s+["']base\.html["']\s*%\}""")) throw new FormatException("Expected extends base.html in "+name);
         var macros=new Dictionary<string,(string[] Args,string Body)>();
@@ -71,17 +71,20 @@ internal static partial class HtmlSite
         {
             var doc=item.DeepClone().AsObject();var signature=item["signature"]??item;
             var name=item["name"]?.ToString()??"";
-            doc["short_name"]=name;
+            doc["short_name"]=name.Split('.').Last();
+            if(!member && name.Contains('.') && doc["namespace"]==null)doc["namespace"]=name[..name.LastIndexOf('.')];
+            if(item["description"] is {} description) doc["description"]=Html(DocMarkdown.Render(description.ToString()));
             doc["deprecated"]=item["deprecated"]?.GetValue<bool>()==true?item["deprecation_reason"]?.ToString()??"Deprecated":null;
             var display=(item["literal"]??item["typ"])?.ToString();
-            doc["display"]=Html((member?H(name)+": ":"")+typeText(display));
+            var signatureText=(member?H(name)+": ":"")+typeText(display);
+            doc["display"]=signatureText.Length==0?null:Html("<pre class=\"signature\"><code>"+signatureText+"</code></pre>");
             if(item["bases"] is JsonArray bases) doc["supers"]=Html(string.Join(", ",bases.Select(b=>typeText(b.ToString()))));
             if(signature["overloads"] is JsonArray overloads) doc["overloads"]=new JsonArray(overloads.Select(o=>Html(typeText(o.ToString()))).ToArray());
             foreach(var key in new[]{"params","returns"})
             if(signature[key] is JsonArray values)
             {
                 var rows=new JsonArray();
-                foreach(var v in values) rows.Add(new JsonObject { ["name"]=v["name"]?.DeepClone(),["description"]=v["desc"]?.DeepClone(),["type_html"]=Html(typeText(v["typ"]?.ToString())) });
+                foreach(var v in values) rows.Add(new JsonObject { ["name"]=v["name"]?.DeepClone(),["description"]=v["desc"] is {} detail?Html(DocMarkdown.Render(detail.ToString())):null,["type_html"]=Html(typeText(v["typ"]?.ToString())) });
                 doc[key]=rows;
             }
             return doc;

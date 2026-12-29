@@ -33,10 +33,16 @@ public sealed class LuaParser
         var lexer = new LuaLexer(text, config.LexerConfig, errors);
         var tokens = lexer.Tokenize();
         var parser = new LuaParser(text, config, tokens, errors);
-        LuaGrammar.ParseChunk(parser);
+        try { LuaGrammar.ParseChunk(parser); }
+        catch (InsufficientExecutionStackException)
+        {
+            errors.Add(LuaParseError.Syntax("Syntax nesting exceeds the available parser stack.",parser.CurrentTokenRange));
+            var raw=new GreenNode(LuaSyntaxKind.UnknownStat,[new GreenToken(LuaTokenKind.TkUnknown,text)]);
+            return new(new GreenNode(LuaSyntaxKind.Chunk,[new GreenNode(LuaSyntaxKind.Block,[raw])]),errors);
+        }
         var builder = new LuaTreeBuilder(parser._text, parser._events);
         var root = builder.Build();
-        return new(root, parser.Errors);
+        return new(root, parser.Errors) { RemainingMarkDepth = parser.MarkLevel };
     }
 
     public int MarkLevel => _markLevel;
@@ -115,6 +121,8 @@ public sealed class LuaParser
 
     public Marker Mark(LuaSyntaxKind kind)
     {
+        if(_markLevel>=64 && (_markLevel & 15)==0)
+            System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
         var position = _events.Count;
         _events.Add(MarkEvent.NodeStart(kind));
         _markLevel++;
@@ -143,6 +151,7 @@ public sealed class LuaParser
             var ev = _events[marker.Position];
             ev.SyntaxKind = LuaSyntaxKind.None;
             _events[marker.Position] = ev;
+            _markLevel--;
             return new(0, LuaSyntaxKind.None);
         }
 

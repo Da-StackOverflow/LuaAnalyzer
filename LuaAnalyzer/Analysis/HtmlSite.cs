@@ -21,8 +21,12 @@ internal static partial class HtmlSite
         if(templates!=null)
         {
             var file=Path.Combine(templates,"base.html");
-            if(!File.Exists(file)||File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint)) throw new IOException("Expected HTML base.html: "+file);
-            layout=MarkdownSite.ExpandIncludes(templates,File.ReadAllText(file));
+            if(File.Exists(file))
+            {
+                if(File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint))throw new IOException("Linked HTML base.html: "+file);
+                layout=MarkdownSite.ExpandIncludes(templates,File.ReadAllText(file));
+            }
+            else if(!new[]{"index.html","item.html","macros.html"}.Any(n=>File.Exists(Path.Combine(templates,n))))throw new IOException("Expected HTML templates: "+templates);
         }
         var blocks=new Regex(@"\{%\s*block\s+(title|sidebar|content|toc)\s*%\}.*?\{%\s*endblock(?:\s+\1)?\s*%\}",RegexOptions.Singleline,TimeSpan.FromSeconds(2));
         if(!blocks.Matches(layout).Any(m=>m.Groups[1].Value=="content")) throw new FormatException("Missing HTML content block");
@@ -45,8 +49,32 @@ internal static partial class HtmlSite
             .Where(g=>g.Count()==1).ToDictionary(g=>g.Key,g=>g.Single().Href);
         string TypeText(string text)=>Regex.Replace(text??"",@"[\p{L}_][\p{L}\p{N}_.]*|[^\p{L}_]+?",m=>
             links.TryGetValue(m.Value,out var url)?$"<a href='../{url}'>{H(m.Value)}</a>":H(m.Value));
-        string Navigation(string prefix)=>string.Concat(pages.GroupBy(p=>p.Kind).Select(g=>
-            $"<h3>{H(g.Key)}</h3><ul>"+string.Concat(g.Select(p=>$"<li><a href='{prefix}{p.Href}'>{H(p.Name)}</a></li>"))+"</ul>"));
+        string Navigation(string prefix)
+        {
+            var output=new StringBuilder();
+            void Tree(IEnumerable<Page> nodes,int level,bool types)
+            {
+                foreach(var group in nodes.GroupBy(p=>types?p.Name.Split('.')[level]:p.Name).OrderBy(g=>g.Key,StringComparer.OrdinalIgnoreCase))
+                {
+                    foreach(var p in group.Where(p=>!types || p.Name.Count(c=>c=='.')==level))
+                    {
+                        var badge=types?$"<span class=\"kind-badge kind-{p.Kind}\" aria-hidden=\"true\">{p.Kind[..1].ToUpperInvariant()}</span>":"";
+                        output.Append($"<li><a data-name=\"{H(p.Name)}\" href=\"{prefix}{H(p.Href)}\" class=\"nav-item\">{badge}<span class=\"nav-label\">{H(group.Key)}</span></a></li>");
+                    }
+                    var children=group.Where(p=>types && p.Name.Count(c=>c=='.')>level).ToArray();
+                    if(children.Length==0)continue;
+                    if(level>=96)throw new FormatException("Excessive namespace depth");
+                    output.Append($"<li><details><summary class=\"group-label\"><span class=\"group-caret\" aria-hidden=\"true\"></span><span class=\"nav-label\">{H(group.Key)}</span></summary><ul>");
+                    Tree(children,level+1,true);output.Append("</ul></details></li>");
+                }
+            }
+            foreach(var group in pages.GroupBy(p=>p.Kind switch {"module"=>"Modules","global"=>"Globals",_=>"Types"}))
+            {
+                output.Append($"<div class=\"sidebar-category\"><div class=\"category-title\">{group.Key}<span class=\"category-count\">{group.Count()}</span></div><ul>");
+                Tree(group,0,group.Key=="Types");output.Append("</ul></div>");
+            }
+            return output.ToString();
+        }
         var nav=Navigation("../");var home=Navigation("");
         // Expand layout directives before inserting generated HTML. Never evaluate API descriptions as templates.
         var marker=Guid.NewGuid().ToString("N");
@@ -76,7 +104,7 @@ internal static partial class HtmlSite
         try
         {
             UpstreamData.ExportStatic(stage);
-            var search=pages.Select(p=>new {name=p.Name,kind=p.Kind,href=p.Href});
+            var search=pages.OrderBy(p=>p.Kind switch {"module"=>1,"global"=>2,_=>0}).ThenBy(p=>p.Name,StringComparer.OrdinalIgnoreCase).Select(p=>new {name=p.Kind is "module" or "global"?p.Name:p.Kind+" "+p.Name,kind=p.Kind,href=p.Href});
             File.WriteAllText(Path.Combine(stage,"static","search-index.js"),"window.SEARCH_INDEX = "+JsonSerializer.Serialize(search)+";");
             File.WriteAllText(Path.Combine(stage,"index.html"),Render(null,$"<h1>{H(title)}</h1>"+home));
             foreach(var p in pages)

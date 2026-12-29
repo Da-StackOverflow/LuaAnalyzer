@@ -100,25 +100,7 @@ public sealed class SemanticModel
         return UnquoteLuaString(token.Text);
     }
 
-    public static string UnquoteLuaString(string text)
-    {
-        if (text.Length >= 2 && text[0] is '"' or '\'')
-        {
-            return text[1..^1];
-        }
-
-        if (text.Length >= 4 && text[0] == '[')
-        {
-            int end = 1;
-            while (end < text.Length && text[end] == '=') end++;
-            int width = end + 1;
-            if (text.Length >= 2 * width && text[end] == '[' && text[^width] == ']' && text[^1] == ']' &&
-                text.AsSpan(1,end-1).SequenceEqual(text.AsSpan(text.Length-width+1,end-1)))
-                return text[width..^width];
-        }
-
-        return text;
-    }
+    public static string UnquoteLuaString(string text) => LuaTokenValues.String(text);
 }
 
 public sealed partial class SemanticBuilder
@@ -160,7 +142,7 @@ public sealed partial class SemanticBuilder
                     cls.GenericDefaults[slot]=ResolveAlias(named);
         IndexCastComments();
         BindLua(_tree.Root, _root);
-        ResolveNameRefs(_tree.Root, _root);
+        ResolveNameRefs(_tree.Root);
         AnalyzeFlow();
         _cacheDeepPrefixes=true;
         CheckConditions();
@@ -480,7 +462,7 @@ public sealed partial class SemanticBuilder
         if (tag.FirstToken(LuaTokenKind.TkLeftBracket)!=null && long.TryParse(tag.FirstToken(LuaTokenKind.TkInt)?.Text,out var numericKey) &&
             tag.ChildNodes().FirstOrDefault(n=>n.SyntaxKind is not (LuaSyntaxKind.DocTypeFlag or LuaSyntaxKind.DocDescription)) is {} numericValue)
         {
-            currentClass.Indexers.Add(new ObjectField(null,DocTypeBinder.Bind(numericValue),tag.FirstToken(LuaTokenKind.TkDocQuestion)!=null,new LiteralType(numericKey)));
+            currentClass.Indexers.Add(new ObjectField(null,DocTypeBinder.Bind(numericValue),tag.FirstToken(LuaTokenKind.TkDocQuestion)!=null,new LiteralType(numericKey)){Definition=tag.FirstToken(LuaTokenKind.TkInt)});
             return;
         }
         if (tag.FirstToken(LuaTokenKind.TkLeftBracket) != null && tag.ChildNodes()
@@ -585,6 +567,19 @@ public sealed partial class SemanticBuilder
 
     private void BindLua(SyntaxNode node, Scope scope)
     {
+        // Long postfix and left-associative chains introduce no scopes of their own.
+        static bool Chain(SyntaxNode n)=>n.SyntaxKind is LuaSyntaxKind.BinaryExpr or LuaSyntaxKind.IndexExpr or LuaSyntaxKind.SafeIndexExpr or LuaSyntaxKind.CallExpr;
+        if(Chain(node))
+        {
+            var pending=new Stack<SyntaxNode>();pending.Push(node);
+            while(pending.TryPop(out var next))
+            {
+                if(!Chain(next)){BindLua(next,scope);continue;}
+                var children=next.Children;
+                for(int i=children.Count-1;i>=0;i--)if(children[i] is SyntaxNode child)pending.Push(child);
+            }
+            return;
+        }
         if (node.SyntaxKind == LuaSyntaxKind.CallExprStat && node.FirstChild(LuaSyntaxKind.CallExpr) is { } directCall)
             RecordCdef(directCall);
         switch (node.SyntaxKind)
@@ -1416,7 +1411,7 @@ public sealed partial class SemanticBuilder
                 case LuaTokenKind.TkFalse:
                     return LuaType.False;
                 case LuaTokenKind.TkInt:
-                    return LuaType.Integer;
+                    return LuaTokenValues.IntegerValue(token.Text) is long ? LuaType.Integer : LuaType.Number;
                 case LuaTokenKind.TkFloat or LuaTokenKind.TkComplex:
                     return LuaType.Number;
                 case LuaTokenKind.TkString or LuaTokenKind.TkLongString:
@@ -2307,34 +2302,12 @@ public sealed partial class SemanticBuilder
     private static LuaType UnwrapModule(LuaType type) =>
         type is ModuleType m ? UnwrapModule(m.ExportType) : type;
 
-    private void ResolveNameRefs(SyntaxNode node, Scope scope)
+    private void ResolveNameRefs(SyntaxNode node)
     {
-        var current = scope;
-        if (node.SyntaxKind is LuaSyntaxKind.DoStat or LuaSyntaxKind.WhileStat or LuaSyntaxKind.RepeatStat
-            or LuaSyntaxKind.IfStat or LuaSyntaxKind.ForStat or LuaSyntaxKind.ForRangeStat
-            or LuaSyntaxKind.ClosureExpr or LuaSyntaxKind.ElseIfClauseStat or LuaSyntaxKind.ElseClauseStat)
-        {
-            current = scope.Children.FirstOrDefault(c => c.Range.Start == node.Range.Start && c.Range.Length == node.Range.Length)
-                      ?? scope;
-        }
-
-        if (node.SyntaxKind == LuaSyntaxKind.NameExpr)
-        {
-            var name = node.NameText();
-            if (name is not null)
-            {
-                var symbol = ResolveValueDeclaration(node);
-                if (symbol is not null)
-                {
-                    _nameRefs[node.Range.Start] = symbol;
-                }
-            }
-        }
-
-        foreach (var child in node.ChildNodes())
-        {
-            ResolveNameRefs(child, current);
-        }
+        // ResolveValueDeclaration resolves lexical scope from the syntax position.
+        foreach(var use in node.DescendantsAndSelf())
+            if(use.SyntaxKind==LuaSyntaxKind.NameExpr && use.NameText()!=null && ResolveValueDeclaration(use) is {} symbol)
+                _nameRefs[use.Start]=symbol;
     }
 
     private void DiagnoseUndefinedGlobals(SyntaxNode root, Scope scope)
@@ -2446,7 +2419,7 @@ public sealed partial class SemanticBuilder
             }
             if (expected is FunctionType && actual is UnionType flow && flow.Types.Contains(LuaType.Unknown) && site.SyntaxKind==LuaSyntaxKind.NameExpr &&
                 VisibleDeclaration(site) is {} local && ResolveAlias(local.Type).Equals(expected) && flow.Types.All(t=>t.Equals(LuaType.Unknown)||t.Equals(LuaType.Nil)||t.Equals(expected))) continue;
-            if (i == 0 && p.Name == "self" && expected is NamedType { Name: "self" } && ReceiverClassName(site) != null) continue;
+            if (i == 0 && p.Name == "self" && expected.DisplayName == "self" && (ReceiverClassName(site) != null || call.FirstChild(LuaSyntaxKind.IndexExpr)?.FirstToken(LuaTokenKind.TkColon)!=null)) continue;
             if (actual.Equals(LuaType.Table) && expected is UnionType variants && site.SyntaxKind==LuaSyntaxKind.NameExpr &&
                 ReceiverClassName(site) is {} receiverClass && variants.Types.OfType<NamedType>().Any(t=>t.Name==receiverClass)) continue;
             if (actual is NamedType && !actual.Equals(expected)) actual = DiagnosticBound(actual, site);

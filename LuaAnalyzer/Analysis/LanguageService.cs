@@ -47,6 +47,8 @@ public sealed class SignatureParameter
 public sealed class SignatureHelp
 {
     internal (SemanticModel Model, int Start)? Definition { get; init; }
+    internal string Callee { get; init; }
+    internal FunctionType ProtectedCallback { get; init; }
     public int ActiveSignature { get; init; }
     public IReadOnlyList<SignatureHelp> Candidates { get; init; } = [];
     public required string Label { get; init; }
@@ -92,6 +94,7 @@ public enum SemanticTokenType
     Number,
     Operator,
     Macro,
+    Method,
 }
 
 public enum SemanticTokenModifier
@@ -103,6 +106,7 @@ public enum SemanticTokenModifier
     Static = 8,
     Deprecated = 16,
     DefaultLibrary = 32,
+    Documentation = 64,
 }
 
 public sealed class SemanticToken
@@ -505,6 +509,29 @@ public sealed partial class LanguageService
         return null;
     }
 
+    private Location DescriptionTarget(SemanticModel model,string text,int offset,string filePath)
+    {
+        int a=text.LastIndexOf('\n',offset)+1,b=text.IndexOf('\n',offset);if(b<0)b=text.Length;
+        var line=text[a..b];if(!line.TrimStart().StartsWith("---",StringComparison.Ordinal))return null;
+        var mode=line.Contains(":lua:")?DescriptionSyntax.Rst:DescriptionSyntax.Myst;
+        var parts=new DescriptionParser(line,mode,searchOffset:offset-a).ReferenceAt(offset-a);
+        if(parts==null || parts.Count==0)return null;
+        var target=string.Join('.',parts.Select(p=>p.Value));
+        var owner=parts.Count>1?string.Join('.',parts.SkipLast(1).Select(p=>p.Value)):null;
+        Location Find(SemanticModel m,string path)
+        {
+            foreach(var cls in m.Classes)
+            {
+                if(cls.Name==target)return Loc(path,cls.Range,target);
+                if(cls.Name==owner && cls.Fields.FirstOrDefault(f=>f.Name==parts[^1].Value)?.Definition is {} token)return Loc(path,token.Range,parts[^1].Value);
+            }
+            return null;
+        }
+        if(Find(model,filePath) is {} local)return local;
+        foreach(var file in Workspace.Files)if(file.Model!=null && file.Model!=model && Find(file.Model,file.Path) is {} link)return link;
+        return null;
+    }
+
     private Location GotoInModel(SemanticModel model, string text, int offset, string filePath)
     {
         if (text.Length == 0)
@@ -513,6 +540,7 @@ public sealed partial class LanguageService
         }
 
         offset = Math.Clamp(offset, 0, text.Length - 1);
+        if(DescriptionTarget(model,text,offset,filePath) is {} referenceTarget)return referenceTarget;
         var ident = NavigationIdentifier(model,text,offset);
         if (ident is null)
         {
@@ -860,8 +888,12 @@ public sealed partial class LanguageService
                 var candidates = choices.Select(f => DescribeSignature(
                     colon && f.Params.Count > 0 && !f.Params[0].Vararg
                         ? new FunctionType(f.Params.Skip(1).ToArray(), f.Returns, f.Async) : f, index)).ToArray();
+                if (active<0 || active>=candidates.Length) return DescribeSignature(selected,index);
                 var current = candidates[active];
-                return new SignatureHelp { Definition = SemanticBuilder.FunctionTarget(Workspace,model,target),
+                var callee=target.GetText().Trim();
+                var callback=callee=="pcall" && scope.Lookup(callee)==null && Workspace.Config.LoadStandardLibrary &&
+                    args.ChildNodes().FirstOrDefault() is {} argument ? model.InferExpression(argument) as FunctionType : null;
+                return new SignatureHelp { Callee=callee,ProtectedCallback=callback, Definition = SemanticBuilder.FunctionTarget(Workspace,model,target),
                     Label = current.Label, Parameters = current.Parameters,
                     ActiveParameter = current.ActiveParameter, ActiveSignature = active, Candidates = candidates };
             }
@@ -1056,36 +1088,29 @@ public sealed partial class LanguageService
             return true;
         }
 
-        if (name.Contains(prefix, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        return CamelMatch(name, prefix);
+        return MatchesCompletionWord(prefix,name);
     }
 
-    private static bool CamelMatch(string name, string prefix)
+    public static bool MatchesCompletionWord(string key,string candidate)
     {
-        var pi = 0;
-        foreach (var ch in name)
+        if (key.Length==0) return true;
+        if (candidate.Length==0) return false;
+        if (key[0]=='_' && candidate[0]=='_') return true;
+        var first=System.Text.Rune.ToLowerInvariant(System.Text.Rune.GetRuneAt(key,0));
+        System.Text.Rune previous=default;
+        static bool Latin(System.Text.Rune c)=>c.IsAscii && char.IsAsciiLetter((char)c.Value);
+        foreach(var current in candidate.EnumerateRunes())
         {
-            if (pi >= prefix.Length)
+            bool boundary=previous.Value is 0 or '_' || Latin(current)!=Latin(previous) ||
+                System.Text.Rune.IsUpper(current) && System.Text.Rune.IsLower(previous);
+            if (boundary && System.Text.Rune.ToLowerInvariant(current)==first)
             {
-                return true;
+                var letters=candidate.ToLowerInvariant().EnumerateRunes().ToHashSet();
+                return key.ToLowerInvariant().EnumerateRunes().All(letters.Contains);
             }
-
-            if (char.ToLowerInvariant(ch) == char.ToLowerInvariant(prefix[pi])
-                && (pi == 0 || char.IsUpper(ch) || ch == '_' || ch == '.'))
-            {
-                pi++;
-            }
-            else if (char.ToLowerInvariant(ch) == char.ToLowerInvariant(prefix[pi]) && char.IsLower(prefix[pi]))
-            {
-                pi++;
-            }
+            previous=current;
         }
-
-        return pi >= prefix.Length;
+        return false;
     }
 
     private static (int Start, string Name)? NavigationIdentifier(SemanticModel model,string text,int offset)
@@ -1378,7 +1403,9 @@ public sealed partial class LanguageService
             Keywords.Contains(newName) || newName is "struct" or "typedef" or "union" or "enum" or "int" or "double" or "float" or "void" or
             "auto" or "case" or "char" or "const" or "continue" or "default" or "extern" or "inline" or "long" or "register" or "restrict" or
             "short" or "signed" or "sizeof" or "static" or "switch" or "unsigned" or "volatile" or "_Bool" or "_Complex" or "_Imaginary")) return null;
-        if (Keywords.Contains(newName) || char.IsDigit(newName[0])) return null;
+        if (Keywords.Contains(newName)) return null;
+        if (char.IsDigit(newName[0])) return RenameIntegerIndex(model,text,offset,filePath,newName);
+        if (RenameAnnotatedSymbol(model,text,offset,filePath,newName) is {} annotated) return annotated;
         var refs = FindReferencesInModel(model, text, offset, filePath,newName);
         if (refs.Count == 0)
         {
@@ -1410,18 +1437,26 @@ public sealed partial class LanguageService
         {
             foreach (var token in node.ChildTokens())
             {
-                var type = ClassifyToken(model, node, token);
-                if (type is null)
+                cancellation.ThrowIfCancellationRequested();
+                var type = ClassifyToken(model,node,token);
+                var modifier=token.TokenKind.IsKeyword()?SemanticTokenModifier.DefaultLibrary:SemanticTokenModifier.None;
+                if(node.SyntaxKind==LuaSyntaxKind.DocTagReturnOverload && token.Text=="return_overload")
+                {type=SemanticTokenType.Keyword;modifier=SemanticTokenModifier.Documentation;}
+                else if(node.SyntaxKind is LuaSyntaxKind.TypeName or LuaSyntaxKind.DocMappedKey && token.TokenKind==LuaTokenKind.TkName)
                 {
-                    continue;
+                    type=SemanticTokenType.Type;
+                    modifier=node.SyntaxKind==LuaSyntaxKind.DocMappedKey ? SemanticTokenModifier.Declaration : token.Text is "string" or "number" or "boolean" or "integer" or "thread" or "table" or "function" or "any"?SemanticTokenModifier.DefaultLibrary:SemanticTokenModifier.None;
                 }
-
-                tokens.Add(new()
+                else if(token.Text is "true" or "false" && node.SyntaxKind.ToString().StartsWith("Type",StringComparison.Ordinal)){type=SemanticTokenType.Type;modifier=SemanticTokenModifier.None;}
+                else if(token.TokenKind==LuaTokenKind.TkName)
                 {
-                    Range = token.Range,
-                    Type = type.Value,
-                    Modifier = token.TokenKind.IsKeyword() ? SemanticTokenModifier.DefaultLibrary : SemanticTokenModifier.None,
-                });
+                    if(node.SyntaxKind==LuaSyntaxKind.DocGenericParameter && node.Parent?.SyntaxKind==LuaSyntaxKind.DocMappedKey){type=SemanticTokenType.Type;modifier=SemanticTokenModifier.Declaration;}
+                    else if(node.SyntaxKind==LuaSyntaxKind.LocalFuncStat || node.Parent?.SyntaxKind==LuaSyntaxKind.LocalFuncStat && node.SyntaxKind==LuaSyntaxKind.LocalName){type=SemanticTokenType.Function;modifier=SemanticTokenModifier.Declaration;}
+                    else if(node.SyntaxKind==LuaSyntaxKind.LocalName && node.Parent?.FirstChild(LuaSyntaxKind.RequireCallExpr)!=null){type=SemanticTokenType.Class;modifier=SemanticTokenModifier.Readonly;}
+                    else if(node.SyntaxKind==LuaSyntaxKind.NameExpr && node.Parent?.SyntaxKind==LuaSyntaxKind.IndexExpr && model.ResolveNameAt(token.Start)?.Syntax?.Parent?.FirstChild(LuaSyntaxKind.RequireCallExpr)!=null)type=SemanticTokenType.Namespace;
+                    else if(node.SyntaxKind==LuaSyntaxKind.IndexExpr && node.Parent?.SyntaxKind==LuaSyntaxKind.CallExpr)type=SemanticTokenType.Method;
+                }
+                if(type!=null)tokens.Add(new(){Range=token.Range,Type=type.Value,Modifier=modifier});
             }
         }
 
