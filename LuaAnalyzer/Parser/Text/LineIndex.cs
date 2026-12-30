@@ -2,119 +2,140 @@ namespace LuaAnalyzer.Parser;
 
 public sealed class LineIndex
 {
-    private readonly int[] _lineOffsets;
-    private readonly bool[] _lineOnlyAscii;
+	private readonly int[]  _lineOffsets;
+	private readonly bool[] _lineOnlyAscii;
 
-    private LineIndex(int[] lineOffsets, bool[] lineOnlyAscii)
-    {
-        _lineOffsets = lineOffsets;
-        _lineOnlyAscii = lineOnlyAscii;
-    }
+	private LineIndex(int[] lineOffsets, bool[] lineOnlyAscii)
+	{
+		_lineOffsets   = lineOffsets;
+		_lineOnlyAscii = lineOnlyAscii;
+	}
 
-    public int LineCount => _lineOffsets.Length;
+	public int LineCount
+	{
+		get => _lineOffsets.Length;
+	}
 
-    public static LineIndex Parse(string text)
-    {
-        var offsets = new List<int> { 0 };
-        var ascii = new List<bool>();
-        var isAscii = true;
+	public static LineIndex Parse(string text)
+	{
+		var offsets = new List<int> { 0, };
+		var ascii   = new List<bool>();
+		var isAscii = true;
 
-        for (var i = 0; i < text.Length; i++)
-        {
-            var ch = text[i];
-            if (ch is '\r' or '\n')
-            {
-                if (ch == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
-                offsets.Add(i + 1);
-                ascii.Add(isAscii);
-                isAscii = true;
-            }
-            else if (ch > 0x7F)
-            {
-                isAscii = false;
-            }
-        }
+		for (var i = 0; i < text.Length; i++)
+		{
+			var ch = text[i];
+			if (ch is '\r' or '\n')
+			{
+				if (ch == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
+				{
+					i++;
+				}
 
-        ascii.Add(isAscii);
-        return new(offsets.ToArray(), ascii.ToArray());
-    }
+				offsets.Add(i + 1);
+				ascii.Add(isAscii);
+				isAscii = true;
+			}
+			else if (ch > 0x7F)
+			{
+				isAscii = false;
+			}
+		}
 
-    public int? GetLineOffset(int line)
-    {
-        if ((uint)line >= (uint)_lineOffsets.Length)
-        {
-            return null;
-        }
+		ascii.Add(isAscii);
+		return new(offsets.ToArray(), ascii.ToArray());
+	}
 
-        return _lineOffsets[line];
-    }
+	public int? GetLineOffset(int line)
+	{
+		if ((uint)line >= (uint)_lineOffsets.Length)
+		{
+			return null;
+		}
 
-    public int? GetLine(int offset)
-    {
-        var line = _lineOffsets.AsSpan().BinarySearch(offset);
-        if (line >= 0)
-        {
-            return line;
-        }
+		return _lineOffsets[line];
+	}
 
-        line = ~line;
-        return line == 0 ? null : line - 1;
-    }
+	public int? GetLine(int offset)
+	{
+		var line = _lineOffsets.AsSpan().BinarySearch(offset);
+		if (line >= 0)
+		{
+			return line;
+		}
 
-    public (int Line, int StartOffset)? GetLineWithStartOffset(int offset)
-    {
-        var line = GetLine(offset);
-        if (line is null)
-        {
-            return null;
-        }
+		line = ~line;
+		return line == 0 ? null : line - 1;
+	}
 
-        return (line.Value, _lineOffsets[line.Value]);
-    }
+	public (int Line, int StartOffset)? GetLineWithStartOffset(int offset)
+	{
+		var line = GetLine(offset);
+		if (line is null)
+		{
+			return null;
+		}
 
-    public bool IsLineOnlyAscii(int line) =>
-        (uint)line < (uint)_lineOnlyAscii.Length && _lineOnlyAscii[line];
+		return (line.Value, _lineOffsets[line.Value]);
+	}
 
-    public int? GetCol(int offset, string sourceText)
-    {
-        if ((uint)offset > (uint)sourceText.Length) return null;
-        // Both offsets already count UTF-16 units, including surrogate pairs.
-        return GetLineWithStartOffset(offset) is {} info ? offset-info.StartOffset : null;
-    }
+	public bool IsLineOnlyAscii(int line)
+	{
+		return (uint)line < (uint)_lineOnlyAscii.Length && _lineOnlyAscii[line];
+	}
 
-    public (int Line, int Col)? GetLineCol(int offset, string sourceText)
-    {
-        var col = GetCol(offset, sourceText);
-        var line = GetLine(offset);
-        if (col is null || line is null)
-        {
-            return null;
-        }
+	public int? GetCol(int offset, string sourceText)
+	{
+		if ((uint)offset > (uint)sourceText.Length)
+		{
+			return null;
+		}
 
-        return (line.Value, col.Value);
-    }
+		// Both offsets already count UTF-16 units, including surrogate pairs.
+		return GetLineWithStartOffset(offset) is { } info ? offset - info.StartOffset : null;
+	}
 
-    public int GetOffset(int line, int col, string sourceText)
-    {
-        if ((uint)line >= (uint)_lineOffsets.Length)
-        {
-            return sourceText.Length;
-        }
+	public (int Line, int Col)? GetLineCol(int offset, string sourceText)
+	{
+		var col  = GetCol(offset, sourceText);
+		var line = GetLine(offset);
+		if (col is null || line is null)
+		{
+			return null;
+		}
 
-        var start = _lineOffsets[line];
-        var end = line + 1 < _lineOffsets.Length ? _lineOffsets[line + 1] : sourceText.Length;
-        if (end > start && sourceText[end - 1] == '\n') end--;
-        if (end > start && sourceText[end - 1] == '\r') end--;
-        return start + Math.Clamp(col, 0, end - start);
-    }
+		return (line.Value, col.Value);
+	}
+
+	public int GetOffset(int line, int col, string sourceText)
+	{
+		if ((uint)line >= (uint)_lineOffsets.Length)
+		{
+			return sourceText.Length;
+		}
+
+		var start = _lineOffsets[line];
+		var end   = line + 1 < _lineOffsets.Length ? _lineOffsets[line + 1] : sourceText.Length;
+		if (end > start && sourceText[end - 1] == '\n')
+		{
+			end--;
+		}
+
+		if (end > start && sourceText[end - 1] == '\r')
+		{
+			end--;
+		}
+
+		return start + Math.Clamp(col, 0, end - start);
+	}
 }
 
 public static class TextEditUtil
 {
-    public static string ApplyIncrementalChange(string text, SourceRange range, string replacement)
-    {
-        var start = Math.Clamp(range.Start, 0, text.Length);
-        var end = Math.Clamp(range.End, start, text.Length);
-        return text[..start] + replacement + text[end..];
-    }
+	public static string ApplyIncrementalChange(string text, SourceRange range, string replacement)
+	{
+		var start = Math.Clamp(range.Start, 0,     text.Length);
+		var end   = Math.Clamp(range.End,   start, text.Length);
+		return text[..start] + replacement + text[end..];
+	}
 }

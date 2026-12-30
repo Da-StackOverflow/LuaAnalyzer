@@ -5,256 +5,320 @@ namespace LuaAnalyzer.Analysis;
 
 public sealed class Emmyrc
 {
-    internal System.Text.Json.Nodes.JsonObject SourceSettings { get; init; }
-    // The original standalone API treated imported tables as read-only. Project analysis checks only new fields.
-    public bool ReadOnlyImportedTables { get; init; } = true;
-    public bool StrictTypeCall { get; init; }
-    public bool MetaOverrideFileDefine { get; init; } = true;
-    public bool DocBaseConstMatchBaseType { get; init; }
-    public bool StrictArrayIndex { get; init; }
-    public bool? FormatUseDiff { get; init; }
-    public bool HoverEnabled { get; init; } = true;
-    public bool ReferencesEnabled { get; init; } = true;
-    public bool DocumentColorEnabled { get; init; } = true;
-    public bool InlineValuesEnabled { get; init; } = true;
-    public bool CodeLensEnabled { get; init; } = true;
-    public bool SemanticTokensEnabled { get; init; } = true;
-    public bool HintsEnabled { get; init; } = true;
-    public bool ParamHint { get; init; } = true;
-    public bool LocalHint { get; init; } = true;
-    public bool IndexHint { get; init; } = true;
-    public bool MetaCallHint { get; init; } = true;
-    public bool EnumParamHint { get; init; }
-    public bool OverrideHint { get; init; } = true;
-    public bool RenderDocumentationMarkup { get; init; } = true;
-    public IReadOnlyDictionary<string, DiagnosticSeverity> Severities { get; init; }
-        = new Dictionary<string, DiagnosticSeverity>(StringComparer.Ordinal);
+	internal System.Text.Json.Nodes.JsonObject SourceSettings { get; init; }
 
-    public DiagnosticSeverity GetSeverity(string code)
-    {
-        if (Severities.TryGetValue(code, out var severity) && Enum.IsDefined(severity)) return severity;
-        return code switch
-        {
-            "syntax-error" or "doc-syntax-error" or "undefined-global" or "local-const-reassign"
-                or "annotation-usage-error" or "iter-variable-reassign" => DiagnosticSeverity.Error,
-            "unreachable-code" or "unused" or "deprecated" or "redefined-local"
-                or "duplicate-require" or "preferred-local-alias" => DiagnosticSeverity.Hint,
-            _ => DiagnosticSeverity.Warning
-        };
-    }
+	// The original standalone API treated imported tables as read-only. Project analysis checks only new fields.
+	public bool  ReadOnlyImportedTables    { get; init; } = true;
+	public bool  StrictTypeCall            { get; init; }
+	public bool  MetaOverrideFileDefine    { get; init; } = true;
+	public bool  DocBaseConstMatchBaseType { get; init; }
+	public bool  StrictArrayIndex          { get; init; }
+	public bool? FormatUseDiff             { get; init; }
+	public bool  HoverEnabled              { get; init; } = true;
+	public bool  ReferencesEnabled         { get; init; } = true;
+	public bool  DocumentColorEnabled      { get; init; } = true;
+	public bool  InlineValuesEnabled       { get; init; } = true;
+	public bool  CodeLensEnabled           { get; init; } = true;
+	public bool  SemanticTokensEnabled     { get; init; } = true;
+	public bool  HintsEnabled              { get; init; } = true;
+	public bool  ParamHint                 { get; init; } = true;
+	public bool  LocalHint                 { get; init; } = true;
+	public bool  IndexHint                 { get; init; } = true;
+	public bool  MetaCallHint              { get; init; } = true;
+	public bool  EnumParamHint             { get; init; }
+	public bool  OverrideHint              { get; init; } = true;
+	public bool  RenderDocumentationMarkup { get; init; } = true;
 
-    public static Emmyrc AnalyzerDefaults(LuaAnalyzer.Parser.LuaLanguageLevel level)
-    {
-        var disabled = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "code-style-check", "incomplete-signature-doc", "missing-global-doc",
-            "unknown-doc-tag", "non-literal-expressions-in-assert"
-        };
-        if (level < LuaAnalyzer.Parser.LuaLanguageLevel.Lua55) disabled.Add("iter-variable-reassign");
-        return new Emmyrc { RuntimeVersion = level, ReadOnlyImportedTables=false, DisabledDiagnostics = disabled, StrictArrayIndex = true };
-    }
-    public IReadOnlySet<string> KnownTags { get; init; } = new HashSet<string>(StringComparer.Ordinal);
-    public static Emmyrc Default { get; } = CreateDefault();
+	public IReadOnlyDictionary<string, DiagnosticSeverity> Severities { get; init; }
+		= new Dictionary<string, DiagnosticSeverity>(StringComparer.Ordinal);
 
-    private LuaLanguageLevel _version=LuaLanguageLevel.Lua53;
-    public LuaLanguageLevel RuntimeVersion { get=>_version; init=>_version=value; }
-    public bool LoadStandardLibrary { get; private set; } = true;
-    public Emmyrc WithStandardLibrary(bool enabled)
-    {
-        var copy=(Emmyrc)MemberwiseClone();
-        copy.LoadStandardLibrary=enabled;
-        return copy;
-    }
-    internal Emmyrc WithVersion(LuaLanguageLevel version)
-    {
-        var copy=(Emmyrc)MemberwiseClone();
-        copy._version=version;
-        return copy;
-    }
-    public IReadOnlyList<string>        RequirePattern      { get; init; } = ["?.lua", "?/init.lua"];
-    public IReadOnlyList<string>        Extensions          { get; init; } = [".lua"];
-    public IReadOnlyList<string>        WorkspaceRoots      { get; init; } = [];
-    public IReadOnlyList<string>        Library             { get; init; } = [];
-    public IReadOnlyList<ModuleMapRule> ModuleMap           { get; init; } = [];
-    public IReadOnlyList<string>        IgnoreDir           { get; init; } = [".svn", ".idea", ".vscode", ".vs"];
-    public IReadOnlyList<string>        IgnoreGlobs         { get; init; } = ["**/*.meta", "**/.svn/**"];
-    public IReadOnlySet<string>         DisabledDiagnostics { get; init; } = new HashSet<string>(StringComparer.Ordinal);
-    public IReadOnlySet<string>         Globals             { get; init; } = new HashSet<string>(StringComparer.Ordinal);
-    public IReadOnlyList<string>        PrivateName         { get; init; } = ["m_*", "_*"];
-    public string                       Encoding            { get; init; } = "utf-8";
+	public DiagnosticSeverity GetSeverity(string code)
+	{
+		if (Severities.TryGetValue(code, out var severity) && Enum.IsDefined(severity))
+		{
+			return severity;
+		}
 
-    public bool StrictRequirePath { get; init; }
-    public bool AllowContinue { get; init; }
-    public bool DiagnosticsEnabled { get; init; } = true;
-    public IReadOnlyList<string> RequireLikeFunction { get; init; } = [];
-    public IReadOnlyDictionary<string, SpecialFunction> Special { get; init; } = new Dictionary<string, SpecialFunction>();
-    public LuaFeaturesSet ExtraFeatures { get; init; }
-    public string WorkspaceEncoding { get => Encoding; init => Encoding = value; }
-    public sealed record PathEntry(string Path, string[] IgnoreDir, string[] IgnoreGlobs);
-    public IReadOnlyList<PathEntry> LibraryEntries { get; init; } = [];
-    public IReadOnlyList<PathEntry> Packages { get; init; } = [];
-    public string Postfix { get; init; } = "@";
-    public bool CallSnippet { get; init; }
-    public bool BaseFunctionIncludesName { get; init; } = true;
-    public bool CompletionEnabled { get; init; } = true;
-    public bool AutoRequire { get; init; } = true;
-    public string AutoRequireNamingConvention { get; init; } = "keep";
-    public string AutoRequireFunction { get; init; } = "require";
-    public string AutoRequireSeparator { get; init; } = ".";
+		return code switch
+		{
+			"syntax-error" or "doc-syntax-error" or "undefined-global" or "local-const-reassign"
+				or "annotation-usage-error" or "iter-variable-reassign" => DiagnosticSeverity.Error,
+			"unreachable-code" or "unused" or "deprecated" or "redefined-local"
+				or "duplicate-require" or "preferred-local-alias" => DiagnosticSeverity.Hint,
+			_ => DiagnosticSeverity.Warning,
+		};
+	}
 
-    public ParserConfig CreateParserConfig()
-    {
-        var aliases = new Dictionary<string, SpecialFunction>(StringComparer.Ordinal);
-        foreach (var (name, kind) in Special)
-            if (kind != SpecialFunction.None) aliases[name] = kind;
-        foreach (var name in RequireLikeFunction) aliases[name] = SpecialFunction.Require;
-        return new(RuntimeVersion, AllowContinue ? ExtraFeatures.With(LuaFeatures.Continue) : ExtraFeatures,
-            specialLike: aliases);
-    }
+	public static Emmyrc AnalyzerDefaults(LuaLanguageLevel level)
+	{
+		var disabled = new HashSet<string>(StringComparer.Ordinal)
+		{
+			"code-style-check", "incomplete-signature-doc", "missing-global-doc",
+			"unknown-doc-tag", "non-literal-expressions-in-assert",
+		};
+		if (level < LuaLanguageLevel.Lua55)
+		{
+			disabled.Add("iter-variable-reassign");
+		}
 
-    private IReadOnlySet<string> _fileEnabled, _fileDisabled;
+		return new() { RuntimeVersion = level, ReadOnlyImportedTables = false, DisabledDiagnostics = disabled, StrictArrayIndex = true, };
+	}
 
-    public bool EnableReindex { get; init; }
-    public ulong ReindexDuration { get; init; } = 5000;
-    public ulong DiagnosticInterval { get; init; } = 500;
-    private bool _metaFile;
-    internal Emmyrc ForDiagnosticFile(IReadOnlySet<string> enabled, IReadOnlySet<string> disabled, bool metaFile)
-    {
-        if (!metaFile && enabled.Count == 0 && disabled.Count == 0) return this;
-        var copy = (Emmyrc)MemberwiseClone();
-        copy._metaFile = metaFile;
-        copy._fileEnabled = enabled;
-        copy._fileDisabled = disabled;
-        return copy;
-    }
+	public        IReadOnlySet<string> KnownTags { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+	public static Emmyrc               Default   { get; }       = CreateDefault();
 
-    private string _onlyDiagnostic;
-    public Emmyrc WithOnlyDiagnostic(DiagnosticCode code)
-    {
-        var copy=(Emmyrc)MemberwiseClone();
-        copy._onlyDiagnostic=code.GetName();
-        return copy;
-    }
-    public bool IsDiagnosticEnabled(string code) => DiagnosticsEnabled && (_onlyDiagnostic==null || _onlyDiagnostic==code) && (_fileEnabled?.Contains(code) == true ||
-        (!_metaFile && _fileDisabled?.Contains(code) != true && (_onlyDiagnostic==code || !DisabledDiagnostics.Contains(code))));
+	private LuaLanguageLevel _version = LuaLanguageLevel.Lua53;
 
-    private readonly List<Regex> _globalPatterns = [];
-    private readonly string[] _globalSources = [];
-    public IReadOnlyList<string> GlobalsRegex
-    {
-        get => _globalSources;
-        init
-        {
-            _globalSources = value?.ToArray() ?? [];
-            foreach (var pattern in _globalSources)
-            {
-                try { _globalPatterns.Add(new Regex(pattern, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant)); }
-                catch (ArgumentException) { /* Ignore malformed expressions independently. */ }
-                catch (NotSupportedException) { /* Unsupported by the non-backtracking engine. */ }
-            }
-        }
-    }
+	public LuaLanguageLevel RuntimeVersion
+	{
+		get => _version;
+		init => _version = value;
+	}
 
-    public bool IsGlobal(string name) => Globals.Contains(name) || _globalPatterns.Any(re => re.IsMatch(name));
+	public bool LoadStandardLibrary { get; private set; } = true;
 
-    public string ApplyModuleMap(string relativeModulePath)
-    {
-        var path = relativeModulePath.Replace('\\', '/').Trim('/');
-        foreach (var rule in ModuleMap)
-        {
-            var match = rule.Pattern.Match(path);
-            if (!match.Success)
-            {
-                continue;
-            }
+	public Emmyrc WithStandardLibrary(bool enabled)
+	{
+		var copy = (Emmyrc)MemberwiseClone();
+		copy.LoadStandardLibrary = enabled;
+		return copy;
+	}
 
-            return rule.Pattern.Replace(path, rule.Replace);
-        }
+	internal Emmyrc WithVersion(LuaLanguageLevel version)
+	{
+		var copy = (Emmyrc)MemberwiseClone();
+		copy._version = version;
+		return copy;
+	}
 
-        return path;
-    }
+	public IReadOnlyList<string>        RequirePattern      { get; init; } = ["?.lua", "?/init.lua",];
+	public IReadOnlyList<string>        Extensions          { get; init; } = [".lua",];
+	public IReadOnlyList<string>        WorkspaceRoots      { get; init; } = [];
+	public IReadOnlyList<string>        Library             { get; init; } = [];
+	public IReadOnlyList<ModuleMapRule> ModuleMap           { get; init; } = [];
+	public IReadOnlyList<string>        IgnoreDir           { get; init; } = [".svn", ".idea", ".vscode", ".vs",];
+	public IReadOnlyList<string>        IgnoreGlobs         { get; init; } = ["**/*.meta", "**/.svn/**",];
+	public IReadOnlySet<string>         DisabledDiagnostics { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+	public IReadOnlySet<string>         Globals             { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+	public IReadOnlyList<string>        PrivateName         { get; init; } = ["m_*", "_*",];
+	public string                       Encoding            { get; init; } = "utf-8";
 
-    public bool ShouldIgnore(string fullPath)
-    {
-        var normalized = fullPath.Replace('\\', '/');
-        foreach (var dir in IgnoreDir)
-        {
-            if (normalized.Contains("/" + dir + "/", StringComparison.OrdinalIgnoreCase)
-                || normalized.EndsWith("/" + dir, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
+	public bool                                         StrictRequirePath   { get; init; }
+	public bool                                         AllowContinue       { get; init; }
+	public bool                                         DiagnosticsEnabled  { get; init; } = true;
+	public IReadOnlyList<string>                        RequireLikeFunction { get; init; } = [];
+	public IReadOnlyDictionary<string, SpecialFunction> Special             { get; init; } = new Dictionary<string, SpecialFunction>();
+	public LuaFeaturesSet                               ExtraFeatures       { get; init; }
 
-        foreach (var glob in IgnoreGlobs)
-        {
-            if (GlobMatch(normalized, glob))
-            {
-                return true;
-            }
-        }
+	public string WorkspaceEncoding
+	{
+		get => Encoding;
+		init => Encoding = value;
+	}
 
-        return false;
-    }
+	public sealed record PathEntry(string Path, string[] IgnoreDir, string[] IgnoreGlobs);
 
-    private static Emmyrc CreateDefault() => new()
-    {
-        RuntimeVersion = LuaLanguageLevel.Lua53,
-        RequirePattern = ["?.lua", "?/init.lua"],
-        Extensions     = [".lua"],
-        WorkspaceRoots = [],
-        Library        = [],
-        ModuleMap      = [],
-        IgnoreDir      = [".svn", ".idea", ".vscode", ".vs"],
-        IgnoreGlobs    = ["**/GameScripts/Cfg.lua"],
-        DisabledDiagnostics = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "undefined-global",
-            "undefined-field",
-            "missing-parameter",
-            "redundant-parameter",
-            "param-type-mismatch",
-            "assign-type-mismatch",
-            "need-check-nil",
-            "call-non-callable",
-            "unnecessary-if",
-            "unused",
-            "deprecated",
-            "inject-field",
-            "missing-fields",
-            "type-not-found",
-            "doc-syntax-error",
-            "undefined-doc-param",
-            "annotation-usage-error",
-            "duplicate-require",
-            "unresolved-require",
-            "await-in-sync",
-            "invert-if", "preferred-local-alias", "non-literal-expressions-in-assert",
-        },
-        Globals = new HashSet<string>(StringComparer.Ordinal) { "CS", "typeof" },
-        PrivateName = ["m_*", "_*"],
-        Encoding = "utf-8",
-    };
+	public IReadOnlyList<PathEntry> LibraryEntries              { get; init; } = [];
+	public IReadOnlyList<PathEntry> Packages                    { get; init; } = [];
+	public string                   Postfix                     { get; init; } = "@";
+	public bool                     CallSnippet                 { get; init; }
+	public bool                     BaseFunctionIncludesName    { get; init; } = true;
+	public bool                     CompletionEnabled           { get; init; } = true;
+	public bool                     AutoRequire                 { get; init; } = true;
+	public string                   AutoRequireNamingConvention { get; init; } = "keep";
+	public string                   AutoRequireFunction         { get; init; } = "require";
+	public string                   AutoRequireSeparator        { get; init; } = ".";
 
-    internal static bool GlobMatch(string path, string glob)
-    {
-        var pattern = "^" + Regex.Escape(glob)
-            .Replace(@"\*\*", "§DOUBLE§")
-            .Replace(@"\*", "[^/]*")
-            .Replace("§DOUBLE§", ".*")
-            + "$";
-        return Regex.IsMatch(path, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    }
+	public ParserConfig CreateParserConfig()
+	{
+		var aliases = new Dictionary<string, SpecialFunction>(StringComparer.Ordinal);
+		foreach (var (name, kind) in Special)
+
+		{
+			if (kind != SpecialFunction.None)
+			{
+				aliases[name] = kind;
+			}
+		}
+
+		foreach (var name in RequireLikeFunction)
+		{
+			aliases[name] = SpecialFunction.Require;
+		}
+
+		return new(RuntimeVersion, AllowContinue ? ExtraFeatures.With(LuaFeatures.Continue) : ExtraFeatures,
+			specialLike: aliases);
+	}
+
+	private IReadOnlySet<string> _fileEnabled, _fileDisabled;
+
+	public  bool  EnableReindex      { get; init; }
+	public  ulong ReindexDuration    { get; init; } = 5000;
+	public  ulong DiagnosticInterval { get; init; } = 500;
+	private bool  _metaFile;
+
+	internal Emmyrc ForDiagnosticFile(IReadOnlySet<string> enabled, IReadOnlySet<string> disabled, bool metaFile)
+	{
+		if (!metaFile && enabled.Count == 0 && disabled.Count == 0)
+		{
+			return this;
+		}
+
+		var copy = (Emmyrc)MemberwiseClone();
+		copy._metaFile     = metaFile;
+		copy._fileEnabled  = enabled;
+		copy._fileDisabled = disabled;
+		return copy;
+	}
+
+	private string _onlyDiagnostic;
+
+	public Emmyrc WithOnlyDiagnostic(DiagnosticCode code)
+	{
+		var copy = (Emmyrc)MemberwiseClone();
+		copy._onlyDiagnostic = code.GetName();
+		return copy;
+	}
+
+	public bool IsDiagnosticEnabled(string code)
+	{
+		return DiagnosticsEnabled && (_onlyDiagnostic == null || _onlyDiagnostic == code) && (_fileEnabled?.Contains(code) == true ||
+			(!_metaFile && _fileDisabled?.Contains(code) != true && (_onlyDiagnostic == code || !DisabledDiagnostics.Contains(code))));
+	}
+
+	private readonly List<Regex> _globalPatterns = [];
+	private readonly string[]    _globalSources  = [];
+
+	public IReadOnlyList<string> GlobalsRegex
+	{
+		get => _globalSources;
+		init
+		{
+			_globalSources = value?.ToArray() ?? [];
+			foreach (var pattern in _globalSources)
+			{
+				try
+				{
+					_globalPatterns.Add(new(pattern, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant));
+				}
+				catch (ArgumentException)
+				{
+					/* Ignore malformed expressions independently. */
+				}
+				catch (NotSupportedException)
+				{
+					/* Unsupported by the non-backtracking engine. */
+				}
+			}
+		}
+	}
+
+	public bool IsGlobal(string name)
+	{
+		return Globals.Contains(name) || _globalPatterns.Any(re => re.IsMatch(name));
+	}
+
+	public string ApplyModuleMap(string relativeModulePath)
+	{
+		var path = relativeModulePath.Replace('\\', '/').Trim('/');
+		foreach (var rule in ModuleMap)
+		{
+			var match = rule.Pattern.Match(path);
+			if (!match.Success)
+			{
+				continue;
+			}
+
+			return rule.Pattern.Replace(path, rule.Replace);
+		}
+
+		return path;
+	}
+
+	public bool ShouldIgnore(string fullPath)
+	{
+		var normalized = fullPath.Replace('\\', '/');
+		foreach (var dir in IgnoreDir)
+		{
+			if (normalized.Contains("/" + dir + "/", StringComparison.OrdinalIgnoreCase)
+				|| normalized.EndsWith("/" + dir, StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+		}
+
+		foreach (var glob in IgnoreGlobs)
+		{
+			if (GlobMatch(normalized, glob))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static Emmyrc CreateDefault()
+	{
+		return new()
+		{
+			RuntimeVersion = LuaLanguageLevel.Lua53,
+			RequirePattern = ["?.lua", "?/init.lua",],
+			Extensions     = [".lua",],
+			WorkspaceRoots = [],
+			Library        = [],
+			ModuleMap      = [],
+			IgnoreDir      = [".svn", ".idea", ".vscode", ".vs",],
+			IgnoreGlobs    = ["**/GameScripts/Cfg.lua",],
+			DisabledDiagnostics = new HashSet<string>(StringComparer.Ordinal)
+			{
+				"undefined-global",
+				"undefined-field",
+				"missing-parameter",
+				"redundant-parameter",
+				"param-type-mismatch",
+				"assign-type-mismatch",
+				"need-check-nil",
+				"call-non-callable",
+				"unnecessary-if",
+				"unused",
+				"deprecated",
+				"inject-field",
+				"missing-fields",
+				"type-not-found",
+				"doc-syntax-error",
+				"undefined-doc-param",
+				"annotation-usage-error",
+				"duplicate-require",
+				"unresolved-require",
+				"await-in-sync",
+				"invert-if", "preferred-local-alias", "non-literal-expressions-in-assert",
+			},
+			Globals     = new HashSet<string>(StringComparer.Ordinal) { "CS", "typeof", },
+			PrivateName = ["m_*", "_*",],
+			Encoding    = "utf-8",
+		};
+	}
+
+	internal static bool GlobMatch(string path, string glob)
+	{
+		var pattern = "^" + Regex.Escape(glob)
+								 .Replace(@"\*\*",    "§DOUBLE§")
+								 .Replace(@"\*",      "[^/]*")
+								 .Replace("§DOUBLE§", ".*")
+			+ "$";
+		return Regex.IsMatch(path, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+	}
 }
 
 public sealed class ModuleMapRule
 {
-    public Regex Pattern { get; }
-    public string Replace { get; }
+	public Regex  Pattern { get; }
+	public string Replace { get; }
 
-    public ModuleMapRule(string pattern, string replace)
-    {
-        Pattern = new Regex(pattern, RegexOptions.CultureInvariant);
-        Replace = replace;
-    }
+	public ModuleMapRule(string pattern, string replace)
+	{
+		Pattern = new(pattern, RegexOptions.CultureInvariant);
+		Replace = replace;
+	}
 }
