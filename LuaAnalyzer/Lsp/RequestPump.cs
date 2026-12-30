@@ -126,7 +126,13 @@ public sealed partial class LspServer
                     if(envelope is JsonObject reply && !reply.ContainsKey("method") && reply.ContainsKey("id") &&
                        (reply.ContainsKey("result") || reply.ContainsKey("error")))
                     {
-                        await queue.Writer.WriteAsync(new(null,reply),token);
+                        // The dispatcher may be waiting for the startup progress handshake.
+                        if(_startupAck is {} ack && IsString(reply["id"],out var responseId) && responseId==_pendingProgress &&
+                           IsString(reply["jsonrpc"],out var rpc) && rpc=="2.0")
+                            ack.TrySetResult(!reply.ContainsKey("error") && reply.ContainsKey("result"));
+                        else if(_startupConfig is {} config && IsString(reply["id"],out var configId) && configId==_pendingConfiguration &&
+                            IsString(reply["jsonrpc"],out var protocol) && protocol=="2.0") config.TrySetResult(reply);
+                        else await queue.Writer.WriteAsync(new(null,reply),token);
                         continue;
                     }
                     if(envelope is not JsonObject obj || !IsString(obj["jsonrpc"],out var version) || version!="2.0" ||

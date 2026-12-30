@@ -24,7 +24,8 @@ public static class ProjectConfig
         return layers.Length==0 ? null : Combine(layers);
     }
 
-    public static Emmyrc Load(string root, JsonObject settings) => Combine(Layers(root).Append(settings ?? new JsonObject()));
+    public static Emmyrc Load(string root, JsonObject settings, bool editorRoots=false) =>
+        Combine(Layers(root).Append(settings ?? new JsonObject()),editorRoots);
     internal static Emmyrc LoadFiles(IEnumerable<string> paths) => Combine(paths.Select(ReadLayer));
     private static JsonObject ReadLayer(string path) => path.EndsWith(".lua",StringComparison.OrdinalIgnoreCase)
         ? LuaConfigReader.Parse(File.ReadAllText(path)) :
@@ -71,7 +72,7 @@ public static class ProjectConfig
         return result;
     }
 
-    private static Emmyrc Combine(IEnumerable<JsonObject> layers)
+    private static Emmyrc Combine(IEnumerable<JsonObject> layers,bool editorRoots=false)
     {
         static void Merge(JsonObject target, JsonObject updates)
         {
@@ -83,7 +84,17 @@ public static class ProjectConfig
             }
         }
         var data=new JsonObject();
-        foreach(var layer in layers) Merge(data,Expand(layer));
+        foreach(var layer in layers)
+        {
+            var expanded=Expand(layer);
+            if(editorRoots && expanded["workspace"] is JsonObject incoming && incoming["ignoreGlobs"] is JsonArray filters &&
+                data["workspace"] is JsonObject prior && prior["ignoreGlobs"] is JsonArray projectFilters)
+                foreach(var filter in projectFilters)
+                    if(!filters.Any(item=>JsonNode.DeepEquals(item,filter))) filters.Add(filter?.DeepClone());
+            Merge(data,expanded);
+        }
+        if(editorRoots && data["workspace"] is JsonObject workspace)
+            foreach(var key in new[]{"workspaceRoots","library","packages"}) workspace.Remove(key);
         return Parse(data.ToJsonString());
     }
 

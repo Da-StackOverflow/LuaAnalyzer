@@ -16,6 +16,96 @@ public partial class RequestPumpTests
         var replies=await Send(Init(),Message("workspace/didChangeConfiguration",null,new {settings=new {doc=new {syntax="rst"}}}),fileFirst?file:module,fileFirst?module:file,OpenMain(prefix+"`"),Message("textDocument/completion",2,new {textDocument=new {uri=MainUri},position=new {line=0,character=prefix.Length},context=new {triggerKind=1}}));
         Assert.Equal(new[]{9,17},replies[^1]["result"]["items"].AsArray().Where(t=>(string)t["label"]=="widgets").Select(t=>(int)t["kind"]));
     }
+    [Fact] public async Task DocumentSymbolLeafOmitsNullChildren()
+    {
+        var replies=await Send(Init(),OpenMain("local unsaved=2"),MainSymbols());
+        var symbol=Assert.Single(Assert.Single(replies,r=>(int?)r["id"]==72)["result"].AsArray()).AsObject();
+        Assert.Equal("unsaved",(string)symbol["name"]);
+        Assert.Equal(6,(int)symbol["range"]["start"]["character"]);
+        Assert.Equal(13,(int)symbol["selectionRange"]["end"]["character"]);
+        Assert.False(symbol.ContainsKey("children"));
+    }
+    [Theory,InlineData(true),InlineData(false)]
+    public async Task VSCodeScanRootsOverrideConfiguredSubdirectories(bool multi)
+    {
+        var other=Directory.CreateTempSubdirectory();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root.FullName,"only"));
+            File.WriteAllText(Path.Combine(root.FullName,".emmyrc.json"),"""{"workspace":{"workspaceRoots":["only"],"ignoreDir":["excluded"]}}""");
+            var dir=multi?other.FullName:root.FullName;
+            var defs=Path.Combine(dir,"defs.lua");
+            File.WriteAllText(defs,"SharedUI = {}\n");
+            var init=Init();init.Params["clientInfo"]=new JsonObject{["name"]="Visual Studio Code"};
+            if(multi) init.Params["workspaceFolders"]=System.Text.Json.JsonSerializer.SerializeToNode(new[]{root.FullName,dir}.Select(d=>new {uri=new Uri(d).AbsoluteUri,name=Path.GetFileName(d)}));
+            var result=await Send(init,OpenMain("return SharedUI"),Message("textDocument/definition",72,new {textDocument=new {uri=MainUri},position=new {line=0,character=8}}));
+            Assert.Contains("defs.lua",result[^1]["result"].ToJsonString());
+        }
+        finally {other.Delete(true);}
+    }
+    [Theory]
+    [InlineData("\"Modules/UI/Reward\"", "Reward")]
+    [InlineData("\"Modules/UI/Reward\"", "/UI")]
+    [InlineData("('Modules.UI.Reward')", ".UI")]
+    [InlineData("[[Modules/UI/Reward]]", "[[")]
+    public async Task RequireLiteralTargetsModule(string argument, string marker)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(root.FullName,"Modules","UI"));
+        var target = Path.Combine(folder.FullName,"Reward.lua");
+        File.WriteAllText(target,"return {}");
+        var code = "local Reward = require " + argument;
+        var at = new {textDocument=new {uri=MainUri},position=new {line=0,character=code.LastIndexOf(marker,StringComparison.Ordinal)}};
+        var replies = await Send(Init(),OpenMain(code),Message("textDocument/definition",72,at));
+        Assert.Equal(Path.GetFullPath(target), new Uri((string)replies[^1]["result"]["uri"]).LocalPath, ignoreCase:true);
+    }
+    [Fact] public async Task LargeEditorFindsUnopenedClassAfterDuplicateEvents()
+    {
+        for(int i=0;i<1000;i++) File.WriteAllText(Path.Combine(root.FullName,$"m{i}.lua"),"return 42");
+        var provider=Path.Combine(root.FullName,"provider.lua");
+        File.WriteAllText(provider,"---@class UnopenedProvider\nlocal P={}\nreturn P");
+        var init=Init();init.Params["clientInfo"]=new JsonObject{["name"]="Visual Studio Code"};
+        var watch=Message("workspace/didChangeWatchedFiles",null,new {changes=new[]{new {uri=new Uri(provider).AbsoluteUri,type=2}}});
+        var replies=await Send(init,OpenMain("---@type UnopenedProvider\nlocal p"),watch,watch,Message("textDocument/definition",73,new {textDocument=new {uri=MainUri},position=new {line=0,character=12}}));
+        Assert.Contains("provider.lua",replies[^1]["result"].ToJsonString());
+    }
+    [Fact] public async Task LargeVSCodeWorkspaceLoadsImportsFromUnsavedBuffers()
+    {
+        for(int i=0;i<1000;i++) File.WriteAllText(Path.Combine(root.FullName,$"m{i}.lua"),"return 42");
+        var init=Init();init.Params["clientInfo"]=new JsonObject{["name"]="Visual Studio Code"};
+        var replies=await Send(init,OpenMain("local value=require('m999')\nreturn value"),Message("textDocument/definition",72,new {textDocument=new {uri=MainUri},position=new {line=0,character=22}}));
+        Assert.Contains("m999.lua",replies[^1]["result"].ToJsonString());
+    }
+    [Fact] public void GlobalFactoryMethodResolvesAcrossFilesWithoutCapturingLocal()
+    {
+        var ws=new LuaAnalyzer.Analysis.Workspace([root.FullName]);
+        var helper=ws.AddFile(Path.Combine(root.FullName,"ComponentHelper.lua"),"---@class ComponentHelper\nComponentHelper = Class('ComponentHelper')\nfunction ComponentHelper.UpdateObjList(self, items) end");
+        var caller=ws.AddFile(Path.Combine(root.FullName,"CityScreen.lua"),"ComponentHelper.UpdateObjList(self, {})\nlocal ComponentHelper={}\nComponentHelper.UpdateObjList(self, {})");
+        ws.Analyze();
+        var service=new LuaAnalyzer.Analysis.LanguageService(ws);
+        int pos=caller.Text.IndexOf("UpdateObjList",StringComparison.Ordinal)+1;
+        var loc=service.GotoDefinition(caller.Path,pos);
+        Assert.Equal(helper.Path,loc?.FilePath);
+        Assert.Equal(helper.Text.IndexOf("UpdateObjList",StringComparison.Ordinal),loc.Range.Start);
+        Assert.Contains("UpdateObjList",service.Hover(caller.Path,pos).Contents);
+        Assert.NotEqual(helper.Path,service.GotoDefinition(caller.Path,caller.Text.LastIndexOf("UpdateObjList",StringComparison.Ordinal)+1)?.FilePath);
+    }
+    [Fact] public async Task SelfFieldLinksToAssignmentOnSameOwner()
+    {
+        const string code="---@class ListView\nlocal ListView=Class('ListView')\nlocal A=Class('A')\nfunction A:Init() self.rows=ListView() end\nfunction A:Show() return self.rows end";
+        var at=new {textDocument=new {uri=MainUri},position=new {line=4,character=31}};
+        var replies=await Send(Init(),OpenMain(code),Message("textDocument/hover",71,at),Message("textDocument/definition",72,at));
+        var hover=Assert.Single(replies,r=>(int?)r["id"]==71)["result"].AsObject();
+        Assert.Contains("ListView",(string)hover["contents"]["value"]);
+        Assert.False(hover.ContainsKey("range") && hover["range"]==null);
+        Assert.Equal(3,(int)replies[^1]["result"]["range"]["start"]["line"]);
+    }
+    [Fact] public void EditorFiltersPreserveProjectExclusions()
+    {
+        File.WriteAllText(Path.Combine(root.FullName,".emmyrc.json"),"""{"workspace":{"ignoreGlobs":["**/generated.lua"]}}""");
+        var cfg=ProjectConfig.Load(root.FullName,JsonNode.Parse("""{"workspace":{"ignoreGlobs":["**/.git"]}}""").AsObject(),editorRoots:true);
+        Assert.Contains("**/generated.lua",cfg.IgnoreGlobs);
+        Assert.Contains("**/.git",cfg.IgnoreGlobs);
+    }
     [Fact] public void LspCoverageInventory()
     {
         var map=JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"LspCoverage.json"))).AsObject();

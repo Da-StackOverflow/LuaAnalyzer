@@ -96,7 +96,7 @@ public sealed partial class LspServer
             }
         }
         if(receiver.SyntaxKind==NameExpr && symbol?.Kind is null or SymbolKind.Global)
-        foreach(var f in ws.Files.Where(f=>f.Model!=null))
+        foreach(var f in ws.Files.Where(f=>f.Model!=null && f.Text.Contains(receiver.NameText(),StringComparison.Ordinal) && f.Text.Contains(token.Text,StringComparison.Ordinal)))
         {
             _requestToken.ThrowIfCancellationRequested();
             foreach(var assign in f.Model.SyntaxTree.Root.Descendants().Where(n=>n.SyntaxKind==AssignStat && n.FirstChild(NameExpr)?.NameText()==receiver.NameText()))

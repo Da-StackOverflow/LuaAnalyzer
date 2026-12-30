@@ -236,8 +236,8 @@ public sealed partial class LspServer
     private async Task RequestConfigurationAsync()
     {
         _pendingConfiguration = null;
-        if (!_initialized || !_pullConfiguration || _projects.Count == 0 || _shutdown) return;
-        _configurationRoots = _projects.Keys.ToArray();
+        if (!_initialized || !_pullConfiguration || (_projects.Count == 0 && _startupFolders==null) || _shutdown) return;
+        _configurationRoots = _startupFolders?.ToArray() ?? _projects.Keys.ToArray();
         _pendingConfiguration = $"config-{++_configurationSequence}";
         var sections=_clientId switch { "neovim"=>new[]{"Lua","emmylua"}, "vscode"=>new[]{"emmylua","files"}, _=>new[]{"emmylua"} };
         var items = _configurationRoots.SelectMany(root => sections.Select(section=>new { scopeUri = PathToUri(root), section }));
@@ -276,7 +276,7 @@ public sealed partial class LspServer
                     if(list==null) group[name]=list=new();
                     foreach(var value in values) list.Add(value);
                 }
-                if(files["exclude"] is JsonObject exclude) Append("workspace","ignoreGlobs",exclude.Select(p=>p.Key));
+                if(files["exclude"] is JsonObject exclude) Append("workspace","ignoreGlobs",exclude.Where(p=>p.Value is not JsonValue flag || !flag.TryGetValue<bool>(out var enabled) || enabled).Select(p=>p.Key));
                 if(files["associations"] is JsonObject assoc) Append("runtime","extensions",assoc.Where(p=>p.Value?.ToString() is "lua" or "Lua").Select(p=>p.Key));
                 if(IsString(files["encoding"],out var encoding))
                 {
@@ -286,13 +286,40 @@ public sealed partial class LspServer
             }
             if(settings!=null){RemoveNulls(settings);scoped[_configurationRoots[i]]=settings;}
         }
+        if(_startupFolders!=null){_scopedSettings=scoped;return;}
         await ReloadAsync(scoped: scoped);
     }
 
     private Dictionary<string, LanguageService> BuildProjects(IEnumerable<string> roots, JsonObject settings, bool initial = false, Dictionary<string, JsonObject> scoped = null)
     {
         var projects = new Dictionary<string, LanguageService>(StringComparer.OrdinalIgnoreCase);
-        foreach (var folder in roots)
+        var folders=roots.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        // VS Code owns the scan roots. One index must see all folders and unsaved buffers.
+        if (_clientId=="vscode" && folders.Length!=0)
+        {
+            var primary=folders.FirstOrDefault(f=>ProjectConfig.Find(f)!=null) ?? folders[0];
+            Emmyrc options;
+            try { options=ProjectConfig.Load(primary, scoped?.GetValueOrDefault(primary) ?? settings, editorRoots:true); }
+            catch(Exception e) when(initial && e is (JsonException or ArgumentException or InvalidOperationException or IOException or FormatException))
+            {
+                options=Emmyrc.AnalyzerDefaults(new ParserConfig().Level);
+            }
+            var shared=new Workspace(folders,emmyrc:options.WithStandardLibrary(LoadStandardLibrary));
+            if(_activeLoad!=null)shared.LoadProgress=ReportLoad;
+            ReportLoad(1,"扫描工作区目录");
+            shared.IndexEditorFolders(folders);
+            foreach(var (uri,text) in _openDocs)
+                if(UriToPath(uri) is string path && Owner(path,folders)!=null && (shared.FindFile(path) is not {CompactData:false} existing || existing.Text!=text)) shared.AddFile(path,text);
+            ReportLoad(48,$"建立依赖索引 · {shared.Files.Count} 个文件");
+            shared.Analyze();
+            foreach(var uri in _openDocs.Keys) if(UriToPath(uri) is string openedPath)shared.BindOpenFile(openedPath);
+            shared.LoadProgress=null;
+            ReportLoad(97,"建立符号索引");
+            var service=new LanguageService(shared);
+            foreach(var dir in folders) projects[dir]=service;
+            return projects;
+        }
+        foreach (var folder in folders)
         {
             var root = ProjectConfig.Find(folder) != null ? folder : GuessLuaRoot(folder);
             Emmyrc config;
@@ -310,6 +337,70 @@ public sealed partial class LspServer
         return projects;
     }
 
+    private HashSet<string> _startupFolders;
+    private volatile TaskCompletionSource<bool> _startupAck;
+    private volatile TaskCompletionSource<JsonObject> _startupConfig;
+    private object _activeLoad;
+    private int _loadPercent;
+    private long _lastReport;
+    private void BeginLoad(object token)
+    {
+        _activeLoad=token; _loadPercent=0; _lastReport=0;
+        ClientEvent("$/progress",new {token,value=new {kind="begin",title="EmmyLua",message="加载工作区 0%",percentage=0,cancellable=false}}).GetAwaiter().GetResult();
+    }
+    private void ReportLoad(int percent,string phase)
+    {
+        if(_activeLoad==null)return;
+        var now=Environment.TickCount64;
+        percent=Math.Clamp(percent,_loadPercent,100);
+        if(percent==_loadPercent && now-_lastReport<500)return;
+        _lastReport=now; _loadPercent=percent;
+        ClientEvent("$/progress",new {token=_activeLoad,value=new {kind="report",percentage=percent,message=$"{percent}% · {phase}"}}).GetAwaiter().GetResult();
+    }
+    private void EndLoad()
+    {
+        var token=_activeLoad; _activeLoad=null;
+        if(token!=null)ClientEvent("$/progress",new {token,value=new {kind="end"}}).GetAwaiter().GetResult();
+    }
+    private void LoadStartup(object token)
+    {
+        var folders=_startupFolders; _startupFolders=null;
+        if(token!=null)BeginLoad(token);
+        try
+        {
+            _projects=BuildProjects(folders,_settings,true,_scopedSettings);
+            _service=_projects.Values.FirstOrDefault();
+            ReportLoad(100,"工作区加载完成");
+        }
+        finally { EndLoad(); }
+    }
+    private async Task StartEditorAsync()
+    {
+        var ack=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _startupAck=ack;
+        string token=null;
+        try
+        {
+            await PrepareProgress();
+            if(await ack.Task.WaitAsync(TimeSpan.FromSeconds(5))) token=_pendingProgress;
+        }
+        catch(TimeoutException) { /* A missing client reply must not prevent indexing. */ }
+        finally { _startupAck=null; _pendingProgress=null; }
+        // Pull scoped settings before building the initial index, not immediately after it.
+        if(_pullConfiguration)
+        {
+            var config=new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _startupConfig=config;
+            try
+            {
+                await RequestConfigurationAsync();
+                await ApplyConfigurationAsync(await config.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+            }
+            catch(TimeoutException) { /* A late reply is processed by the regular dispatcher. */ }
+            finally { _startupConfig=null; }
+        }
+        LoadStartup(token);
+    }
     private bool _workProgress;
     private long _progressSequence;
     private string _pendingProgress, _progressToken;
@@ -335,13 +426,15 @@ public sealed partial class LspServer
         }
         var token=_progressToken;
         _progressToken=null;
-        if(token!=null) await ClientEvent("$/progress",new {token,value=new {kind="begin",title="Lua workspace",cancellable=false}});
+        if(token!=null && _clientId=="vscode") BeginLoad(token);
+        else if(token!=null) await ClientEvent("$/progress",new {token,value=new {kind="begin",title="Lua workspace",cancellable=false}});
         try { await ReloadProjectsAsync(settings,folders,scoped,token); }
         finally
         {
             if(token!=null)
             {
-                await ClientEvent("$/progress",new {token,value=new {kind="end"}});
+                if(_activeLoad!=null) EndLoad();
+                else await ClientEvent("$/progress",new {token,value=new {kind="end"}});
                 await PrepareProgress();
             }
         }
@@ -363,7 +456,8 @@ public sealed partial class LspServer
             if (_initialized && !_shutdown) await ClientEvent("window/showMessage",new {type=1,message="Workspace reload failed: "+e.Message});
             return;
         }
-        if(token!=null) await ClientEvent("$/progress",new {token,value=new {kind="report",message=$"{_projects.Count} workspace(s) loaded"}});
+        if(_activeLoad!=null)ReportLoad(100,"工作区加载完成");
+        else if(token!=null) await ClientEvent("$/progress",new {token,value=new {kind="report",message=$"{_projects.Count} workspace(s) loaded"}});
         _due.Clear();
         _renameOffer=null;
         await RegisterWatchersAsync();
@@ -371,6 +465,35 @@ public sealed partial class LspServer
         else foreach (var uri in _openDocs.Keys) await PublishDiagnosticsAsync(uri);
     }
 
+    private async Task<bool> ApplyEditorChanges(JsonArray changes)
+    {
+        if(_clientId!="vscode" || _service?.Workspace is not {LargeEditorWorkspace:true} ws)return false;
+        var open=_openDocs.Keys.Select(UriToPath).Where(p=>p!=null).Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var edits=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach(var change in changes)
+            {
+                if(UriToPath((string)change?["uri"]) is not string path)return false;
+                if(Path.GetFileName(path).ToLowerInvariant() is ".emmyrc" or ".emmyrc.json" or ".emmyrc.jsonc" or ".emmyrc.lua" or ".luarc.json")return false;
+                if(!ws.IsSourcePath(path) || open.Contains(Path.GetFullPath(path)))continue;
+                var prior=ws.FindFile(path);
+                if(prior==null && File.Exists(path))return false;
+                if(prior==null)continue;
+                var text=File.Exists(path)?ws.ReadSource(path):null;
+                if(text!=prior.Text)edits[path]=text;
+            }
+        }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException){return false;}
+        if(edits.Count==0)return true;
+        foreach(var (path,text) in edits) if(text==null)ws.RemoveFile(path);else ws.AddFile(path,text);
+        ws.AnalyzeFiles(edits.Keys);
+        foreach(var path in open)ws.BindOpenFile(path);
+        _service.RebuildIndex();
+        _renameOffer=null;
+        if(_pullDiagnostics)await RefreshPull();else foreach(var uri in _openDocs.Keys)await PublishDiagnosticsAsync(uri);
+        return true;
+    }
     private async Task HandleNotification(RpcMessage msg)
     {
         switch (msg.Method)
@@ -379,8 +502,10 @@ public sealed partial class LspServer
                 if (!_initialized)
                 {
                     _initialized = true;
+                    bool deferred=_startupFolders!=null;
+                    if(deferred) await StartEditorAsync();
                     await PrepareProgress();
-                    await RequestConfigurationAsync();
+                    if(!deferred) await RequestConfigurationAsync();
                 }
                 await RegisterWatchersAsync();
                 break;
@@ -394,6 +519,7 @@ public sealed partial class LspServer
                                 if (change == "removed") folders.Remove(Folder(path));
                                 else folders.Add(Folder(path));
                             }
+                if (_clientId=="vscode" && folders.SetEquals(_projects.Keys)) break;
                 await ReloadAsync(folders: folders);
                 await RequestConfigurationAsync();
                 break;
@@ -404,7 +530,7 @@ public sealed partial class LspServer
                 else await ReloadAsync(settings?["emmylua"] as JsonObject ?? settings?["Lua"] as JsonObject ?? settings);
                 break;
             case "workspace/didChangeWatchedFiles":
-                if (msg.Params?["changes"] is JsonArray { Count: > 0 }) await ReloadAsync();
+                if (msg.Params?["changes"] is JsonArray { Count: > 0 } changes && !await ApplyEditorChanges(changes)) await ReloadAsync();
                 break;
             case "workspace/didRenameFiles":
                 if(msg.Params?["files"] is JsonArray { Count: >0 } files) await FilesRenamed(files);
@@ -427,6 +553,7 @@ public sealed partial class LspServer
                 DidClose(msg.Params);
                 _due.Remove(closed);
                 await PublishDiagnosticsAsync(closed, true);
+                if(await ApplyEditorChanges(new JsonArray(new JsonObject { ["uri"]=closed }))) break;
                 await ReloadAsync();
                 break;
             case "exit":
@@ -493,8 +620,11 @@ public sealed partial class LspServer
         _dynamicWatch = @params["capabilities"]?["workspace"]?["didChangeWatchedFiles"]?["dynamicRegistration"]?.GetValue<bool>() == true;
         var roots = init.WorkspaceFolders?.Select(f => UriToPath(f.Uri)).Where(p => p != null).Select(Folder).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new(StringComparer.OrdinalIgnoreCase);
         if (roots.Count == 0) roots.Add(Folder(root));
-        _projects = BuildProjects(roots, _settings, true);
+        _startupFolders=_workProgress && _clientId=="vscode" ? roots : null;
+        _projects = _startupFolders==null ? BuildProjects(roots, _settings, true) : new(StringComparer.OrdinalIgnoreCase);
         _service = _projects.Values.FirstOrDefault();
+        if(_startupFolders!=null && @params["workDoneToken"] is JsonValue supplied &&
+            (supplied.TryGetValue<string>(out _) || supplied.TryGetValue<int>(out _))) LoadStartup(supplied.DeepClone());
 
         _tokenSnapshots.Clear();
         _deltaSupport=client?["semanticTokens"]?["requests"]?["full"] is JsonObject full && full["delta"]?.GetValue<bool>()==true;
@@ -1276,7 +1406,10 @@ public sealed partial class LspServer
         var path = UriToPath(p.TextDocument.Uri);
         if (path is not null)
         {
-            ServiceFor(p.TextDocument.Uri)?.UpdateDocument(path, p.TextDocument.Text);
+            var service=ServiceFor(p.TextDocument.Uri);
+            if(service?.Workspace.FindFile(path) is not {CompactData:false} existing || existing.Text!=p.TextDocument.Text)
+                service?.UpdateDocument(path,p.TextDocument.Text);
+            else service?.Workspace.BindOpenFile(path);
         }
 
     }
@@ -1406,7 +1539,8 @@ public sealed partial class LspServer
         if (uri.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
             && Uri.TryCreate(uri, UriKind.Absolute, out var parsed))
         {
-            return parsed.LocalPath;
+            // VS Code percent-encodes the drive colon; LocalPath can yield /d:/...
+            return OperatingSystem.IsWindows() ? FileUriCodec.ToPath(parsed) : parsed.LocalPath;
         }
 
         return uri;

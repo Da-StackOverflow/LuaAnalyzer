@@ -63,7 +63,8 @@ public sealed partial class LspServer
         {
             if(file is not JsonObject pair || !IsString(pair["oldUri"],out var a) || !IsString(pair["newUri"],out var b) ||
                 !Uri.TryCreate(a,UriKind.Absolute,out var old) || !old.IsFile || !Uri.TryCreate(b,UriKind.Absolute,out var next) || !next.IsFile) return;
-            moves[Folder(old.LocalPath)]=Folder(next.LocalPath);
+            if(UriToPath(old.AbsoluteUri) is string from && UriToPath(next.AbsoluteUri) is string to)
+                moves[Folder(from)]=Folder(to);
         }
         string Moved(string path)
         {

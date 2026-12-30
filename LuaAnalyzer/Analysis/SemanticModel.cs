@@ -82,7 +82,10 @@ public sealed class SemanticModel
 
     public static bool IsExpression(LuaSyntaxKind kind) => SemanticBuilder.IsExpr(kind);
 
-    public static string ReadRequireModule(SyntaxNode call)
+    public static string ReadRequireModule(SyntaxNode call) =>
+        RequireStringToken(call) is { } token ? UnquoteLuaString(token.Text) : null;
+
+    internal static SyntaxToken RequireStringToken(SyntaxNode call)
     {
         var argList = call.FirstChild(LuaSyntaxKind.CallArgList);
         var literal = argList == null ? call.FirstChild(LuaSyntaxKind.LiteralExpr)
@@ -92,12 +95,7 @@ public sealed class SemanticModel
         if (literal?.SyntaxKind != LuaSyntaxKind.LiteralExpr) return null;
         var token = literal?.ChildTokens()
             .FirstOrDefault(t => t.TokenKind is LuaTokenKind.TkString or LuaTokenKind.TkLongString);
-        if (token is null)
-        {
-            return null;
-        }
-
-        return UnquoteLuaString(token.Text);
+        return token;
     }
 
     public static string UnquoteLuaString(string text) => LuaTokenValues.String(text);

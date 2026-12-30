@@ -25,6 +25,7 @@ public sealed class LuaFile
     public required SemanticModel Model { get; set; }
     public string ModuleName { get; init; } = "";
     public LuaType ExportType { get; set; } = LuaType.Unknown;
+    internal bool CompactData {get;init;}
     internal ModuleVisibility SourceVisibility { get; set; }
     public ModuleVisibility Visibility => Model.Builder.ExportVisibility.Merge(SourceVisibility);
     public string ModuleLeaf => ModuleName[(ModuleName.LastIndexOf('.')+1)..];
@@ -68,7 +69,7 @@ public sealed class Workspace
     private readonly Dictionary<string, HashSet<LuaFile>> _candidates = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, HashSet<LuaFile>> _suffixes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, HashSet<LuaFile>> _pathLeaves = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, LuaFile> _lookups = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, LuaFile> _lookups = new(StringComparer.Ordinal);
     private readonly HashSet<string> _extensions;
     internal IEnumerable<string> WatchRoots => Roots.Concat(_libraries).Concat(_entries.Select(e=>e.Directory)).Distinct(StringComparer.OrdinalIgnoreCase);
     private readonly string[] _extractionRoots;
@@ -203,7 +204,75 @@ public sealed class Workspace
         return File.ReadAllText(path, encoding);
     }
 
-    public void AddDirectory(string root)
+    internal Action<int,string> LoadProgress { get; set; }
+    private Dictionary<string,string> _editorSources;
+    private static readonly ParallelOptions EditorWorkers=new() {MaxDegreeOfParallelism=Math.Clamp(Environment.ProcessorCount-2,1,12)};
+    internal void IndexEditorFolders(IEnumerable<string> folders)
+    {
+        _editorSources=new(StringComparer.OrdinalIgnoreCase);
+        var dirs=folders.ToArray();
+        for(int i=0;i<dirs.Length;i++)
+        {
+            LoadProgress?.Invoke(1+9*i/dirs.Length,$"扫描目录 {i+1}/{dirs.Length} · {Path.GetFileName(dirs[i])}");
+            AddDirectory(dirs[i],true);
+        }
+        LoadProgress?.Invoke(10,$"发现 {_editorSources.Count} 个文件");
+        var sources=_editorSources;
+        _editorSources=null;
+        LargeEditorWorkspace=sources.Count>=1000;
+        var paths=sources.Keys.ToArray();
+        var results=new LuaFile[paths.Length];
+        int done=0;
+        var progressGate=new object();
+        Parallel.For(0,paths.Length,EditorWorkers,i=>
+        {
+            var path=paths[i];
+            string text;
+            try { text=ReadSource(path); }
+            catch(IOException e) { throw new IOException(path,e); }
+            var compact=LargeEditorWorkspace && text.Length>=32768 ? DataIndex(text) : null;
+            var model=SemanticModel.Analyze(compact??text,ParserConfig,Config);
+            results[i]=new LuaFile {Path=path,Text=text,CompactData=compact!=null,ModuleName=InferModuleName(path),Model=model,ExportType=InferExportType(model)};
+            lock(progressGate)
+            {
+                done++;
+                LoadProgress?.Invoke(10+36*done/paths.Length,$"并行解析 {done}/{paths.Length}");
+            }
+        });
+        // File IDs and duplicate module precedence must not depend on worker timing.
+        foreach(var file in results) Upsert(file);
+    }
+    // Keep the first row's shape and all top-level keys at original UTF-16 offsets.
+    // Never compact a module with executable expressions or documentation.
+    private string DataIndex(string text)
+    {
+        if(text.Contains("---@",StringComparison.Ordinal)) return null;
+        var errors=new List<LuaParseError>();
+        var tokens=new LuaLexer(text,ParserConfig.LexerConfig,errors).Tokenize();
+        if(errors.Count!=0) return null;
+        tokens.RemoveAll(t=>t.Kind is LuaTokenKind.TkWhitespace or LuaTokenKind.TkEndOfLine or LuaTokenKind.TkShortComment or LuaTokenKind.TkLongComment);
+        if(tokens.Count<10 || tokens[0].Kind!=LuaTokenKind.TkLocal || tokens[1].Kind!=LuaTokenKind.TkName || tokens[2].Kind!=LuaTokenKind.TkAssign || tokens[3].Kind!=LuaTokenKind.TkLeftBrace || tokens[^3].Kind!=LuaTokenKind.TkRightBrace || tokens[^2].Kind!=LuaTokenKind.TkReturn || tokens[^1].Kind!=LuaTokenKind.TkName || text[tokens[1].Range.Start..tokens[1].Range.End]!=text[tokens[^1].Range.Start..tokens[^1].Range.End]) return null;
+        var data=text.ToCharArray(); int depth=1,start=0,rows=0;
+        for(int i=4;i<tokens.Count-3;i++)
+        {
+            var t=tokens[i];
+            switch(t.Kind)
+            {
+                case LuaTokenKind.TkLeftBrace: if(++depth==2) start=t.Range.End; break;
+                case LuaTokenKind.TkRightBrace:
+                    if(--depth<1)return null;
+                    if(depth==1 && ++rows>1)
+                        for(int j=start;j<t.Range.Start;j++) if(data[j] is not ('\r' or '\n')) data[j]=' ';
+                    break;
+                case LuaTokenKind.TkName: if(tokens[i+1].Kind!=LuaTokenKind.TkAssign)return null; break;
+                case LuaTokenKind.TkLeftBracket or LuaTokenKind.TkRightBracket or LuaTokenKind.TkAssign or LuaTokenKind.TkComma or LuaTokenKind.TkInt or LuaTokenKind.TkFloat or LuaTokenKind.TkString or LuaTokenKind.TkLongString or LuaTokenKind.TkMinus or LuaTokenKind.TkNil or LuaTokenKind.TkTrue or LuaTokenKind.TkFalse: break;
+                default:return null;
+            }
+        }
+        return depth==1 && rows>1 ? new string(data) : null;
+    }
+    public void AddDirectory(string root) => AddDirectory(root,false);
+    internal void AddDirectory(string root,bool editorScan)
     {
         var dir = NormalizeDir(root);
         if (dir.Length == 0 || !Directory.Exists(dir))
@@ -217,6 +286,7 @@ public sealed class Workspace
             .Where(f => _extensions.Contains(Path.GetExtension(f)) && !Path.GetFileName(f).Equals(".emmyrc.lua",StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase))
         {
             var full = NormalizePath(file);
+            if (editorScan && Roots.Any(other=>other.Length>dir.Length && full.StartsWith(other+"/",StringComparison.OrdinalIgnoreCase))) continue;
             var entry = EntryFor(full);
             // Explicit scan roots override exclusions on ancestors, not exclusions inside the root.
             var relative = Path.GetRelativePath(dir,full).Replace('\\','/');
@@ -228,6 +298,7 @@ public sealed class Workspace
                 continue;
             }
 
+            if(editorScan) { _editorSources[full]=null; continue; }
             AddFileFromDisk(file);
         }
     }
@@ -372,9 +443,53 @@ public sealed class Workspace
         return sites.Select(Resolve).ToArray();
     }
 
+    internal bool LargeEditorWorkspace {get;private set;}
+    internal bool IsSourcePath(string path) => _extensions.Contains(Path.GetExtension(path));
+    private readonly HashSet<LuaFile> _boundEditorFiles=[];
+    internal void BindOpenFile(string path)
+    {
+        if(!LargeEditorWorkspace || FindFile(path) is not {} file || !_boundEditorFiles.Add(file))return;
+        file.Model=new SemanticBuilder(file.Model.SyntaxTree,Config).Build(this,Symbols,file.Path);
+        file.ExportType=InferExportType(file.Model);
+        Symbols.IndexValues(file.Model,file.Path);
+    }
+    private void BindEditorIndex(IReadOnlySet<string> changedPaths)
+    {
+        var table=new GlobalSymbolTable();
+        if(Config.LoadStandardLibrary)StdLib.Register(table,Config.RuntimeVersion);
+        foreach(var file in _files)table.RegisterContext(file,LibraryOf(file.Path));
+        foreach(var file in _files)table.AddFrom(file.Model,file.Path,Config.MetaOverrideFileDefine);
+        Symbols=table;
+        DynamicImports=new RequireIndex(_files);
+        var reverse=_files.ToDictionary(f=>f,_=>new List<LuaFile>());
+        foreach(var f in _files)
+            foreach(var dep in ResolveImportSites(f).OfType<LuaFile>().Distinct())reverse[dep].Add(f);
+        _dependents=reverse;
+        LoadProgress?.Invoke(60,"关联模块与全局符号");
+        int done=0;
+        var gate=new object();
+        Parallel.ForEach(_files,EditorWorkers,f=>
+        {
+            f.Model.AttachWorkspace(this,table);
+            if(LoadProgress!=null)lock(gate)
+            {
+                done++;
+                LoadProgress(60+35*done/_files.Count,$"关联模块 {done}/{_files.Count}");
+            }
+        });
+        _boundEditorFiles.Clear();
+        if(changedPaths!=null) foreach(var path in changedPaths)BindOpenFile(path);
+        Diagnostics=_files.SelectMany(f=>f.Model.Diagnostics).ToArray();
+        _indexChanged=false;
+    }
     private void AnalyzeCore(IReadOnlySet<string> changedPaths)
     {
         if (!_indexChanged && changedPaths is { Count: 0 }) return;
+        if(LargeEditorWorkspace)
+        {
+            BindEditorIndex(changedPaths);
+            return;
+        }
         var rebuildGlobals = changedPaths == null || _previousImports == null ||
             _previousImports.Keys.Where(f => !_byPath.TryGetValue(f.Path, out var current) || current != f).Any(HasDeclarations) ||
             _files.Any(f => (!_previousImports.ContainsKey(f) || changedPaths.Contains(f.Path)) && HasDeclarations(f));
@@ -439,6 +554,7 @@ public sealed class Workspace
                 var changed = false;
                 foreach (var file in group)
                 {
+                    LoadProgress?.Invoke(55+40*(order.Count-group.Count)/dirty.Count,$"语义分析 {order.Count-group.Count}/{dirty.Count} · {file.FileName}");
                     file.Model = new SemanticBuilder(file.Model.SyntaxTree, Config).Build(this, Symbols, file.Path);
                     // A component can publish globals without returning a module. Include
                     // changes to those slots in the fixed point, even when exports stay nil.

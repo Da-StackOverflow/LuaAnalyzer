@@ -170,6 +170,13 @@ public sealed partial class LanguageService
 
     public void RebuildIndex()
     {
+        _factoryIndex=null;
+        if(Workspace.LargeEditorWorkspace)
+        {
+            Symbols=Workspace.Symbols;
+            _fileViews.Clear();
+            return;
+        }
         var table = new GlobalSymbolTable();
         if(Workspace.Config.LoadStandardLibrary) StdLib.Register(table, Workspace.Config.RuntimeVersion);
         foreach (var file in Workspace.Files)
@@ -541,6 +548,15 @@ public sealed partial class LanguageService
 
         offset = Math.Clamp(offset, 0, text.Length - 1);
         if(DescriptionTarget(model,text,offset,filePath) is {} referenceTarget)return referenceTarget;
+        // A module path is a single literal, even when its leaf shadows a local.
+        if (FindRequireAt(model.SyntaxTree.Root, offset) is { } call &&
+            SemanticModel.RequireStringToken(call) is { } literal &&
+            literal.Start <= offset && offset < literal.End)
+        {
+            var pathName = SemanticModel.UnquoteLuaString(literal.Text);
+            return Workspace.FindModule(pathName) is { } targetFile
+                ? Loc(targetFile.Path, SourceRange.Empty, pathName) : null;
+        }
         var ident = NavigationIdentifier(model,text,offset);
         if (ident is null)
         {
@@ -556,6 +572,7 @@ public sealed partial class LanguageService
             return origins.Length == 1 ? FieldDestination(model,filePath,origins[0]) : null;
         if (FindFactoryMethod(model,filePath,start,name) is { } inherited) return inherited.Location;
         if (model.Builder.FieldAt(start) is { } member) return Loc(filePath, member.Definition, name);
+        if (AssignedSelfField(model,filePath,start,name) is {} assigned) return assigned.Location;
         if (model.ResolveNameAt(start) is { } resolved)
         {
             return Loc(resolved.FilePath ?? filePath, resolved.Range, resolved.Name);
@@ -1018,6 +1035,7 @@ public sealed partial class LanguageService
         if ((type==null || type==LuaType.Unknown) && FindFactoryMethod(model,Workspace.Files.FirstOrDefault(f=>f.Model==model)?.Path,start,name) is { } inherited)
             return new HoverInfo { Name=name,Kind="method",Type=inherited.Type,Location=inherited.Location,
                 Contents=$"```lua\nfunction {inherited.Signature}\n```" };
+        if ((type==null || type==LuaType.Unknown) && AssignedSelfField(model,loc?.FilePath,start,name) is {} assigned) return assigned;
         type ??= LuaType.Unknown;
         return new HoverInfo
         {
@@ -1742,15 +1760,12 @@ public sealed partial class LanguageService
 
     private static SyntaxNode FindRequireAt(SyntaxNode root, int offset)
     {
-        foreach (var node in root.DescendantsAndSelf())
+        SyntaxNode result = null;
+        for (var node = root; node != null; node = node.ChildNodes().FirstOrDefault(n => n.Start <= offset && offset < n.End))
         {
-            if (node.SyntaxKind == LuaSyntaxKind.RequireCallExpr && node.Range.ContainsInclusive(offset))
-            {
-                return node;
-            }
+            if (node.SyntaxKind == LuaSyntaxKind.RequireCallExpr) result = node;
         }
-
-        return null;
+        return result;
     }
 }
 

@@ -143,6 +143,7 @@ public sealed class DocumentSymbolDto
     public Range SelectionRange { get; set; } = new();
 
     [JsonPropertyName("children")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<DocumentSymbolDto> Children { get; set; }
 }
 
@@ -256,6 +257,7 @@ public sealed class HoverDto
     public MarkupContent Contents { get; set; } = new();
 
     [JsonPropertyName("range")]
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public Range Range { get; set; }
 }
 

@@ -30,6 +30,40 @@ public partial class RequestPumpTests
         Assert.Equal(lines[^1].Length,(int)item["textEdit"]["range"]["end"]["character"]);
     }
 
+    [Theory,InlineData("%3A"),InlineData("%3a")]
+    public async Task VSCodeEncodedWorkspaceUriFindsDiskFiles(string colon)
+    {
+        string Encode(string uri)=>uri.Replace(":/",colon+"/",StringComparison.Ordinal).Replace("file"+colon+"/","file:/",StringComparison.Ordinal);
+        var init=Init();
+        init.Params["clientInfo"]=new JsonObject{["name"]="Visual Studio Code"};
+        init.Params["capabilities"]["window"]=new JsonObject{["workDoneProgress"]=true};
+        init.Params["workDoneToken"]=42;
+        var folder=Encode(new Uri(root.FullName).AbsoluteUri);
+        init.Params["rootUri"]=folder;
+        init.Params["workspaceFolders"]=new JsonArray(new JsonObject{["uri"]=folder,["name"]="root"});
+        File.WriteAllText(Path.Combine(root.FullName,"provider.lua"),"SharedUI = {}\n");
+        var open=OpenMain("return SharedUI");var uri=Encode(MainUri);open.Params["textDocument"]["uri"]=uri;
+        var replies=await Send(init,Ready(),open,Message("textDocument/definition",72,new {textDocument=new {uri},position=new {line=0,character=8}}));
+        Assert.Contains(replies,x=>(string)x["method"]=="$/progress" && (int)x["params"]["token"]==42 && ((string)x["params"]["value"]["message"])?.Contains("发现 1 个文件")==true);
+        Assert.Contains("provider.lua",replies[^1]["result"].ToJsonString());
+    }
+    [Fact] public async Task VSCodeInitialLoadUsesClientProgressToken()
+    {
+        var init=Init();
+        init.Params["clientInfo"]=new JsonObject{["name"]="Visual Studio Code"};
+        init.Params["capabilities"]["window"]=new JsonObject{["workDoneProgress"]=true};
+        init.Params["workDoneToken"]="initial-load";
+        File.WriteAllText(Path.Combine(root.FullName,"boot.lua"),"Boot = 1");
+        var replies=await Send(init,Ready());
+        var events=replies.Where(x=>(string)x["method"]=="$/progress").Select(x=>x["params"]).ToArray();
+        Assert.All(events,x=>Assert.Equal("initial-load",(string)x["token"]));
+        Assert.Equal("begin",(string)events.First()["value"]["kind"]);
+        Assert.Equal("end",(string)events.Last()["value"]["kind"]);
+        var counts=events.SkipLast(1).Select(x=>(int)x["value"]["percentage"]).ToArray();
+        Assert.Equal(0,counts.First());Assert.Equal(100,counts.Last());
+        Assert.Equal(counts.Order().ToArray(),counts);Assert.True(counts.Length>=5);
+        Assert.True(Array.IndexOf(replies.ToArray(),events.Last().Parent)<Array.FindIndex(replies.ToArray(),r=>(int?)r["id"]==1));
+    }
     [Theory]
     [InlineData(false,false)]
     [InlineData(true,false)]
