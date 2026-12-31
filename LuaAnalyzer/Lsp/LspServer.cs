@@ -89,7 +89,7 @@ public sealed partial class LspServer
 					UriToPath(uri) is { } queryPath)
 				{
 					var ws = _service.Workspace;
-					var bindStart = System.Diagnostics.Stopwatch.GetTimestamp();
+					var bindStart = _timing == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
 					ws.BindOpenFile(queryPath);
 					if (_timing != null)
 					{
@@ -145,7 +145,7 @@ public sealed partial class LspServer
 			}
 
 			var options = _service?.Workspace.Config;
-			var queryStart = System.Diagnostics.Stopwatch.GetTimestamp();
+			var queryStart = _timing == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
 			var result = msg.Method switch
 			{
 				"textDocument/hover" when options?.HoverEnabled == false                                                                                                           => null,

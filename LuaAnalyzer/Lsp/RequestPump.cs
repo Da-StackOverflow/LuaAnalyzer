@@ -44,9 +44,9 @@ public sealed partial class LspServer
 			var wait = due.Key == null ? TimeSpan.MaxValue : TimeSpan.FromMilliseconds(due.Value - Environment.TickCount64);
 			if (wait <= TimeSpan.Zero)
 			{
-				var timing = new Timing { Started = Stopwatch.GetTimestamp() };
+				var timing = !DebugLogging ? null : new Timing { Started = Stopwatch.GetTimestamp() };
 				await FlushDue(due.Key);
-				_latency.Record("diagnostics/flush", timing);
+				_latency?.Record("diagnostics/flush", timing);
 				continue;
 			}
 
@@ -147,9 +147,11 @@ public sealed partial class LspServer
 		await LspIo.WriteMessageAsync(output, applied ? Ok(commandId, null) : Failure(commandId, -32803, reason), ct);
 	}
 
-	private sealed record Frame(RpcMessage Message, JsonObject Reply = null, string Key = null, CancellationTokenSource Stop = null)
+	private sealed record Frame(RpcMessage Message, JsonObject Reply = null, string Key = null, CancellationTokenSource Stop = null, Timing Time = null);
+
+	private Frame CreateFrame(RpcMessage message, JsonObject reply = null, string key = null, CancellationTokenSource stop = null)
 	{
-		internal readonly Timing Time = new();
+		return new(message, reply, key, stop, _latency == null ? null : new Timing());
 	}
 
 	private static string RequestKey(JsonNode id)
@@ -173,7 +175,7 @@ public sealed partial class LspServer
 
 	private RpcMessage ReadSnapshot(Frame frame)
 	{
-		frame.Time.Started = Stopwatch.GetTimestamp();
+		frame.Time?.Started = Stopwatch.GetTimestamp();
 		var worker = (LspServer)MemberwiseClone();
 		worker._timing = frame.Time;
 		worker._requestToken = frame.Stop.Token;
@@ -190,10 +192,10 @@ public sealed partial class LspServer
 		}
 
 		var service = msg.Params is JsonObject p && p["textDocument"] is JsonObject d && IsString(d["uri"], out var uri) ? ServiceFor(uri) : null;
-		var wait = Stopwatch.GetTimestamp();
+		var wait = DebugLogging ? Stopwatch.GetTimestamp() : 0;
 		lock ((object)service ?? this)
 		{
-			frame.Time.Wait = Stopwatch.GetElapsedTime(wait).TotalMilliseconds;
+			frame.Time?.Wait = Stopwatch.GetElapsedTime(wait).TotalMilliseconds;
 			return frame.Stop.IsCancellationRequested ? Failure(msg.Id, -32800, "Request cancelled") : worker.HandleRequest(msg);
 		}
 	}
@@ -219,7 +221,7 @@ public sealed partial class LspServer
 					}
 					catch (JsonException)
 					{
-						await queue.Writer.WriteAsync(new(Failure(null, -32700, "Parse error")), token);
+						await queue.Writer.WriteAsync(CreateFrame(Failure(null, -32700, "Parse error")), token);
 						continue;
 					}
 
@@ -240,7 +242,7 @@ public sealed partial class LspServer
 						}
 						else
 						{
-							await queue.Writer.WriteAsync(new(null, reply), token);
+							await queue.Writer.WriteAsync(CreateFrame(null, reply), token);
 						}
 
 						continue;
@@ -249,14 +251,14 @@ public sealed partial class LspServer
 					if (envelope is not JsonObject obj || !IsString(obj["jsonrpc"], out var version) || version != "2.0" ||
 						!IsString(obj["method"],                                    out var method) || (obj["id"] != null && RequestKey(obj["id"]) == null))
 					{
-						await queue.Writer.WriteAsync(new(Failure(null, -32600, "Invalid Request")), token);
+						await queue.Writer.WriteAsync(CreateFrame(Failure(null, -32600, "Invalid Request")), token);
 						continue;
 					}
 
 					var msg = new RpcMessage { Method = method, Id = obj["id"], Params = obj["params"], };
 					if (msg.Id == null && method == "exit")
 					{
-						await queue.Writer.WriteAsync(new(msg), token);
+						await queue.Writer.WriteAsync(CreateFrame(msg), token);
 						break;
 					}
 
@@ -276,7 +278,7 @@ public sealed partial class LspServer
 						}
 
 						// Serialize cancellation with edit replies, including the handoff from execution.
-						await queue.Writer.WriteAsync(new(msg), token);
+						await queue.Writer.WriteAsync(CreateFrame(msg), token);
 						continue;
 					}
 
@@ -286,7 +288,7 @@ public sealed partial class LspServer
 						var source = CancellationTokenSource.CreateLinkedTokenSource(token);
 						if (pending.TryAdd(key, source))
 						{
-							await queue.Writer.WriteAsync(new(msg, null, key, source), token);
+							await queue.Writer.WriteAsync(CreateFrame(msg, null, key, source), token);
 							continue;
 						}
 
@@ -294,7 +296,7 @@ public sealed partial class LspServer
 						msg = Failure(msg.Id, -32600, "Duplicate pending request id");
 					}
 
-					await queue.Writer.WriteAsync(new(msg), token);
+					await queue.Writer.WriteAsync(CreateFrame(msg), token);
 				}
 			}
 			finally
@@ -319,7 +321,7 @@ public sealed partial class LspServer
 					continue;
 				}
 
-				frame.Time.Started = Stopwatch.GetTimestamp();
+				frame.Time?.Started = Stopwatch.GetTimestamp();
 				_timing = frame.Time;
 				var msg = frame.Message;
 				if (msg.Error != null)
@@ -383,7 +385,7 @@ public sealed partial class LspServer
 					try
 					{
 						await HandleNotification(msg);
-						_latency.Record(msg.Method, frame.Time);
+						_latency?.Record(msg.Method, frame.Time);
 					}
 					catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException)
 					{
@@ -410,9 +412,9 @@ public sealed partial class LspServer
 						pending.TryRemove(f.Key, out _);
 						var result = f.Stop.IsCancellationRequested ? Failure(f.Message.Id, -32800, "Request cancelled") : reply;
 						f.Stop.Dispose();
-						f.Time.Ready = Stopwatch.GetTimestamp();
+						f.Time?.Ready = Stopwatch.GetTimestamp();
 						await LspIo.WriteMessageAsync(output, result, token);
-						_latency.Record(f.Message.Method, f.Time, result.Error?.Code);
+						_latency?.Record(f.Message.Method, f.Time, result.Error?.Code);
 					}
 
 					continue;
@@ -454,9 +456,9 @@ public sealed partial class LspServer
 					continue;
 				}
 
-				frame.Time.Ready = Stopwatch.GetTimestamp();
+				frame.Time?.Ready = Stopwatch.GetTimestamp();
 				await LspIo.WriteMessageAsync(output, response, token);
-				_latency.Record(msg.Method, frame.Time, response.Error?.Code);
+				_latency?.Record(msg.Method, frame.Time, response.Error?.Code);
 			}
 		}
 		catch
@@ -477,7 +479,10 @@ public sealed partial class LspServer
 
 			lifetime.Cancel();
 			_background?.Stop();
-			await _latency.Finish();
+			if (_latency != null)
+			{
+				await _latency.Finish();
+			}
 			try
 			{
 				await reader;

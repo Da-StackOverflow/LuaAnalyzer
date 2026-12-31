@@ -13,7 +13,7 @@ public static class ServerCommand
 			args = CommandInputs.Expand(args);
 			var    mode                = "stdio";
 			string logPath             = null;
-			var    level               = "info";
+			var    level               = "error";
 			string resources           = null;
 			string editor              = null;
 			var    ip                  = IPAddress.Loopback;
@@ -59,9 +59,9 @@ public static class ServerCommand
 				}
 			}
 
-			await using var log = logPath == null ? null : new StreamWriter(logPath, true) { AutoFlush = true, };
+			await using var log = logPath == null || level != "debug" ? null : new StreamWriter(logPath, true) { AutoFlush = true, };
 
-			var server = new LspServer { Editor = editor, LoadStandardLibrary = loadStandardLibrary, StandardDocs = resources == null ? null : new StandardDocumentation(resources), };
+			var server = new LspServer(level == "debug") { Editor = editor, LoadStandardLibrary = loadStandardLibrary, StandardDocs = resources == null ? null : new StandardDocumentation(resources), };
 			if (mode == "stdio")
 			{
 				Info("Starting stdio");
@@ -84,7 +84,7 @@ public static class ServerCommand
 
 			void Info(string message)
 			{
-				if (level is "info" or "debug")
+				if (level == "debug")
 				{
 					log?.WriteLine(message);
 				}

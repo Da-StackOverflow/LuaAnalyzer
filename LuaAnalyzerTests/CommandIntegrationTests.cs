@@ -15,6 +15,42 @@ public sealed class CommandIntegrationTests : IDisposable
     }
     public void Dispose()=>Directory.Delete(root,true);
 
+	[Theory]
+	[InlineData("error")]
+	[InlineData("info")]
+	[InlineData("debug")]
+	public async Task ServerTraceOnlyInDebug(string level)
+	{
+		var path = Path.Combine(root, "server.log");
+		var options = new System.Diagnostics.ProcessStartInfo("dotnet")
+		{
+			UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+			ArgumentList = { typeof(LspServer).Assembly.Location, "--lsp", "--log-level", level, "--log-path", path }
+		};
+		options.CreateNoWindow = true;
+		using var process = System.Diagnostics.Process.Start(options);
+		var trace = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LuaAnalyzer", "Performance", $"requests-{process.Id}.log");
+		var started = process.StartTime.ToUniversalTime();
+		const string body = "{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"id\":1,\"params\":{\"capabilities\":{}}}";
+		await process.StandardInput.WriteAsync($"Content-Length: {body.Length}\r\n\r\n{body}");
+		process.StandardInput.Close();
+		var output = process.StandardOutput.ReadToEndAsync();
+		var errors = process.StandardError.ReadToEndAsync();
+		await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
+		Assert.Empty(await errors);
+		Assert.Contains("capabilities", await output);
+		Assert.Equal(level == "debug", File.Exists(path));
+		if (level == "debug")
+		{
+			Assert.Contains("Starting stdio", File.ReadAllText(path));
+			Assert.Contains("initialize", File.ReadAllText(trace));
+		}
+		else
+		{
+			Assert.True(File.GetLastWriteTimeUtc(trace) < started);
+		}
+	}
+
     [Theory]
     [InlineData("--communication=udp")]
     [InlineData("--port=65536")]

@@ -15,7 +15,18 @@ public sealed partial class LspServer
 	}
 
 	private Timing _timing;
-	private readonly LatencyLog _latency = new();
+	private readonly LatencyLog _latency;
+	internal bool DebugLogging => _latency != null;
+
+	public LspServer() : this(false) { }
+
+	internal LspServer(bool debugLogging)
+	{
+		if (debugLogging)
+		{
+			_latency = new LatencyLog();
+		}
+	}
 
 	private sealed class LatencyLog
 	{
@@ -23,10 +34,6 @@ public sealed partial class LspServer
 		private readonly Task _writer;
 		internal LatencyLog()
 		{
-			if (!AppContext.BaseDirectory.TrimEnd('\\', '/').EndsWith(@"\Delivery\win-x64", StringComparison.OrdinalIgnoreCase))
-			{
-				return;
-			}
 			_lines = Channel.CreateBounded<string>(1024);
 			_writer = Task.Run(WriteAsync);
 		}
@@ -70,10 +77,6 @@ public sealed partial class LspServer
 			}
 			var end = Stopwatch.GetTimestamp();
 			var total = Stopwatch.GetElapsedTime(t.Received, end).TotalMilliseconds;
-			if (total < 10 && error == null && method is not ("textDocument/hover" or "textDocument/definition" or "initialize"))
-			{
-				return;
-			}
 			var queue = Stopwatch.GetElapsedTime(t.Received, t.Started).TotalMilliseconds;
 			var send = t.Ready == 0 ? 0 : Stopwatch.GetElapsedTime(t.Ready, end).TotalMilliseconds;
 			var gc = (GC.GetTotalPauseDuration() - t.Paused).TotalMilliseconds;
