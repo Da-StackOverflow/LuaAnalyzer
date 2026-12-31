@@ -18,7 +18,7 @@ public class StringPatternTests
     [InlineData("local s,r=string.gsub('abc','a','b',1)", "integer")]
     public void Result(string src, string expected)
     {
-        var m = SemanticModel.Analyze(src, emmyrc: new Emmyrc { RuntimeVersion = LuaLanguageLevel.Lua54 });
+        var m = SemanticModel.Analyze(src, analyzerConfig: new AnalyzerConfig { RuntimeVersion = LuaLanguageLevel.Lua54 });
         Assert.Equal(expected, m.FindSymbol("r").Type.DisplayName);
         Assert.DoesNotContain(m.Diagnostics, d => d.Code is "param-type-mismatch" or "redundant-parameter" or "missing-parameter");
     }
@@ -28,7 +28,7 @@ public class StringPatternTests
     [InlineData(LuaLanguageLevel.Lua54, false)]
     public void IteratorStart(LuaLanguageLevel level, bool redundant)
     {
-        var m = SemanticModel.Analyze("local it=string.gmatch('abc','a',2)", emmyrc: new Emmyrc { RuntimeVersion = level });
+        var m = SemanticModel.Analyze("local it=string.gmatch('abc','a',2)", analyzerConfig: new AnalyzerConfig { RuntimeVersion = level });
         Assert.Equal(redundant, m.Diagnostics.Any(d => d.Code == "redundant-parameter"));
     }
 }

@@ -11,7 +11,7 @@ public sealed class CoreEngineTests
     public static IEnumerable<object[]> DisplayCases()=>Cases.SelectMany(row=>row["expected"].AsArray().Select(pair=>new object[]{(string)row["id"],(string)pair[0],(string)pair[1]}));
     static LuaType Query(string source,string name)
     {
-        var ws=new Workspace(["/engine"],emmyrc:ProjectConfig.Parse("{}").WithStandardLibrary(false));
+        var ws=new Workspace(["/engine"],analyzerConfig:ProjectConfig.Parse("{}").WithStandardLibrary(false));
         ws.AddFile("/engine/definitions.lua",source);
         var file=ws.AddFile("/engine/query.lua","local t = "+name);
         ws.Analyze();return file.Model.FindSymbol("t").Type;
@@ -78,7 +78,7 @@ public sealed class CoreEngineTests
     [InlineData("internal",null,true)]
     public void ExplicitVisibility(string first,string last,bool hidden)
     {
-        var ws=new Workspace(["/main"],emmyrc:new Emmyrc(),libraryRoots:["/lib"]);
+        var ws=new Workspace(["/main"],analyzerConfig:new AnalyzerConfig(),libraryRoots:["/lib"]);
         var source="if flag then\n---@"+first+"\nreturn {} end\n"+(last==null?"":"---@"+last+"\n")+"return {}";
         ws.AddFile("/lib/m.lua",source);var user=ws.AddFile("/main/q.lua","local m=require('m')");ws.Analyze();
         Assert.Equal(hidden,user.Model.Diagnostics.Any(d=>d.Code=="require-module-not-visible"));

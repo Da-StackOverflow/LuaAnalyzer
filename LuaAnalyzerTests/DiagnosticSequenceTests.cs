@@ -39,10 +39,10 @@ public class DiagnosticSequenceTests
     {
         Assert.Equal(variant,DiagnosticCodes.Parse(name).ToString());
         Assert.Equal(name,Enum.Parse<DiagnosticCode>(variant).GetName());
-        var older=Emmyrc.AnalyzerDefaults(LuaAnalyzer.Parser.LuaLanguageLevel.Lua54);
+        var older=AnalyzerConfig.AnalyzerDefaults(LuaAnalyzer.Parser.LuaLanguageLevel.Lua54);
         Assert.Equal(severity,older.GetSeverity(name).ToString());
         Assert.Equal(before55,older.IsDiagnosticEnabled(name));
-        Assert.Equal(at55,Emmyrc.AnalyzerDefaults(LuaAnalyzer.Parser.LuaLanguageLevel.Lua55).IsDiagnosticEnabled(name));
+        Assert.Equal(at55,AnalyzerConfig.AnalyzerDefaults(LuaAnalyzer.Parser.LuaLanguageLevel.Lua55).IsDiagnosticEnabled(name));
     }
     [Theory]
     [InlineData("zh-CN","未定义的全局变量: 未声明")]
@@ -70,7 +70,7 @@ public class DiagnosticSequenceTests
     [Fact]
     public void CancelledAndLibraryDiagnosticsDoNotPublish()
     {
-        var ws=new Workspace(["/diagnostics"],emmyrc:ProjectConfig.Parse("{}"),libraryRoots:["/diagnostics/lib"]);
+        var ws=new Workspace(["/diagnostics"],analyzerConfig:ProjectConfig.Parse("{}"),libraryRoots:["/diagnostics/lib"]);
         var lib=ws.AddFile("/diagnostics/lib/m.lua","unknown_library()\nreturn {}");
         var main=ws.AddFile("/diagnostics/main.lua","unknown_main()");ws.Analyze();
         Assert.Null(ws.DiagnoseFile(lib.FileId));
@@ -95,7 +95,7 @@ public class DiagnosticSequenceTests
         config["diagnostics"]=JsonSerializer.SerializeToNode(new {enables=codes,disable=DiagnosticCodes.All.Select(c=>c.GetName()).Except(codes).ToArray()});
         var options=ProjectConfig.Parse(config.ToJsonString()).WithStandardLibrary(row.GetProperty("std").GetBoolean());
         string[] libs=row.TryGetProperty("library",out var lib)?["/diagnostics/"+lib.GetString()]:[];
-        Workspace Create()=>new Workspace(["/diagnostics"],emmyrc:options,libraryRoots:libs);
+        Workspace Create()=>new Workspace(["/diagnostics"],analyzerConfig:options,libraryRoots:libs);
         var ws=Create();int counter=0;
         LuaFile Add(string source,string path=null)=>ws.AddFile("/diagnostics/"+(path??$"virtual_{counter++}.lua"),source);
         foreach(var a in actions)

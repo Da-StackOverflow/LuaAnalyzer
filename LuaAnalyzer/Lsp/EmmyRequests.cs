@@ -26,7 +26,7 @@ public sealed partial class LspServer
 		return method == "emmy/annotator" ? Annotate(model, workspace.Config) : Gutters(workspace, model);
 	}
 
-	private JsonNode Annotate(SemanticModel model, Emmyrc config)
+	private JsonNode Annotate(SemanticModel model, AnalyzerConfig config)
 	{
 		var root   = model.SyntaxTree.Root;
 		var text   = root.GetText();

@@ -5,7 +5,7 @@ namespace LuaAnalyzer.Tests;
 public class FfiLibraryParityTests
 {
     private const string Prefix="local f=require('ffi') ";
-    private static SemanticModel Model(string code) => SemanticModel.Analyze(Prefix+code,emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit});
+    private static SemanticModel Model(string code) => SemanticModel.Analyze(Prefix+code,analyzerConfig:new AnalyzerConfig {RuntimeVersion=LuaLanguageLevel.LuaJit});
 
     [Theory]
     [InlineData("uintptr_t")]
@@ -61,7 +61,7 @@ public class FfiLibraryParityTests
     [Fact]
     public void CallbackCompletion()
     {
-        var service=new LanguageService(new Workspace(emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit}));
+        var service=new LanguageService(new Workspace(analyzerConfig:new AnalyzerConfig {RuntimeVersion=LuaLanguageLevel.LuaJit}));
         var text=Prefix+"f.cdef[[typedef int (*Fn)(int);]] local cb=f.cast('Fn',0) cb.";
         var items=service.CompleteInText(text,text.Length);
         Assert.Contains(items,i=>i.Label=="set" && i.Type is FunctionType);

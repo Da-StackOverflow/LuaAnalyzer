@@ -50,7 +50,7 @@ public class FactoryReturnTests
     [Fact]
     public void ArgumentChecksStillRun()
     {
-        var model = SemanticModel.Analyze("---@param x integer\nlocal function f(x) return x end\nlocal a=f('s')", emmyrc: new Emmyrc());
+        var model = SemanticModel.Analyze("---@param x integer\nlocal function f(x) return x end\nlocal a=f('s')", analyzerConfig: new AnalyzerConfig());
         Assert.Single(model.Diagnostics, d => d.Code == "param-type-mismatch");
     }
 

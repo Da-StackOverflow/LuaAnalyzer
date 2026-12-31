@@ -14,11 +14,11 @@ public class BitLibraryTests
     [InlineData(LuaLanguageLevel.Lua55, false, false)]
     public void Versions(LuaLanguageLevel level, bool jit, bool lua52)
     {
-        var cfg = new Emmyrc { RuntimeVersion = level };
-        var service = new LanguageService(new Workspace(emmyrc: cfg));
+        var cfg = new AnalyzerConfig { RuntimeVersion = level };
+        var service = new LanguageService(new Workspace(analyzerConfig: cfg));
         foreach (var (lib, enabled) in new[] { ("bit", jit), ("bit32", lua52) })
         {
-            var m = SemanticModel.Analyze($"local r={lib}.bnot(1)", emmyrc: cfg);
+            var m = SemanticModel.Analyze($"local r={lib}.bnot(1)", analyzerConfig: cfg);
             Assert.Equal(enabled ? "integer" : "unknown", m.FindSymbol("r").Type.DisplayName);
             Assert.Equal(!enabled, m.Diagnostics.Any(d => d.Code == "undefined-global"));
             var names = service.CompleteInText(lib + ".", lib.Length + 1).Select(x => x.Label).ToHashSet();
@@ -36,8 +36,8 @@ public class BitLibraryTests
     [InlineData("bit32.replace(1,2,3,4)", "integer")]
     public void Return(string expr, string expected)
     {
-        var cfg = new Emmyrc { RuntimeVersion = expr.StartsWith("bit32") ? LuaLanguageLevel.Lua52 : LuaLanguageLevel.LuaJit };
-        var m = SemanticModel.Analyze("local r=" + expr, emmyrc: cfg);
+        var cfg = new AnalyzerConfig { RuntimeVersion = expr.StartsWith("bit32") ? LuaLanguageLevel.Lua52 : LuaLanguageLevel.LuaJit };
+        var m = SemanticModel.Analyze("local r=" + expr, analyzerConfig: cfg);
         Assert.Equal(expected, m.FindSymbol("r").Type.DisplayName);
         Assert.DoesNotContain(m.Diagnostics, d => d.Code is "missing-parameter" or "redundant-parameter" or "param-type-mismatch");
     }

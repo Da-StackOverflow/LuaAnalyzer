@@ -313,7 +313,6 @@ export const activate = async (ctx: v.ExtensionContext) => {
 			use(colors(v, client, supported, key, log, ctx.workspaceState));
 			await cmd.executeCommand("setContext", "luaProbe.ready", true);
 			status.text = "LuaAnalyzer: 就绪";
-			status.tooltip = "F12 标准跳转 / Ctrl+Alt+F12 直接跳转，点击查看计时";
 			show();
 			trace?.("ready pid=" + client.proc.pid);
 		} catch (e) {

@@ -11,7 +11,7 @@ public class FfiDeclarationTests
     public void FfiDiscardDiagnosticFollowsUpstreamAnnotations(string statement, bool expected)
     {
         var model = SemanticModel.Analyze("---@diagnostic enable: discard-returns\nlocal ffi = require('ffi')\n" + statement,
-            emmyrc: new Emmyrc { RuntimeVersion = LuaLanguageLevel.LuaJit });
+            analyzerConfig: new AnalyzerConfig { RuntimeVersion = LuaLanguageLevel.LuaJit });
         Assert.Equal(expected, model.Diagnostics.Any(diagnostic => diagnostic.Code == "discard-returns"));
     }
 
@@ -28,7 +28,7 @@ public class FfiDeclarationTests
     [InlineData("f.new('int[3]')[0]", "integer")]
     public void Indirect(string expr, string expected)
     {
-        var m=SemanticModel.Analyze(Prefix+"local T=f.typeof('Node'); local r="+expr, emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit});
+        var m=SemanticModel.Analyze(Prefix+"local T=f.typeof('Node'); local r="+expr, analyzerConfig:new AnalyzerConfig {RuntimeVersion=LuaLanguageLevel.LuaJit});
         Assert.Equal(expected,m.FindSymbol("r").Type.DisplayName);
         Assert.DoesNotContain(m.Diagnostics,d=>d.Code is "param-type-mismatch" or "call-non-callable");
     }
@@ -37,7 +37,7 @@ public class FfiDeclarationTests
     [InlineData("f.cast('Node*',0)")]
     public void Complete(string expr)
     {
-        var service=new LanguageService(new Workspace(emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit}));
+        var service=new LanguageService(new Workspace(analyzerConfig:new AnalyzerConfig {RuntimeVersion=LuaLanguageLevel.LuaJit}));
         var src=Prefix+"local p="+expr+"; p.";
         var items=service.CompleteInText(src,src.Length);
         Assert.Equal("number",Assert.Single(items,x=>x.Label=="x").Detail);
@@ -69,7 +69,7 @@ public class FfiDeclarationTests
     public void ComplexRecord(string declarations,string expression,string expected)
     {
         var text="local f=require('ffi') f.cdef[=["+declarations+"]=] local r="+expression;
-        Assert.Equal(expected,SemanticModel.Analyze(text,emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit}).FindSymbol("r").Type.DisplayName);
+        Assert.Equal(expected,SemanticModel.Analyze(text,analyzerConfig:new AnalyzerConfig {RuntimeVersion=LuaLanguageLevel.LuaJit}).FindSymbol("r").Type.DisplayName);
     }
 
     [Theory]
@@ -79,7 +79,7 @@ public class FfiDeclarationTests
     [InlineData("p.next.","active","boolean")]
     public void ForwardCompletion(string access,string member,string expected)
     {
-        var service=new LanguageService(new Workspace(emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit}));
+        var service=new LanguageService(new Workspace(analyzerConfig:new AnalyzerConfig {RuntimeVersion=LuaLanguageLevel.LuaJit}));
         var text="local f=require('ffi') f.cdef[[typedef struct T T;]] f.cdef[[struct T { T *next; bool active; union {int bits; double real;}; struct {double x;} point; };]] local p=f.new('T') "+access;
         var items=service.CompleteInText(text,text.Length);
         Assert.Equal(expected,Assert.Single(items,i=>i.Label==member).Detail);
@@ -90,30 +90,30 @@ public class FfiDeclarationTests
     public void LoadedPrototype()
     {
         var src=Prefix+"f.cdef[[Node *make(void);]]; local lib=f.load('example'); local r=lib.make().x";
-        var cfg=new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit};
-        Assert.Equal("number",SemanticModel.Analyze(src,emmyrc:cfg).FindSymbol("r").Type.DisplayName);
-        var service=new LanguageService(new Workspace(emmyrc:cfg));
+        var cfg=new AnalyzerConfig {RuntimeVersion=LuaLanguageLevel.LuaJit};
+        Assert.Equal("number",SemanticModel.Analyze(src,analyzerConfig:cfg).FindSymbol("r").Type.DisplayName);
+        var service=new LanguageService(new Workspace(analyzerConfig:cfg));
         src+="; lib.";
         Assert.Contains(service.CompleteInText(src,src.Length),x=>x.Label=="make" && x.Type is FunctionType);
     }
     [Fact]
     public void PointerHover()
     {
-        var service=new LanguageService(new Workspace(emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit}));
+        var service=new LanguageService(new Workspace(analyzerConfig:new AnalyzerConfig {RuntimeVersion=LuaLanguageLevel.LuaJit}));
         var src=Prefix+"local p=f.cast('Node*',0); local v=p.x";
         Assert.Equal("number",service.HoverInText(src,src.Length-1).Type.DisplayName);
     }
     [Fact]
     public void Parenthesized()
     {
-        var m=SemanticModel.Analyze("local f=require('ffi'); f.cdef('struct P { int x; };'); local p=f.new('struct P'); local r=p.x", emmyrc:new Emmyrc { RuntimeVersion=LuaLanguageLevel.LuaJit });
+        var m=SemanticModel.Analyze("local f=require('ffi'); f.cdef('struct P { int x; };'); local p=f.new('struct P'); local r=p.x", analyzerConfig:new AnalyzerConfig { RuntimeVersion=LuaLanguageLevel.LuaJit });
         Assert.Equal("ffi.cdata<struct P>",m.FindSymbol("p").Type.DisplayName);
         Assert.Equal("integer",m.FindSymbol("r").Type.DisplayName);
     }
     [Fact]
     public void PrototypeChecksArguments()
     {
-        var m = SemanticModel.Analyze("local f=require('ffi'); f.cdef[[double scale(int n);]]; local r=f.C.scale('bad')", emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit});
+        var m = SemanticModel.Analyze("local f=require('ffi'); f.cdef[[double scale(int n);]]; local r=f.C.scale('bad')", analyzerConfig:new AnalyzerConfig {RuntimeVersion=LuaLanguageLevel.LuaJit});
         Assert.Single(m.Diagnostics,d=>d.Code=="param-type-mismatch");
     }
     [Theory]
@@ -130,7 +130,7 @@ public class FfiDeclarationTests
     [InlineData("struct A { /* note */ int n; };", "f.sizeof(f.new('struct A'))", "integer?")]
     public void Read(string def, string expr, string expected)
     {
-        var m = SemanticModel.Analyze("local f=require('ffi'); f.cdef[["+def+"]]; local r="+expr, emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit});
+        var m = SemanticModel.Analyze("local f=require('ffi'); f.cdef[["+def+"]]; local r="+expr, analyzerConfig:new AnalyzerConfig {RuntimeVersion=LuaLanguageLevel.LuaJit});
         Assert.Equal(expected,m.FindSymbol("r").Type.DisplayName);
         Assert.DoesNotContain(m.Diagnostics,d=>d.Code=="param-type-mismatch");
     }

@@ -3,8 +3,53 @@ using LuaAnalyzer.Parser;
 
 namespace LuaAnalyzer.Analysis;
 
-public sealed class Emmyrc
+public sealed class AnalyzerConfig
 {
+	// Lua 协议 ID 表名，留空关闭跨语言定义跳转。
+	public string LuaJumpProtoId { get; init; } = "NetProtoID";
+
+	private static readonly DiagnosticCode[] DisabledCodes =
+	[
+		DiagnosticCode.UndefinedGlobal,
+		DiagnosticCode.UndefinedField,
+		DiagnosticCode.MissingParameter,
+		DiagnosticCode.RedundantParameter,
+		DiagnosticCode.ParamTypeMismatch,
+		DiagnosticCode.AssignTypeMismatch,
+		DiagnosticCode.NeedCheckNil,
+		DiagnosticCode.CallNonCallable,
+		DiagnosticCode.UnnecessaryIf,
+		DiagnosticCode.Unused,
+		DiagnosticCode.Deprecated,
+		DiagnosticCode.InjectField,
+		DiagnosticCode.MissingFields,
+		DiagnosticCode.TypeNotFound,
+		DiagnosticCode.DocSyntaxError,
+		DiagnosticCode.UndefinedDocParam,
+		DiagnosticCode.AnnotationUsageError,
+		DiagnosticCode.DuplicateRequire,
+		DiagnosticCode.UnresolvedRequire,
+		DiagnosticCode.AwaitInSync,
+	];
+
+	// VS Code 工作区直接使用强类型配置，未覆盖的选项沿用属性初始值。
+	private const LuaLanguageLevel EditorLevel = LuaLanguageLevel.Lua53;
+
+	public static AnalyzerConfig Editor { get; } = new()
+	{
+		RuntimeVersion         = EditorLevel,
+		ReadOnlyImportedTables = false,
+		StrictArrayIndex       = true,
+		LocalHint              = false,
+		AutoRequireSeparator   = "/",
+		Extensions             = [".lua", ".lua.txt"],
+		DisabledDiagnostics = AnalyzerDefaults(EditorLevel).DisabledDiagnostics
+														   .Concat(DisabledCodes.Select(code => code.GetName())).ToHashSet(StringComparer.Ordinal),
+		Globals     = new HashSet<string>(StringComparer.Ordinal) { "CS", "typeof" },
+		IgnoreDir   = [".svn", ".idea", "_tmp_req", ".git"],
+		IgnoreGlobs = ["**/*.meta", "**/.svn/**"],
+	};
+
 	internal System.Text.Json.Nodes.JsonObject SourceSettings { get; init; }
 
 	// The original standalone API treated imported tables as read-only. Project analysis checks only new fields.
@@ -54,7 +99,7 @@ public sealed class Emmyrc
 		};
 	}
 
-	public static Emmyrc AnalyzerDefaults(LuaLanguageLevel level)
+	public static AnalyzerConfig AnalyzerDefaults(LuaLanguageLevel level)
 	{
 		var disabled = new HashSet<DiagnosticCode>()
 		{
@@ -70,7 +115,7 @@ public sealed class Emmyrc
 	}
 
 	public        IReadOnlySet<string> KnownTags { get; init; } = new HashSet<string>(StringComparer.Ordinal);
-	public static Emmyrc               Default   { get; }       = CreateDefault();
+	public static AnalyzerConfig       Default   { get; }       = CreateDefault();
 
 	private LuaLanguageLevel _version = LuaLanguageLevel.Lua53;
 
@@ -82,16 +127,16 @@ public sealed class Emmyrc
 
 	public bool LoadStandardLibrary { get; private set; } = true;
 
-	public Emmyrc WithStandardLibrary(bool enabled)
+	public AnalyzerConfig WithStandardLibrary(bool enabled)
 	{
-		var copy = (Emmyrc)MemberwiseClone();
+		var copy = (AnalyzerConfig)MemberwiseClone();
 		copy.LoadStandardLibrary = enabled;
 		return copy;
 	}
 
-	internal Emmyrc WithVersion(LuaLanguageLevel version)
+	internal AnalyzerConfig WithVersion(LuaLanguageLevel version)
 	{
-		var copy = (Emmyrc)MemberwiseClone();
+		var copy = (AnalyzerConfig)MemberwiseClone();
 		copy._version = version;
 		return copy;
 	}
@@ -162,14 +207,14 @@ public sealed class Emmyrc
 	public  ulong DiagnosticInterval { get; init; } = 500;
 	private bool  _metaFile;
 
-	internal Emmyrc ForDiagnosticFile(IReadOnlySet<string> enabled, IReadOnlySet<string> disabled, bool metaFile)
+	internal AnalyzerConfig ForDiagnosticFile(IReadOnlySet<string> enabled, IReadOnlySet<string> disabled, bool metaFile)
 	{
 		if (!metaFile && enabled.Count == 0 && disabled.Count == 0)
 		{
 			return this;
 		}
 
-		var copy = (Emmyrc)MemberwiseClone();
+		var copy = (AnalyzerConfig)MemberwiseClone();
 		copy._metaFile     = metaFile;
 		copy._fileEnabled  = enabled;
 		copy._fileDisabled = disabled;
@@ -178,9 +223,9 @@ public sealed class Emmyrc
 
 	private string _onlyDiagnostic;
 
-	public Emmyrc WithOnlyDiagnostic(DiagnosticCode code)
+	public AnalyzerConfig WithOnlyDiagnostic(DiagnosticCode code)
 	{
-		var copy = (Emmyrc)MemberwiseClone();
+		var copy = (AnalyzerConfig)MemberwiseClone();
 		copy._onlyDiagnostic = code.GetName();
 		return copy;
 	}
@@ -268,19 +313,19 @@ public sealed class Emmyrc
 		return false;
 	}
 
-	private static Emmyrc CreateDefault()
+	private static AnalyzerConfig CreateDefault()
 	{
 		return new()
 		{
 			RuntimeVersion = LuaLanguageLevel.Lua53,
 			RequirePattern = ["?.lua", "?/init.lua",],
-			Extensions     = [".lua",],
+			Extensions     = [".lua", ".lua.txt",],
 			WorkspaceRoots = [],
 			Library        = [],
 			ModuleMap      = [],
 			IgnoreDir      = [".svn", ".idea", ".vscode", ".vs",],
-			IgnoreGlobs    = ["**/GameScripts/Cfg.lua",],
-			DisabledDiagnostics = EditorConfig.DisabledDiagnostics.Concat([
+			IgnoreGlobs    = [],
+			DisabledDiagnostics = DisabledCodes.Concat([
 				DiagnosticCode.InvertIf,
 				DiagnosticCode.PreferredLocalAlias,
 				DiagnosticCode.NonLiteralExpressionsInAssert,

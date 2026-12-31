@@ -7,7 +7,7 @@ public sealed partial class SemanticBuilder
 	private FunctionType PatternSignature(FunctionType fn, SyntaxNode call)
 	{
 		var find     = ReferenceEquals(fn, StdLib.FindMember("string", "find"));
-		var iterator = ReferenceEquals(fn, StdLib.FindMember("string", "gmatch", _emmyrc.RuntimeVersion));
+		var iterator = ReferenceEquals(fn, StdLib.FindMember("string", "gmatch", _analyzerConfig.RuntimeVersion));
 		if (!find && !iterator && !ReferenceEquals(fn, StdLib.FindMember("string", "match")))
 		{
 			return null;

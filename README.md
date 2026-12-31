@@ -1,6 +1,7 @@
 # Lua Analyzer (.NET)
 
 从 [emmylua-analyzer-rust](https://github.com/EmmyLuaLs/emmylua-analyzer-rust) 按语义重写的 C# 版本。
+拓展 .proto文件着色、跳转
 
 ## 工程
 

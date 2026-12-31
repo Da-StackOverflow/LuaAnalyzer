@@ -16,9 +16,9 @@ public class SystemLibraryTests
     [InlineData("utf8.len('x')", "integer", "integer")]
     public void ResultRows(string call, string success, string error)
     {
-        var config = new Emmyrc { RuntimeVersion = call.StartsWith("loadstring") ? LuaLanguageLevel.Lua51 : LuaLanguageLevel.Lua54 };
+        var config = new AnalyzerConfig { RuntimeVersion = call.StartsWith("loadstring") ? LuaLanguageLevel.Lua51 : LuaLanguageLevel.Lua54 };
         string After(string guard, string slot) => SemanticModel.Analyze(
-            $"local v,e={call}\nif {guard} then return end\nlocal result={slot}", emmyrc:config).FindSymbol("result").Type.DisplayName;
+            $"local v,e={call}\nif {guard} then return end\nlocal result={slot}", analyzerConfig:config).FindSymbol("result").Type.DisplayName;
         Assert.Equal("nil", After("not v", "e"));
         Assert.Equal(error, After("v", "e"));
         Assert.Equal(success, After("e", "v"));
@@ -40,7 +40,7 @@ public class SystemLibraryTests
     [InlineData("local load=function() end; load('')", false)]
     public void BuiltinDiscard(string body, bool expected)
     {
-        var model = SemanticModel.Analyze("local ffi=require('ffi')\n" + body, emmyrc:new Emmyrc { RuntimeVersion=LuaLanguageLevel.LuaJit });
+        var model = SemanticModel.Analyze("local ffi=require('ffi')\n" + body, analyzerConfig:new AnalyzerConfig { RuntimeVersion=LuaLanguageLevel.LuaJit });
         Assert.Equal(expected,model.Diagnostics.Any(d=>d.Code=="discard-returns"));
     }
 
@@ -56,7 +56,7 @@ public class SystemLibraryTests
     [InlineData("os.setlocale('C')","string?")]
     public void Result(string expr,string expected)
     {
-        var model=SemanticModel.Analyze("local r="+expr,emmyrc:new Emmyrc());
+        var model=SemanticModel.Analyze("local r="+expr,analyzerConfig:new AnalyzerConfig());
         Assert.Equal(expected,model.FindSymbol("r").Type.DisplayName);
         Assert.DoesNotContain(model.Diagnostics,d=>d.Code=="redundant-parameter");
     }
@@ -75,5 +75,5 @@ public class SystemLibraryTests
     [InlineData(LuaLanguageLevel.Lua52,"local ok,why,r=os.execute('test')","integer")]
     [InlineData(LuaLanguageLevel.Lua54,"local f,r=io.open('x')","string?")]
     public void Version(LuaLanguageLevel level,string src,string expected)
-        => Assert.Equal(expected,SemanticModel.Analyze(src,emmyrc:new Emmyrc{RuntimeVersion=level}).FindSymbol("r").Type.DisplayName);
+        => Assert.Equal(expected,SemanticModel.Analyze(src,analyzerConfig:new AnalyzerConfig{RuntimeVersion=level}).FindSymbol("r").Type.DisplayName);
 }

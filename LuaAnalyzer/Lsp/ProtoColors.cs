@@ -6,7 +6,7 @@ namespace LuaAnalyzer.Lsp;
 
 public sealed partial class LspServer
 {
-	private static readonly string[] ProtoLegend = [.. TokenTypes, "enumMember"];
+	private static string[] ProtoLegend => TokenTypes;
 	private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ProtoIndex.Document, int[]> _protoColors = new();
 
 	private JsonNode ProtoColors(ProtoIndex.Document file, string[] roots)

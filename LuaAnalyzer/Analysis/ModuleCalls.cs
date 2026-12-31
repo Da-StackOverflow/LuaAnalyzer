@@ -105,7 +105,7 @@ public sealed partial class SemanticBuilder
 			}
 
 			var ids = new Dictionary<(int, int), int>();
-			foreign = new(tree, _emmyrc) { _collectExportMethods = true, };
+			foreign = new(tree, _analyzerConfig) { _collectExportMethods = true, };
 			foreign._foreignAllocation = (context, site) =>
 			{
 				if (!ids.TryGetValue((context, site), out var id))

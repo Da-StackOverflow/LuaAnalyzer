@@ -3,7 +3,7 @@ namespace LuaAnalyzer.Tests;
 
 public sealed class ParityBatchTests
 {
-    private static readonly Lazy<SemanticModel> Model=new(()=>SemanticModel.Analyze(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"ParityProbe.lua")),emmyrc:ProjectConfig.Parse("{}")));
+    private static readonly Lazy<SemanticModel> Model=new(()=>SemanticModel.Analyze(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"ParityProbe.lua")),analyzerConfig:ProjectConfig.Parse("{}")));
     [Theory]
     [InlineData("difference","number")]
     [InlineData("addition","string | boolean")]
@@ -100,7 +100,7 @@ public sealed class ParityBatchTests
     public void OptionalRecursiveReturn(string branch,bool mismatch)
     {
         var source="---@alias NodeValue string | (NodeValue[])\n---@class NodeBox\n---@field value? NodeValue\nlocal api={}\n---@param c? NodeBox\n---@return NodeValue\nfunction api.get(c)\n"+branch+"\nreturn api.get(c)\nend";
-        var model=SemanticModel.Analyze(source,emmyrc:new Emmyrc());
+        var model=SemanticModel.Analyze(source,analyzerConfig:new AnalyzerConfig());
         Assert.Equal(mismatch,model.Diagnostics.Any(d=>d.Code=="return-type-mismatch"));
     }
 

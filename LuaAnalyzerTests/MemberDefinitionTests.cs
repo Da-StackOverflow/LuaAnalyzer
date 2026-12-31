@@ -21,8 +21,8 @@ public class MemberDefinitionTests
     {
         var model = SemanticModel.Analyze(Class + body);
         Assert.Equal(count, model.Diagnostics.Count(d => d.Code == "duplicate-set-field"));
-        var config = new Emmyrc { DisabledDiagnostics = new HashSet<string> { "duplicate-set-field" } };
-        Assert.DoesNotContain(SemanticModel.Analyze(Class + body, emmyrc: config).Diagnostics, d => d.Code == "duplicate-set-field");
+        var config = new AnalyzerConfig { DisabledDiagnostics = new HashSet<string> { "duplicate-set-field" } };
+        Assert.DoesNotContain(SemanticModel.Analyze(Class + body, analyzerConfig: config).Diagnostics, d => d.Code == "duplicate-set-field");
     }
 
     [Theory]

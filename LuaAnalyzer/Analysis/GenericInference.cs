@@ -978,7 +978,7 @@ public sealed partial class SemanticBuilder
 						instance = Apply(receiver.Type);
 					}
 
-					if (_emmyrc.LoadStandardLibrary && args.FirstOrDefault().Site is { SyntaxKind: LuaSyntaxKind.NameExpr, } site &&
+					if (_analyzerConfig.LoadStandardLibrary && args.FirstOrDefault().Site is { SyntaxKind: LuaSyntaxKind.NameExpr, } site &&
 						site.NameText() == "table" && VisibleDeclaration(site) == null && _globals?.FindValue("table") == null)
 
 					{

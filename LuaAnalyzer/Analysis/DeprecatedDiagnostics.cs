@@ -189,7 +189,7 @@ public sealed partial class SemanticBuilder
 			}
 		}
 
-		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.Deprecated))
+		if (!_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.Deprecated))
 		{
 			return;
 		}
@@ -229,7 +229,7 @@ public sealed partial class SemanticBuilder
 				legacy.Text is "foreach" or "foreachi" or "getn" or "setcstacklimit" && !IsFieldWrite(node) &&
 				MemberIdentity(node) is { root: -1, } builtin &&
 				builtin.path is "table.foreach" or "table.foreachi" or "table.getn" or "debug.setcstacklimit" &&
-				StdLib.FindMember(builtin.path.Split('.')[0], legacy.Text, _emmyrc.RuntimeVersion) != null)
+				StdLib.FindMember(builtin.path.Split('.')[0], legacy.Text, _analyzerConfig.RuntimeVersion) != null)
 
 			{
 				ReportIssue(DiagnosticCode.Deprecated, legacy.Range, $"'{builtin.path}' is deprecated.");

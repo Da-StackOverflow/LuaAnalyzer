@@ -119,7 +119,7 @@ public sealed partial class SemanticBuilder
 			}
 		}
 
-		if (StdLib.IsLibrary("jit", _emmyrc.RuntimeVersion) && Operands(call).FirstOrDefault() is { SyntaxKind: NameExpr, } callee &&
+		if (StdLib.IsLibrary("jit", _analyzerConfig.RuntimeVersion) && Operands(call).FirstOrDefault() is { SyntaxKind: NameExpr, } callee &&
 			call.FirstChild(CallArgList) is { } parameters && VisibleDeclaration(callee) is { } binding)
 		{
 			var target = state.GetValueOrDefault(binding, binding.Type);
@@ -167,7 +167,7 @@ public sealed partial class SemanticBuilder
 		}
 
 		var method = IndexKey(member);
-		if (method is not string operation || !StdLib.Available("table", operation, _emmyrc.RuntimeVersion))
+		if (method is not string operation || !StdLib.Available("table", operation, _analyzerConfig.RuntimeVersion))
 		{
 			return;
 		}

@@ -7,7 +7,7 @@ namespace LuaAnalyzer.Analysis;
 public static partial class ApiDocumentation
 {
 	// Serialize declared settings rather than the resolved search paths and internal diagnostic defaults.
-	private static JsonObject DocumentConfig(Emmyrc config, object settings)
+	private static JsonObject DocumentConfig(AnalyzerConfig config, object settings)
 	{
 		var result = JsonSerializer.SerializeToNode(settings).AsObject();
 		result["runtime"]                             = JsonNode.Parse("""{"version":"LuaLatest","requireLikeFunction":[],"frameworkVersions":[],"extensions":[],"requirePattern":[],"nonstandardSymbol":[],"special":{}}""");

@@ -19,7 +19,7 @@ public class CoreBoundaryRegressionTests
     [Fact]
     public void ModuleExtensionRewriteDoesNotAddWorkspaceFolder()
     {
-        var ws=new Workspace(["/vendor"],emmyrc:new Emmyrc {ModuleMap=[new(@"^(.*)\.lua$","$1")]});
+        var ws=new Workspace(["/vendor"],analyzerConfig:new AnalyzerConfig {ModuleMap=[new(@"^(.*)\.lua$","$1")]});
         var file=ws.AddFile("/vendor/pkg/feature.lua","return 1");
         Assert.Equal("pkg.feature",file.ModuleName);
         Assert.Same(file,ws.FindModule("pkg/feature.lua"));

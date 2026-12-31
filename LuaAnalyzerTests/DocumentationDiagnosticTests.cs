@@ -24,16 +24,16 @@ public class DocumentationDiagnosticTests
     [InlineData("---@type string|number\nlocal x\n---@cast x string", "cast-type-mismatch", 0)]
     public void Check(string code, string rule, int expected)
     {
-        var model = SemanticModel.Analyze(code, emmyrc: new Emmyrc());
+        var model = SemanticModel.Analyze(code, analyzerConfig: new AnalyzerConfig());
         Assert.True(model.Diagnostics.Count(d => d.Code == rule) == expected, model.SyntaxTree.Root.ToString());
-        var muted = SemanticModel.Analyze(code, emmyrc: new Emmyrc { DisabledDiagnostics = new HashSet<string> { rule } });
+        var muted = SemanticModel.Analyze(code, analyzerConfig: new AnalyzerConfig { DisabledDiagnostics = new HashSet<string> { rule } });
         Assert.DoesNotContain(muted.Diagnostics, d => d.Code == rule);
     }
 
     [Fact]
     public void CustomTags()
     {
-        var model = SemanticModel.Analyze("---@mytag description\n---@typo test", emmyrc: new Emmyrc { KnownTags = new HashSet<string> { "mytag" } });
+        var model = SemanticModel.Analyze("---@mytag description\n---@typo test", analyzerConfig: new AnalyzerConfig { KnownTags = new HashSet<string> { "mytag" } });
         Assert.Contains("typo", Assert.Single(model.Diagnostics, d => d.Code == "unknown-doc-tag").Message);
     }
 }

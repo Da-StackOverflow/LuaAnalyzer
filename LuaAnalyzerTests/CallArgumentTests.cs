@@ -49,7 +49,7 @@ public class CallArgumentTests
     [InlineData("{title:T}","x.title","string")]
     public void AliasParent(string parent,string expr,string expected)
     {
-        var ws=new Workspace(["/proj"],emmyrc:new Emmyrc());
+        var ws=new Workspace(["/proj"],analyzerConfig:new AnalyzerConfig());
         var use=ws.AddFile("/proj/use.lua","---@type Child<string>\nlocal x\nlocal result="+expr);
         ws.AddFile("/proj/class.lua","---@class Child<T>: "+parent+"\nlocal C={}");
         ws.AddFile("/proj/aliases.lua","---@alias Shape<V> {title:V,get:fun():V,convert:fun<U>(x:U):U}\n---@alias Indirect<X> Shape<X[]>");
@@ -209,7 +209,7 @@ public class CallArgumentTests
     public void ClassConstructorSelf(string slots,string signature,string args,string expected)
     {
         var source="---@class Base\n\n---@class Child: Base\n\n---@type Child\nlocal child\n---@class Box<"+slots+">\n---@overload "+signature+"\nlocal Make\nlocal result=Make"+args;
-        var model=SemanticModel.Analyze(source,emmyrc:new Emmyrc());
+        var model=SemanticModel.Analyze(source,analyzerConfig:new AnalyzerConfig());
         Assert.Equal(expected,model.FindSymbol("result").Type.DisplayName);
         Assert.DoesNotContain(model.Diagnostics,d=>d.Code is "call-non-callable" or "generic-constraint-mismatch" or "param-type-mismatch");
     }
@@ -220,7 +220,7 @@ public class CallArgumentTests
     [InlineData("factory(2,3)","Product<integer>","number")]
     public void ConstructorOverloadHelp(string call,string expected,string second)
     {
-        var ws=new Workspace(["/proj"],emmyrc:new Emmyrc());
+        var ws=new Workspace(["/proj"],analyzerConfig:new AnalyzerConfig());
         ws.AddFile("/proj/factory.lua","---@class Product<T>\n---@overload fun(x:T):self,boolean\n---@overload fun(x:T,count:integer):self,number\nlocal Product={}\nreturn Product");
         var use=ws.AddFile("/proj/use.lua","local factory=require('factory')\nlocal a,b="+call);
         ws.Analyze();
@@ -243,7 +243,7 @@ public class CallArgumentTests
     public void CallableMember(string call,string expected)
     {
         const string source="---@class Callable\n---@overload fun<T>(self:self,value:T):T\n---@type Callable\nlocal c\n---@class Factory\n---@overload fun():self\n\n---@class Product<T>\n---@overload fun():self\nlocal Product={}\n---@return T\nfunction Product:value() end\n---@class Pair\n---@overload fun():string,boolean\n\n---@class Mod\n---@field Factory Factory\n---@field product Product<string>\n---@field pair Pair\n---@type Mod\nlocal m\n---@generic U\n---@param a string\n---@param b U\n---@return U\nlocal function take(a,b) end\nlocal result=";
-        var model=SemanticModel.Analyze(source+call,emmyrc:new Emmyrc());
+        var model=SemanticModel.Analyze(source+call,analyzerConfig:new AnalyzerConfig());
         Assert.Equal(expected,model.FindSymbol("result").Type.DisplayName);
         Assert.DoesNotContain(model.Diagnostics,d=>d.Code is "missing-parameter" or "param-type-mismatch" or "call-non-callable");
     }
@@ -256,7 +256,7 @@ public class CallArgumentTests
     public void FixedCallableArgument(string type,string args,int errors)
     {
         var code="---@class Box<T>\n---@overload fun(x:T):self\n---@type "+type+"\nlocal b\nlocal result=b"+args;
-        var model=SemanticModel.Analyze(code,emmyrc:new Emmyrc());
+        var model=SemanticModel.Analyze(code,analyzerConfig:new AnalyzerConfig());
         Assert.Equal(type,model.FindSymbol("result").Type.DisplayName);
         var issues=model.Diagnostics.Where(d=>d.Code=="param-type-mismatch").ToArray();
         Assert.Equal(errors,issues.Length);
@@ -345,7 +345,7 @@ public class CallArgumentTests
     public void ProtectedUnionCallable(string call,string first,string second,string success)
     {
         var code="---@alias A fun(x:integer):integer,number\n---@alias B fun(x:integer):boolean,number\n---@alias C fun(x:string):boolean,integer\n---@type A|B|C\nlocal run\n---@type fun(err:any):number\nlocal handler\nlocal ok,a,b="+call+"\nif ok then local value=a else local failure=a end";
-        var m=SemanticModel.Analyze(code,emmyrc:new Emmyrc());
+        var m=SemanticModel.Analyze(code,analyzerConfig:new AnalyzerConfig());
         Assert.Equal(first,m.FindSymbol("a").Type.DisplayName);
         Assert.Equal(second,m.FindSymbol("b").Type.DisplayName);
         string ReadAt(int offset) => m.InferExpression(m.SyntaxTree.Root.Descendants().Single(n =>
@@ -1231,7 +1231,7 @@ public class CallArgumentTests
     [InlineData("b.get(b,'absent')",1)]
     public void GenericMethodDiagnostics(string call,int errors)
     {
-        var ws=new Workspace(["/proj"],emmyrc:new Emmyrc());
+        var ws=new Workspace(["/proj"],analyzerConfig:new AnalyzerConfig());
         var def=ws.AddFile("/proj/box.lua",BoxMethods);
         var use=ws.AddFile("/proj/use.lua","---@type Child<A>\nlocal b\nlocal r="+call);
         ws.Analyze();
@@ -1353,7 +1353,7 @@ public class CallArgumentTests
     [InlineData("Leaf<{a:string}>","x['a']","string")]
     public void StructuralBase(string type,string expr,string expected)
     {
-        var ws=new Workspace(["/proj"],emmyrc:new Emmyrc());
+        var ws=new Workspace(["/proj"],analyzerConfig:new AnalyzerConfig());
         var main=ws.AddFile("/proj/main.lua","---@type "+type+"\nlocal x\nlocal r="+expr);
         ws.AddFile("/proj/lib.lua",Layers);
         ws.Analyze();
@@ -1368,7 +1368,7 @@ public class CallArgumentTests
     [InlineData("Pair<T,U:T>", "Pair<string,string>", 0)]
     public void Bounds(string declaration,string use,int count)
     {
-        var ws=new Workspace(["/proj"],emmyrc:new Emmyrc());
+        var ws=new Workspace(["/proj"],analyzerConfig:new AnalyzerConfig());
         ws.AddFile("/proj/use.lua",$"---@type {use}\nlocal v");
         ws.AddFile("/proj/def.lua",$"---@class {declaration}\nlocal C={{}}");
         ws.Analyze();
@@ -1395,7 +1395,7 @@ public class CallArgumentTests
     [InlineData("1", "integer[]")]
     public void FunctionDefaults(string args,string expected)
     {
-        var m=SemanticModel.Analyze("---@generic T=string,U=T[]\n---@param x? T\n---@return U\nlocal function f(x) error() end\nlocal result=f("+args+")",emmyrc:new Emmyrc());
+        var m=SemanticModel.Analyze("---@generic T=string,U=T[]\n---@param x? T\n---@return U\nlocal function f(x) error() end\nlocal result=f("+args+")",analyzerConfig:new AnalyzerConfig());
         Assert.Equal(expected,m.FindSymbol("result").Type.DisplayName);
         Assert.DoesNotContain(m.Diagnostics,d=>d.Code is "generic-constraint-mismatch" or "missing-parameter");
     }
@@ -1411,7 +1411,7 @@ public class CallArgumentTests
     [InlineData("local x=f('oops')",1,0,1)]
     public void Slots(string call,int missing,int extra,int mismatch)
     {
-        var m=SemanticModel.Analyze("---@return integer,string\nlocal function pair() return 1,'x' end\n---@param a integer\n---@param b string\nlocal function f(a,b) end\n"+call,emmyrc:new Emmyrc());
+        var m=SemanticModel.Analyze("---@return integer,string\nlocal function pair() return 1,'x' end\n---@param a integer\n---@param b string\nlocal function f(a,b) end\n"+call,analyzerConfig:new AnalyzerConfig());
         Assert.Equal(missing,m.Diagnostics.Count(d=>d.Code=="missing-parameter"));
         Assert.Equal(extra,m.Diagnostics.Count(d=>d.Code=="redundant-parameter"));
         Assert.Equal(mismatch,m.Diagnostics.Count(d=>d.Code=="param-type-mismatch"));
@@ -1423,7 +1423,7 @@ public class CallArgumentTests
     [InlineData("",0)]
     public void Rest(string args,int errors)
     {
-        var m=SemanticModel.Analyze("---@param ... number\nlocal function f(...) end\nf("+args+")",emmyrc:new Emmyrc());
+        var m=SemanticModel.Analyze("---@param ... number\nlocal function f(...) end\nf("+args+")",analyzerConfig:new AnalyzerConfig());
         Assert.Equal(errors,m.Diagnostics.Count(d=>d.Code=="param-type-mismatch"));
         Assert.DoesNotContain(m.Diagnostics,d=>d.Code is "missing-parameter" or "redundant-parameter");
     }

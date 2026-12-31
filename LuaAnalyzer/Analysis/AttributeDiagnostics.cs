@@ -35,7 +35,7 @@ public sealed partial class SemanticBuilder
 
 	private void CheckAttributesAndGlobals()
 	{
-		if (_emmyrc.IsDiagnosticEnabled(DiagnosticCode.GlobalInNonModule))
+		if (_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.GlobalInNonModule))
 
 		{
 			foreach (var s in _root.Symbols.Where(s => s.Kind == SymbolKind.Global && s.Syntax?.Parent?.SyntaxKind == AssignStat && InFunction(s.Syntax)))

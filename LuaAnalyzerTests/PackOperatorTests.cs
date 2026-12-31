@@ -4,7 +4,7 @@ namespace LuaAnalyzer.Tests;
 public sealed class PackOperatorTests
 {
     private static readonly Lazy<SemanticModel> Model = new(() => SemanticModel.Analyze(
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"PackOperators.lua")),emmyrc:new Emmyrc()));
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"PackOperators.lua")),analyzerConfig:new AnalyzerConfig()));
 
     [Theory]
     [InlineData("second","integer")]

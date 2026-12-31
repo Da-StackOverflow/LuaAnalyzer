@@ -20,7 +20,7 @@ public class FileMethodTests
     [InlineData("local r=io.write('a')", "file?")]
     public void Result(string stmt, string expected)
     {
-        var model = SemanticModel.Analyze("local f=io.tmpfile(); " + stmt, emmyrc: new Emmyrc());
+        var model = SemanticModel.Analyze("local f=io.tmpfile(); " + stmt, analyzerConfig: new AnalyzerConfig());
         Assert.Equal(expected, model.FindSymbol("r").Type.DisplayName);
         Assert.DoesNotContain(model.Diagnostics, d => d.Code is "undefined-field" or "param-type-mismatch" or "missing-parameter" or "redundant-parameter");
     }

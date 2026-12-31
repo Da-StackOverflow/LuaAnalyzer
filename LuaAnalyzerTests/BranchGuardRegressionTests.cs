@@ -22,7 +22,7 @@ public sealed class BranchGuardRegressionTests
     public void GuardDoesNotEscape(string condition,int index,string expected)
     {
         var source=$"---@type integer[]\nlocal xs\nif {condition} then\nlocal inside=xs[{index}]\nend\nlocal outside=xs[1]";
-        var model=SemanticModel.Analyze(source,emmyrc:ProjectConfig.Parse("{}"));
+        var model=SemanticModel.Analyze(source,analyzerConfig:ProjectConfig.Parse("{}"));
         Assert.Equal(expected,model.RootScope.InnermostAt(source.IndexOf("inside",StringComparison.Ordinal)).Lookup("inside").Type.DisplayName);
         Assert.Equal("integer?",model.FindSymbol("outside").Type.DisplayName);
     }

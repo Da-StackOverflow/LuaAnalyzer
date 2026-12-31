@@ -13,7 +13,7 @@ public class MethodCallTests
     [InlineData("obj:f(1,2)",0,0,1)]
     public void Arguments(string call,int missing,int mismatch,int extra)
     {
-        var ds=SemanticModel.Analyze(Def+call,emmyrc:new Emmyrc()).Diagnostics;
+        var ds=SemanticModel.Analyze(Def+call,analyzerConfig:new AnalyzerConfig()).Diagnostics;
         Assert.Equal(missing,ds.Count(d=>d.Code=="missing-parameter"));
         Assert.Equal(mismatch,ds.Count(d=>d.Code=="param-type-mismatch"));
         Assert.Equal(extra,ds.Count(d=>d.Code=="redundant-parameter"));
@@ -21,7 +21,7 @@ public class MethodCallTests
     [Fact]
     public void DotDefinition()
     {
-        var m=SemanticModel.Analyze("local o={}\n---@param x integer\nfunction o.f(self,x) end\no:f(1)\no:f('bad')",emmyrc:new Emmyrc());
+        var m=SemanticModel.Analyze("local o={}\n---@param x integer\nfunction o.f(self,x) end\no:f(1)\no:f('bad')",analyzerConfig:new AnalyzerConfig());
         Assert.Single(m.Diagnostics,d=>d.Code=="param-type-mismatch");
         Assert.DoesNotContain(m.Diagnostics,d=>d.Code=="missing-parameter");
     }
@@ -34,7 +34,7 @@ public class MethodCallTests
     [Fact]
     public void Import()
     {
-        var ws=new Workspace(emmyrc:new Emmyrc());
+        var ws=new Workspace(analyzerConfig:new AnalyzerConfig());
         ws.AddFile("/p/m.lua",Def+"return obj");
         ws.AddFile("/p/main.lua","local o=require('m')\no:f(1)\no:f('bad')");
         ws.Analyze();

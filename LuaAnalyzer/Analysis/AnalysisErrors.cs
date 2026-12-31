@@ -14,7 +14,7 @@ public sealed partial class SemanticBuilder
 		foreach (var error in _tree.Errors)
 		{
 			var code = (error.Kind == LuaParseErrorKind.DocError ? DiagnosticCode.DocSyntaxError : DiagnosticCode.SyntaxError).GetName();
-			if (_emmyrc.IsDiagnosticEnabled(code))
+			if (_analyzerConfig.IsDiagnosticEnabled(code))
 			{
 				_diagnostics.Add(new() { Code = code, Range = error.Range, Message = error.Message, });
 			}
@@ -28,7 +28,7 @@ public sealed partial class SemanticBuilder
 				_requiredTypeArgs[name] = Array.FindLastIndex(parameters, p => p.FirstToken(TkDocMatch) == null && p.FirstToken(TkDots) == null) + 1;
 			}
 
-			if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.SyntaxError))
+			if (!_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.SyntaxError))
 			{
 				continue;
 			}
@@ -64,7 +64,7 @@ public sealed partial class SemanticBuilder
 			}
 		}
 
-		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.MissingTypeArgument))
+		if (!_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.MissingTypeArgument))
 		{
 			return;
 		}

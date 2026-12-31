@@ -14,7 +14,7 @@ public sealed class TypeContractTests
         var row=Corpus.Single(r=>(string)r[0]==id);
         var root=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
         var cfg=ProjectConfig.Parse("{\"diagnostics.enables\":[\"param-type-mismatch\",\"assign-type-mismatch\"]}").WithStandardLibrary((bool)row[1]);
-        var ws=new Workspace([root],emmyrc:cfg);
+        var ws=new Workspace([root],analyzerConfig:cfg);
         LuaFile Add(string name,string text)=>ws.AddFile(Path.Combine(root,name),text);
         foreach(var def in row[2].AsArray()) Add((string)def[0],(string)def[1]);
         if((string)row[3]=="diagnostic")
@@ -47,7 +47,7 @@ public sealed class TypeContractTests
         Assert.True(left.Model.IsAssignable(target,source)==(bool)row[6],$"{id}: {target.DisplayName} <- {source.DisplayName}, expected {row[6]}");
     }
 
-    private static readonly Lazy<SemanticModel> Probe=new(()=>SemanticModel.Analyze(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"TypeContracts.lua")),emmyrc:new Emmyrc()));
+    private static readonly Lazy<SemanticModel> Probe=new(()=>SemanticModel.Analyze(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"TypeContracts.lua")),analyzerConfig:new AnalyzerConfig()));
     [Theory]
     [InlineData("first","Holder<string>")]
     [InlineData("second","NumberHolder")]
@@ -70,7 +70,7 @@ public sealed class TypeContractTests
     [InlineData("42,42",true)]
     public void MultiAnnotationDiagnostics(string values,bool expected)
     {
-        var model=SemanticModel.Analyze("---@type string, integer\nlocal a,b="+values,emmyrc:ProjectConfig.Parse("{\"diagnostics.enables\":[\"assign-type-mismatch\"]}"));
+        var model=SemanticModel.Analyze("---@type string, integer\nlocal a,b="+values,analyzerConfig:ProjectConfig.Parse("{\"diagnostics.enables\":[\"assign-type-mismatch\"]}"));
         Assert.Equal(expected,model.Diagnostics.Any(d=>d.Code=="assign-type-mismatch"));
     }
 

@@ -29,7 +29,7 @@ public class MetatableTests
     [InlineData("o(1,2)","redundant-parameter")]
     public void Call(string call,string error)
     {
-        var m=SemanticModel.Analyze(Callable+"local y="+call,emmyrc:new Emmyrc());
+        var m=SemanticModel.Analyze(Callable+"local y="+call,analyzerConfig:new AnalyzerConfig());
         Assert.Equal("string",m.FindSymbol("y").Type.DisplayName);
         var errors=m.Diagnostics.Where(d=>d.Code is "missing-parameter" or "param-type-mismatch" or "redundant-parameter" or "call-non-callable").ToArray();
         if(error==null) Assert.Empty(errors);
@@ -78,8 +78,8 @@ public class MetatableTests
     [InlineData("---@diagnostic disable-next-line: param-type-mismatch\no.a='bad'",0)]
     public void NewIndex(string write,int count)
     {
-        var config=new Emmyrc { DisabledDiagnostics=new HashSet<string>{"inject-field"} };
-        var model=SemanticModel.Analyze(Setter+write,emmyrc:config);
+        var config=new AnalyzerConfig { DisabledDiagnostics=new HashSet<string>{"inject-field"} };
+        var model=SemanticModel.Analyze(Setter+write,analyzerConfig:config);
         Assert.Equal(count,model.Diagnostics.Count(d=>d.Code=="param-type-mismatch"));
     }
 

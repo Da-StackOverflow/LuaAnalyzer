@@ -79,7 +79,7 @@ public sealed class Workspace
 	public IReadOnlyList<string> Roots        { get; }
 	public IReadOnlyList<string> Patterns     { get; }
 	public ParserConfig          ParserConfig { get; }
-	public Emmyrc                Config       { get; }
+	public AnalyzerConfig                Config       { get; }
 
 	public IReadOnlyList<LuaFile> Files
 	{
@@ -167,12 +167,12 @@ public sealed class Workspace
 		IEnumerable<string> roots        = null,
 		IEnumerable<string> patterns     = null,
 		ParserConfig        parserConfig = null,
-		Emmyrc              emmyrc       = null,
+		AnalyzerConfig              analyzerConfig       = null,
 		IEnumerable<string> libraryRoots = null
 	)
 	{
 		_libraries = (libraryRoots ?? []).Select(NormalizeDir).Where(s => s.Length > 0).OrderByDescending(s => s.Length).ToArray();
-		Config     = emmyrc ?? Emmyrc.Default;
+		Config     = analyzerConfig ?? AnalyzerConfig.Default;
 		Roots      = (roots ?? []).Select(NormalizeDir).Where(d => d.Length > 0).ToArray();
 		var extensions = Config.Extensions.Select(e => e.TrimStart('*', '.')).Append("lua")
 							   .Where(e => e.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -190,23 +190,23 @@ public sealed class Workspace
 		ParserConfig = parserConfig ?? Config.CreateParserConfig();
 	}
 
-	public static Workspace FromDirectory(string root, ParserConfig config = null, Emmyrc emmyrc = null)
+	public static Workspace FromDirectory(string root, ParserConfig config = null, AnalyzerConfig analyzerConfig = null)
 	{
-		return new([root,], parserConfig: config, emmyrc: emmyrc);
+		return new([root,], parserConfig: config, analyzerConfig: analyzerConfig);
 	}
 
 	/// <summary>
 	/// Open a LuaScripts-style tree using built-in .emmyrc defaults:
 	/// workspaceRoots, library, ignore lists, Lua 5.3, moduleMap.
 	/// </summary>
-	public static Workspace OpenProject(string luaScriptsRoot, Emmyrc emmyrc = null)
+	public static Workspace OpenProject(string luaScriptsRoot, AnalyzerConfig analyzerConfig = null)
 	{
-		return OpenProject(luaScriptsRoot, emmyrc, null);
+		return OpenProject(luaScriptsRoot, analyzerConfig, null);
 	}
 
-	internal static Workspace OpenProject(string luaScriptsRoot, Emmyrc emmyrc, string configDirectory)
+	internal static Workspace OpenProject(string luaScriptsRoot, AnalyzerConfig analyzerConfig, string configDirectory)
 	{
-		var config  = emmyrc ?? ProjectConfig.Load(luaScriptsRoot) ?? Emmyrc.Default;
+		var config  = analyzerConfig ?? ProjectConfig.Load(luaScriptsRoot) ?? AnalyzerConfig.Default;
 		var baseDir = NormalizeDir(configDirectory ?? luaScriptsRoot);
 
 		string Resolve(string raw)
@@ -247,9 +247,9 @@ public sealed class Workspace
 		}
 
 		var ws        = new Workspace(roots, config.RequirePattern, config.CreateParserConfig(), config);
-		var libraries = config.LibraryEntries.Count > 0 ? config.LibraryEntries : config.Library.Select(path => new Emmyrc.PathEntry(path, [], []));
+		var libraries = config.LibraryEntries.Count > 0 ? config.LibraryEntries : config.Library.Select(path => new AnalyzerConfig.PathEntry(path, [], []));
 
-		void Register(Emmyrc.PathEntry entry, bool package)
+		void Register(AnalyzerConfig.PathEntry entry, bool package)
 		{
 			var path = Resolve(entry.Path);
 			if (path == null)
@@ -491,7 +491,7 @@ public sealed class Workspace
 			// Explicit scan roots override exclusions on ancestors, not exclusions inside the root.
 			var relative = Path.GetRelativePath(dir, full).Replace('\\', '/');
 			if ((entry != null && (!SamePath(dir, entry.Directory) || entry.Excludes(full))) ||
-				Config.ShouldIgnore("/" + relative) || Config.IgnoreGlobs.Any(g => Emmyrc.GlobMatch(full.Replace('\\', '/'), g) || Emmyrc.GlobMatch(relative, g)) ||
+				Config.ShouldIgnore("/" + relative) || Config.IgnoreGlobs.Any(g => AnalyzerConfig.GlobMatch(full.Replace('\\', '/'), g) || AnalyzerConfig.GlobMatch(relative, g)) ||
 				Config.IgnoreDir.Any(d => Path.IsPathFullyQualified(d) && Path.GetRelativePath(dir, d) is var sub && sub != "." && !sub.StartsWith("..", StringComparison.Ordinal) &&
 					full.Replace('\\', '/').StartsWith(d.Replace('\\', '/').TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase)))
 			{
@@ -806,7 +806,7 @@ public sealed class Workspace
 		}
 		var relative = Path.GetRelativePath(dir, full).Replace('\\', '/');
 		return EntryFor(full)?.Excludes(full) != true && !Config.ShouldIgnore("/" + relative) &&
-			!Config.IgnoreGlobs.Any(g => Emmyrc.GlobMatch(full, g) || Emmyrc.GlobMatch(relative, g)) &&
+			!Config.IgnoreGlobs.Any(g => AnalyzerConfig.GlobMatch(full, g) || AnalyzerConfig.GlobMatch(relative, g)) &&
 			!Config.IgnoreDir.Any(d => Path.IsPathFullyQualified(d) && Path.GetRelativePath(dir, d) is var sub && sub != "." && !sub.StartsWith("..", StringComparison.Ordinal) && full.StartsWith(NormalizeDir(d) + "/", StringComparison.OrdinalIgnoreCase));
 	}
 
@@ -1244,14 +1244,14 @@ public sealed class Workspace
 
 	private readonly string[] _libraries;
 
-	private sealed record Entry(string Directory, string LibraryRoot, Emmyrc.PathEntry Rules)
+	private sealed record Entry(string Directory, string LibraryRoot, AnalyzerConfig.PathEntry Rules)
 	{
 		public bool Excludes(string full)
 		{
 			var relative = full[(Directory.Length + 1)..];
 			var scoped   = "/" + relative;
 			return Rules.IgnoreDir.Any(d => scoped.Contains("/" + d.Replace('\\', '/').Trim('/') + "/", StringComparison.OrdinalIgnoreCase)) ||
-				Rules.IgnoreGlobs.Any(g => Emmyrc.GlobMatch(relative, g.Replace('\\', '/')) || Emmyrc.GlobMatch(scoped, g.Replace('\\', '/')));
+				Rules.IgnoreGlobs.Any(g => AnalyzerConfig.GlobMatch(relative, g.Replace('\\', '/')) || AnalyzerConfig.GlobMatch(scoped, g.Replace('\\', '/')));
 		}
 	}
 

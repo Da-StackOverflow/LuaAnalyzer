@@ -32,18 +32,18 @@ public static class ProjectConfig
 		}
 	}
 
-	public static Emmyrc Load(string root)
+	public static AnalyzerConfig Load(string root)
 	{
 		var layers = Layers(root).ToArray();
 		return layers.Length == 0 ? null : Combine(layers);
 	}
 
-	public static Emmyrc Load(string root, JsonObject settings, bool editorRoots = false)
+	public static AnalyzerConfig Load(string root, JsonObject settings, bool editorRoots = false)
 	{
 		return Combine(Layers(root).Append(settings ?? new JsonObject()), editorRoots);
 	}
 
-	internal static Emmyrc LoadFiles(IEnumerable<string> paths)
+	internal static AnalyzerConfig LoadFiles(IEnumerable<string> paths)
 	{
 		return Combine(paths.Select(ReadLayer));
 	}
@@ -111,7 +111,7 @@ public static class ProjectConfig
 		return result;
 	}
 
-	private static Emmyrc Combine(IEnumerable<JsonObject> layers, bool editorRoots = false)
+	private static AnalyzerConfig Combine(IEnumerable<JsonObject> layers, bool editorRoots = false)
 	{
 		static void Merge(JsonObject target, JsonObject updates)
 		{
@@ -162,7 +162,7 @@ public static class ProjectConfig
 		return Parse(data.ToJsonString());
 	}
 
-	public static Emmyrc Parse(string json)
+	public static AnalyzerConfig Parse(string json)
 	{
 		var root = JsonNode.Parse(json, documentOptions: new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip, }) as JsonObject
 			?? throw new JsonException("Expected a configuration object.");
@@ -190,7 +190,7 @@ public static class ProjectConfig
 			throw new JsonException("Invalid runtime.version: " + version);
 		}
 
-		var defaults = Emmyrc.AnalyzerDefaults(level);
+		var defaults = AnalyzerConfig.AnalyzerDefaults(level);
 		var disabled = defaults.DisabledDiagnostics.ToHashSet(StringComparer.Ordinal);
 		disabled.ExceptWith(List("diagnostics", "enables"));
 		disabled.UnionWith(List("diagnostics",  "disable"));
@@ -208,9 +208,9 @@ public static class ProjectConfig
 			severity[key] = value;
 		}
 
-		Emmyrc.PathEntry[] Paths(string key)
+		AnalyzerConfig.PathEntry[] Paths(string key)
 		{
-			var entries = new List<Emmyrc.PathEntry>();
+			var entries = new List<AnalyzerConfig.PathEntry>();
 			foreach (var node in Get("workspace", key)?.AsArray() ?? new JsonArray())
 			{
 				var obj  = node as JsonObject;

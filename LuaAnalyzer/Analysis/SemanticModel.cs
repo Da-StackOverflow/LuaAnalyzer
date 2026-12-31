@@ -35,14 +35,14 @@ public sealed class SemanticModel
 		Builder     = builder;
 	}
 
-	public static SemanticModel Analyze(string text, ParserConfig config = null, Emmyrc emmyrc = null)
+	public static SemanticModel Analyze(string text, ParserConfig config = null, AnalyzerConfig analyzerConfig = null)
 	{
-		return Analyze(LuaParser.Parse(text, config ?? emmyrc?.CreateParserConfig()), emmyrc);
+		return Analyze(LuaParser.Parse(text, config ?? analyzerConfig?.CreateParserConfig()), analyzerConfig);
 	}
 
-	public static SemanticModel Analyze(LuaSyntaxTree tree, Emmyrc emmyrc = null)
+	public static SemanticModel Analyze(LuaSyntaxTree tree, AnalyzerConfig analyzerConfig = null)
 	{
-		var builder = new SemanticBuilder(tree, emmyrc ?? Emmyrc.Default);
+		var builder = new SemanticBuilder(tree, analyzerConfig ?? AnalyzerConfig.Default);
 		return builder.Build();
 	}
 
@@ -165,7 +165,7 @@ public sealed class SemanticModel
 public sealed partial class SemanticBuilder
 {
 	private readonly LuaSyntaxTree                   _tree;
-	private readonly Emmyrc                          _emmyrc;
+	private readonly AnalyzerConfig                          _analyzerConfig;
 	private readonly Scope                           _root;
 	private readonly List<ClassSymbol>               _classes     = [];
 	private readonly List<AliasSymbol>               _aliases     = [];
@@ -219,11 +219,11 @@ public sealed partial class SemanticBuilder
 		return new(_tree, _root, _classes, _aliases, _enums, [], _nameRefs, this);
 	}
 
-	public SemanticBuilder(LuaSyntaxTree tree, Emmyrc emmyrc = null, bool declarationsOnly = false)
+	public SemanticBuilder(LuaSyntaxTree tree, AnalyzerConfig analyzerConfig = null, bool declarationsOnly = false)
 	{
 		_tree   = tree;
 		_declarationsOnly = declarationsOnly;
-		_emmyrc = declarationsOnly ? emmyrc ?? Emmyrc.Default : ReadDiagnosticDirectives(emmyrc ?? Emmyrc.Default);
+		_analyzerConfig = declarationsOnly ? analyzerConfig ?? AnalyzerConfig.Default : ReadDiagnosticDirectives(analyzerConfig ?? AnalyzerConfig.Default);
 		_root   = new(null, tree.Root.Range);
 	}
 
@@ -257,14 +257,14 @@ public sealed partial class SemanticBuilder
 		BackgroundCancellation.ThrowIfCancellationRequested();
 		CheckConditions();
 		CheckLocalDeclarations();
-		if (_emmyrc.IsDiagnosticEnabled(DiagnosticCode.AccessInvisible))
+		if (_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.AccessInvisible))
 		{
 			CheckVisibility();
 		}
 
 		CheckDeprecated();
 		DiagnoseUndefinedGlobals(_tree.Root, _root);
-		if (_emmyrc.IsDiagnosticEnabled(DiagnosticCode.NeedCheckNil))
+		if (_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.NeedCheckNil))
 		{
 			CheckNilUses();
 		}
@@ -287,12 +287,12 @@ public sealed partial class SemanticBuilder
 		CheckFunctionReturns();
 		_cacheDeepPrefixes = false;
 		_diagnosticPrefixes.Clear();
-		var published = _diagnostics.Where(d => _emmyrc.IsDiagnosticEnabled(d.Code) && !IsSuppressed(d))
+		var published = _diagnostics.Where(d => _analyzerConfig.IsDiagnosticEnabled(d.Code) && !IsSuppressed(d))
 									.DistinctBy(d => (d.Code, d.Range, d.Message)).ToList();
 		foreach (var diagnostic in published)
 
 		{
-			diagnostic.Severity = _emmyrc.GetSeverity(diagnostic.Code);
+			diagnostic.Severity = _analyzerConfig.GetSeverity(diagnostic.Code);
 		}
 
 		return new(_tree, _root, _classes, _aliases, _enums, published, _nameRefs, this);
@@ -1982,17 +1982,17 @@ public sealed partial class SemanticBuilder
 			return globalAlias.Type;
 		}
 
-		if (!_emmyrc.LoadStandardLibrary)
+		if (!_analyzerConfig.LoadStandardLibrary)
 		{
 			return LuaType.Unknown;
 		}
 
-		if (StdLib.IsLibrary(name, _emmyrc.RuntimeVersion))
+		if (StdLib.IsLibrary(name, _analyzerConfig.RuntimeVersion))
 		{
 			return new NamedType(name);
 		}
 
-		return StdLib.FindGlobal(name, _emmyrc.RuntimeVersion) ?? LuaType.Unknown;
+		return StdLib.FindGlobal(name, _analyzerConfig.RuntimeVersion) ?? LuaType.Unknown;
 	}
 
 	private LuaType InferBinary(SyntaxNode expr, Scope scope)
@@ -2348,7 +2348,7 @@ public sealed partial class SemanticBuilder
 		var file = _workspace?.FindModule(module);
 		if (file is null)
 		{
-			return _emmyrc.LoadStandardLibrary ? StdLib.BuiltinModule(module, _emmyrc.RuntimeVersion) ?? LuaType.Unknown : LuaType.Unknown;
+			return _analyzerConfig.LoadStandardLibrary ? StdLib.BuiltinModule(module, _analyzerConfig.RuntimeVersion) ?? LuaType.Unknown : LuaType.Unknown;
 		}
 
 		return LuaType.Module(module, file.ExportType);
@@ -2391,8 +2391,8 @@ public sealed partial class SemanticBuilder
 			}
 		}
 
-		if (table.SyntaxKind == LuaSyntaxKind.NameExpr && table.NameText() is { } library && _emmyrc.LoadStandardLibrary && StdLib.IsLibrary(library) && VisibleDeclaration(table) == null &&
-			IndexKey(expr) is string memberName && StdLib.FindMember(library, memberName, _emmyrc.RuntimeVersion) is { } builtinMember)
+		if (table.SyntaxKind == LuaSyntaxKind.NameExpr && table.NameText() is { } library && _analyzerConfig.LoadStandardLibrary && StdLib.IsLibrary(library) && VisibleDeclaration(table) == null &&
+			IndexKey(expr) is string memberName && StdLib.FindMember(library, memberName, _analyzerConfig.RuntimeVersion) is { } builtinMember)
 
 		{
 			return builtinMember;
@@ -2420,8 +2420,8 @@ public sealed partial class SemanticBuilder
 			return projected;
 		}
 
-		if (_emmyrc.LoadStandardLibrary && (tableType.Equals(LuaType.String) || tableType is LiteralType { Value: string, }) &&
-			IndexKey(expr) is string stringKey && StdLib.FindMember("string", stringKey, _emmyrc.RuntimeVersion) is { } stringMethod)
+		if (_analyzerConfig.LoadStandardLibrary && (tableType.Equals(LuaType.String) || tableType is LiteralType { Value: string, }) &&
+			IndexKey(expr) is string stringKey && StdLib.FindMember("string", stringKey, _analyzerConfig.RuntimeVersion) is { } stringMethod)
 
 		{
 			return stringMethod;
@@ -2541,7 +2541,7 @@ public sealed partial class SemanticBuilder
 						TypeCheck.IsAssignable(map.Args[0], LuaType.String) => map.Args[1],
 					ObjectType objType => objType.Fields.FirstOrDefault(f => f.Name == nameKey)?.ValueType,
 					NamedType or GenericType => ClassMembers.Resolve(type, n => _globals?.FindClass(n) ?? _classByName.GetValueOrDefault(n), FindTypeAlias)
-															.FirstOrDefault(f => f.Name == nameKey)?.Type ?? (_emmyrc.LoadStandardLibrary ? StdLib.FindMember(ClassMembers.Name(type), nameKey, _emmyrc.RuntimeVersion) : null),
+															.FirstOrDefault(f => f.Name == nameKey)?.Type ?? (_analyzerConfig.LoadStandardLibrary ? StdLib.FindMember(ClassMembers.Name(type), nameKey, _analyzerConfig.RuntimeVersion) : null),
 					_ => null,
 				};
 				if (value != null)
@@ -2693,7 +2693,7 @@ public sealed partial class SemanticBuilder
 
 		if (tableType is NamedType named)
 		{
-			var std = _emmyrc.LoadStandardLibrary ? StdLib.FindMember(named.Name, field, _emmyrc.RuntimeVersion) : null;
+			var std = _analyzerConfig.LoadStandardLibrary ? StdLib.FindMember(named.Name, field, _analyzerConfig.RuntimeVersion) : null;
 			if (std is not null)
 			{
 				return std;
@@ -3461,12 +3461,12 @@ public sealed partial class SemanticBuilder
 				continue;
 			}
 
-			if (_globals?.FindValue(name) != null || IsBuiltin(name) || (_emmyrc.LoadStandardLibrary && StdLib.IsLibrary(name, _emmyrc.RuntimeVersion)) || _emmyrc.IsGlobal(name))
+			if (_globals?.FindValue(name) != null || IsBuiltin(name) || (_analyzerConfig.LoadStandardLibrary && StdLib.IsLibrary(name, _analyzerConfig.RuntimeVersion)) || _analyzerConfig.IsGlobal(name))
 			{
 				continue;
 			}
 
-			if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.UndefinedGlobal))
+			if (!_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.UndefinedGlobal))
 			{
 				continue;
 			}
@@ -3651,7 +3651,7 @@ public sealed partial class SemanticBuilder
 					ReportIssue(DiagnosticCode.DiscardReturns, target.Range, reason);
 				}
 
-				if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.AwaitInSync))
+				if (!_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.AwaitInSync))
 				{
 					continue;
 				}
@@ -3716,7 +3716,7 @@ public sealed partial class SemanticBuilder
 
 	private void CheckAssign(SyntaxNode node, Scope scope)
 	{
-		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.AssignTypeMismatch))
+		if (!_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.AssignTypeMismatch))
 		{
 			return;
 		}
@@ -3768,7 +3768,7 @@ public sealed partial class SemanticBuilder
 
 	private void CheckLocalAssign(SyntaxNode node, Scope scope)
 	{
-		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.AssignTypeMismatch))
+		if (!_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.AssignTypeMismatch))
 		{
 			return;
 		}
@@ -3933,6 +3933,6 @@ public sealed partial class SemanticBuilder
 
 	private bool IsBuiltin(string name)
 	{
-		return _emmyrc.LoadStandardLibrary && StdLib.FindGlobal(name, _emmyrc.RuntimeVersion) != null || name is "true" or "false" or "nil";
+		return _analyzerConfig.LoadStandardLibrary && StdLib.FindGlobal(name, _analyzerConfig.RuntimeVersion) != null || name is "true" or "false" or "nil";
 	}
 }

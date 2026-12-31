@@ -131,7 +131,7 @@ public partial class RequestPumpTests : IDisposable
     public void SourceEncoding(string name,int page)
     {
         var config=LuaAnalyzer.Analysis.ProjectConfig.Parse("{\"workspace.encoding\":\""+name+"\"}");
-        var ws=new LuaAnalyzer.Analysis.Workspace(emmyrc:config);
+        var ws=new LuaAnalyzer.Analysis.Workspace(analyzerConfig:config);
         const string text="-- 中文注释\nreturn '你好'";
         var encoding=page==65001 ? new UTF8Encoding(name=="gbk") : page==1200 ? new UnicodeEncoding(false,false) : CodePagesEncodingProvider.Instance.GetEncoding(page);
         var path=Path.Combine(root.FullName,"encoded.lua");

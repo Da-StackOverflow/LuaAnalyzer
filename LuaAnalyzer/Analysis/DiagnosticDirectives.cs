@@ -8,7 +8,7 @@ public sealed partial class SemanticBuilder
 {
 	private readonly List<(int Start, int End, HashSet<string> Codes)> _suppressions = [];
 
-	private Emmyrc ReadDiagnosticDirectives(Emmyrc config)
+	private AnalyzerConfig ReadDiagnosticDirectives(AnalyzerConfig config)
 	{
 		var       enabled  = new HashSet<string>(StringComparer.Ordinal);
 		var       disabled = new HashSet<string>(StringComparer.Ordinal);

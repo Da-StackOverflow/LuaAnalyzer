@@ -827,7 +827,7 @@ public sealed partial class SemanticBuilder
 			}
 		}
 
-		if (node.SyntaxKind == IndexExpr && _emmyrc.IndexHint && _emmyrc.HintsEnabled)
+		if (node.SyntaxKind == IndexExpr && _analyzerConfig.IndexHint && _analyzerConfig.HintsEnabled)
 
 		{
 			RecordIndexHint(node, state);
@@ -953,7 +953,7 @@ public sealed partial class SemanticBuilder
 	private void RefineSingle(SyntaxNode cond, State state, bool truth)
 	{
 		var parts = Operands(cond).ToArray();
-		if (_emmyrc.StrictArrayIndex && cond.SyntaxKind == BinaryExpr && parts.Length == 2)
+		if (_analyzerConfig.StrictArrayIndex && cond.SyntaxKind == BinaryExpr && parts.Length == 2)
 		{
 			var reversed = parts[1].SyntaxKind == UnaryExpr;
 			var length   = parts[reversed ? 1 : 0];
@@ -994,7 +994,7 @@ public sealed partial class SemanticBuilder
 			var declared = callable.SyntaxKind == IndexExpr && Operands(callable).FirstOrDefault() is { } source && IndexKey(callable) is string methodName
 				? ClassMembers.Resolve(BranchValue(source, state), n => _globals?.FindClass(n) ?? _classByName.GetValueOrDefault(n), FindTypeAlias).FirstOrDefault(f => f.Name == methodName)?.Type
 				: null;
-			if (ReferenceEquals(fn, StdLib.FindGlobal("rawget", _emmyrc.RuntimeVersion)) ||
+			if (ReferenceEquals(fn, StdLib.FindGlobal("rawget", _analyzerConfig.RuntimeVersion)) ||
 				((declared ?? fn) is FunctionType signature && (signature.DeclaredReturns.FirstOrDefault() is GenericType { Base: NamedType { Name: "std.RawGet", }, } ||
 					(signature.DeclaredReturns.FirstOrDefault() is IndexedType { Index: LiteralType { Value: string literalKey, }, } access && literalKey == fieldName &&
 						access.Target.Equals(BranchValue(receiver, state))))))
@@ -1575,7 +1575,7 @@ public sealed partial class SemanticBuilder
 
 					if (ownerExpr?.SyntaxKind == NameExpr && VisibleDeclaration(ownerExpr) is { Kind: SymbolKind.Local, } local &&
 						Initializer(local)?.SyntaxKind == TableEmptyExpr && local.Type.Equals(LuaType.Table) &&
-						(groupedOwner || (_emmyrc.LoadStandardLibrary && StdLib.IsLibrary(local.Name))))
+						(groupedOwner || (_analyzerConfig.LoadStandardLibrary && StdLib.IsLibrary(local.Name))))
 
 					{
 						state.MemberCasts[id] = new LiteralType(literal);

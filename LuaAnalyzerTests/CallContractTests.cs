@@ -15,19 +15,19 @@ public class CallContractTests
     public void Contracts(string body,int asyncCount,int discarded)
     {
         var code="---@async\n---@nodiscard check result\n---@return integer\nlocal function fetch() return 1 end\n"+body;
-        var model=SemanticModel.Analyze(code,emmyrc:new Emmyrc());
+        var model=SemanticModel.Analyze(code,analyzerConfig:new AnalyzerConfig());
         Assert.Equal(asyncCount,model.Diagnostics.Count(d=>d.Code=="await-in-sync"));
         var hits=model.Diagnostics.Where(d=>d.Code=="discard-returns").ToArray();
         Assert.Equal(discarded,hits.Length);
         Assert.All(hits,d=>Assert.Equal("check result",d.Message));
-        var muted=SemanticModel.Analyze(code,emmyrc:new Emmyrc { DisabledDiagnostics=new HashSet<string>{"await-in-sync","discard-returns"} });
+        var muted=SemanticModel.Analyze(code,analyzerConfig:new AnalyzerConfig { DisabledDiagnostics=new HashSet<string>{"await-in-sync","discard-returns"} });
         Assert.DoesNotContain(muted.Diagnostics,d=>d.Code is "await-in-sync" or "discard-returns");
     }
 
     [Fact]
     public void ImportedFunction()
     {
-        var ws=new Workspace(["/proj"],emmyrc:new Emmyrc());
+        var ws=new Workspace(["/proj"],analyzerConfig:new AnalyzerConfig());
         var main=ws.AddFile("/proj/main.lua","local f=require('api'); f()");
         ws.AddFile("/proj/api.lua","---@async\n---@nodiscard\nlocal function f() return 1 end\nreturn f");
         ws.Analyze();

@@ -88,7 +88,7 @@ public class MaintenanceCommandTests
     [InlineData(DiagnosticReport.Format.Sarif)]
     public void Reports(DiagnosticReport.Format format)
     {
-        var model=SemanticModel.Analyze("missing()",emmyrc:new Emmyrc());
+        var model=SemanticModel.Analyze("missing()",analyzerConfig:new AnalyzerConfig());
         var writer=new StringWriter();
         DiagnosticReport.Write([("demo.lua",model)],writer,format,chinese:true);
         var result=writer.ToString();

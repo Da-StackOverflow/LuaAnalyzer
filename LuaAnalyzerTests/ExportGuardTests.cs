@@ -6,7 +6,7 @@ public sealed class ExportGuardTests
     static LuaType Export(string source)
     {
         var root=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
-        var ws=new Workspace([root],emmyrc:ProjectConfig.Parse("{}"));
+        var ws=new Workspace([root],analyzerConfig:ProjectConfig.Parse("{}"));
         ws.AddFile(Path.Combine(root,"provider.lua"),source);
         var use=ws.AddFile(Path.Combine(root,"use.lua"),"local result=Published");
         ws.Analyze();

@@ -16,7 +16,7 @@ public class DeprecatedDiagnosticTests
     [InlineData("local old=1\nreturn old", null)]
     public void OnlyReferences(string code, string expected)
     {
-        var model = SemanticModel.Analyze(code, emmyrc: new Emmyrc());
+        var model = SemanticModel.Analyze(code, analyzerConfig: new AnalyzerConfig());
         var hits = model.Diagnostics.Where(d => d.Code == "deprecated").ToArray();
         if (expected == null) Assert.Empty(hits);
         else
@@ -31,7 +31,7 @@ public class DeprecatedDiagnosticTests
     [Fact]
     public void KeepsMessage()
     {
-        var model = SemanticModel.Analyze("---@deprecated use newApi instead\nlocal old=1\nreturn old", emmyrc: new Emmyrc());
+        var model = SemanticModel.Analyze("---@deprecated use newApi instead\nlocal old=1\nreturn old", analyzerConfig: new AnalyzerConfig());
         Assert.Equal("use newApi instead", Assert.Single(model.Diagnostics, d => d.Code == "deprecated").Message);
     }
 }

@@ -312,7 +312,7 @@ if (dumpSemantic)
 {
 	if (workspaceRoot is not null)
 	{
-		var settings = ProjectConfig.Load(workspaceRoot) ?? Emmyrc.Default;
+		var settings = ProjectConfig.Load(workspaceRoot) ?? AnalyzerConfig.Default;
 		var ws       = Workspace.OpenProject(workspaceRoot, loadStd is { } enabledStd ? settings.WithStandardLibrary(enabledStd) : settings);
 		ws.Analyze();
 		if (workspaceJson)

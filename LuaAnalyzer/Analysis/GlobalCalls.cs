@@ -24,8 +24,8 @@ public sealed partial class SemanticBuilder
 		}
 
 		var args     = slots[prefix..];
-		var extended = ReferenceEquals(target, StdLib.FindGlobal("xpcall", _emmyrc.RuntimeVersion));
-		if (depth < 32 && (extended || ReferenceEquals(target, StdLib.FindGlobal("pcall", _emmyrc.RuntimeVersion))))
+		var extended = ReferenceEquals(target, StdLib.FindGlobal("xpcall", _analyzerConfig.RuntimeVersion));
+		if (depth < 32 && (extended || ReferenceEquals(target, StdLib.FindGlobal("pcall", _analyzerConfig.RuntimeVersion))))
 		{
 			var skip = extended ? 2 : 1;
 			if (ProtectedCallback(args, skip, open, report, depth + 1) is { } nested)
@@ -124,8 +124,8 @@ public sealed partial class SemanticBuilder
 			return;
 		}
 
-		var extended = ReferenceEquals(fn, StdLib.FindGlobal("xpcall", _emmyrc.RuntimeVersion));
-		if (!extended && !ReferenceEquals(fn, StdLib.FindGlobal("pcall", _emmyrc.RuntimeVersion)))
+		var extended = ReferenceEquals(fn, StdLib.FindGlobal("xpcall", _analyzerConfig.RuntimeVersion));
+		if (!extended && !ReferenceEquals(fn, StdLib.FindGlobal("pcall", _analyzerConfig.RuntimeVersion)))
 		{
 			return;
 		}
@@ -173,7 +173,7 @@ public sealed partial class SemanticBuilder
 	{
 		bool Is(string name)
 		{
-			return ReferenceEquals(fn, StdLib.FindGlobal(name, _emmyrc.RuntimeVersion));
+			return ReferenceEquals(fn, StdLib.FindGlobal(name, _analyzerConfig.RuntimeVersion));
 		}
 
 		bool select = Is("select"), extended = Is("xpcall");

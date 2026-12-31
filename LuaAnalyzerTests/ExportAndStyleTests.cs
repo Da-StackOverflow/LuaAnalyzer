@@ -21,7 +21,7 @@ public class ExportAndStyleTests
     [InlineData("local t={x=1} do local a=t.x end print(t.x)","preferred-local-alias",0)]
     public void Style(string src,string code,int count)
     {
-        Assert.Equal(count,SemanticModel.Analyze(src,emmyrc:new Emmyrc()).Diagnostics.Count(d=>d.Code==code));
+        Assert.Equal(count,SemanticModel.Analyze(src,analyzerConfig:new AnalyzerConfig()).Diagnostics.Count(d=>d.Code==code));
         Assert.DoesNotContain(SemanticModel.Analyze(src).Diagnostics,d=>d.Code==code);
     }
 
@@ -32,7 +32,7 @@ public class ExportAndStyleTests
     [InlineData("return {[key]=1}",0)]
     public void DirectTable(string source,int count)
     {
-        var ws = new Workspace(["/proj"], emmyrc:new Emmyrc());
+        var ws = new Workspace(["/proj"], analyzerConfig:new AnalyzerConfig());
         ws.AddFile("/proj/sub.lua",source);
         var file = ws.AddFile("/proj/main.lua","local v=require('sub').x");
         ws.Analyze();
@@ -53,7 +53,7 @@ public class ExportAndStyleTests
     [InlineData("local x=m.added",0,0)]
     public void Export(string body,int reads,int writes)
     {
-        var ws=new Workspace(["/proj"],emmyrc:new Emmyrc());
+        var ws=new Workspace(["/proj"],analyzerConfig:new AnalyzerConfig());
         var main=ws.AddFile("/proj/main.lua","local m=require('m')\n"+body);
         var mod=ws.AddFile("/proj/m.lua","local M={value=1}\nM.added=2\nfunction M.run() end\nlocal x=M.nope\nreturn M");
         ws.Analyze();

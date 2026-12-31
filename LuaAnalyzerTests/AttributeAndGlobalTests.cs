@@ -13,7 +13,7 @@ public class AttributeAndGlobalTests
     [InlineData("local f=function() x=1 end",1)]
     public void Globals(string source,int count)
     {
-        var m=SemanticModel.Analyze(source,emmyrc:new Emmyrc());
+        var m=SemanticModel.Analyze(source,analyzerConfig:new AnalyzerConfig());
         Assert.Equal(count,m.Diagnostics.Count(d=>d.Code=="global-in-non-module"));
         Assert.DoesNotContain(m.RootScope.Symbols,s=>s.Name=="other");
     }
@@ -38,7 +38,7 @@ public class AttributeAndGlobalTests
     [InlineData("Other(1)",null)]
     public void Attributes(string use,string code)
     {
-        var ws=new Workspace(["/proj"],emmyrc:new Emmyrc());
+        var ws=new Workspace(["/proj"],analyzerConfig:new AnalyzerConfig());
         ws.AddFile("/proj/defs.lua","---@class Mark: Attribute\n---@overload fun(id: integer, msg?: string)\n---@overload fun(text: string)\nlocal M={}\n---@class Empty: Attribute\nlocal E={}\n---@class Other\nlocal O={}\n---@class Many: Empty\n---@overload fun(...: string)\nlocal V={}\nshared=1");
         var file=ws.AddFile("/proj/app.lua",$"---@[{use}]\nlocal function f() shared=2 end");
         ws.Analyze();

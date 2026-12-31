@@ -737,7 +737,7 @@ public sealed partial class SemanticBuilder
 
 	private void RecordCdef(SyntaxNode call)
 	{
-		if (!StdLib.IsLibrary("jit", _emmyrc.RuntimeVersion) || call.FirstChild(CallArgList) is not { } args ||
+		if (!StdLib.IsLibrary("jit", _analyzerConfig.RuntimeVersion) || call.FirstChild(CallArgList) is not { } args ||
 			Operands(call).FirstOrDefault() is not { } callee)
 		{
 			return;

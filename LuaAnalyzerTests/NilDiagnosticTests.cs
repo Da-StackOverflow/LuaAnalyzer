@@ -21,7 +21,7 @@ public class NilDiagnosticTests
     public void Check(string type, string body, int count)
     {
         var source = $"---@type {type}\nlocal x=get()\n{body}";
-        var model = SemanticModel.Analyze(source, emmyrc: new Emmyrc());
+        var model = SemanticModel.Analyze(source, analyzerConfig: new AnalyzerConfig());
         var hits = model.Diagnostics.Where(d => d.Code == "need-check-nil").ToArray();
         Assert.Equal(count, hits.Length);
         Assert.All(hits, d => Assert.Equal("x", source[d.Range.Start..d.Range.End].Trim()));

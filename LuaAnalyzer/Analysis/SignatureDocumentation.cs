@@ -25,7 +25,7 @@ public sealed partial class SemanticBuilder
 			var global = owner.SyntaxKind == GlobalStat || (target.SyntaxKind == NameExpr &&
 				VisibleDeclaration(target)?.Kind is not (SymbolKind.Local or SymbolKind.Param));
 			var code = global ? DiagnosticCode.MissingGlobalDoc : DiagnosticCode.IncompleteSignatureDoc;
-			if (!_emmyrc.IsDiagnosticEnabled(code))
+			if (!_analyzerConfig.IsDiagnosticEnabled(code))
 			{
 				continue;
 			}

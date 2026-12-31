@@ -9,7 +9,7 @@ public class LibraryVersionTests
     [InlineData(LuaLanguageLevel.Lua55,false)]
     public void Lax(LuaLanguageLevel version,bool extra)
     {
-        var model=SemanticModel.Analyze("local r=utf8.codepoint('s',1,1,true)",emmyrc:new Emmyrc{RuntimeVersion=version});
+        var model=SemanticModel.Analyze("local r=utf8.codepoint('s',1,1,true)",analyzerConfig:new AnalyzerConfig{RuntimeVersion=version});
         Assert.Equal(extra,model.Diagnostics.Any(d=>d.Code=="redundant-parameter"));
     }
     [Fact]
@@ -41,7 +41,7 @@ public class LibraryVersionTests
     [InlineData(LuaLanguageLevel.Lua53,"math.ult(1,2)","boolean")]
     public void Result(LuaLanguageLevel version,string expression,string expected)
     {
-        var model=SemanticModel.Analyze("local r="+expression,emmyrc:new Emmyrc{RuntimeVersion=version});
+        var model=SemanticModel.Analyze("local r="+expression,analyzerConfig:new AnalyzerConfig{RuntimeVersion=version});
         Assert.Equal(expected,model.FindSymbol("r").Type.DisplayName);
     }
 }

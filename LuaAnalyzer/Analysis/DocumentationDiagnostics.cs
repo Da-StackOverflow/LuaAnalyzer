@@ -27,7 +27,7 @@ public sealed partial class SemanticBuilder
 				switch (tag.SyntaxKind)
 				{
 					case DocTagOther when tag.FirstToken(TkTagOther) is { } token:
-						if (!_emmyrc.KnownTags.Contains(token.Text))
+						if (!_analyzerConfig.KnownTags.Contains(token.Text))
 
 						{
 							ReportIssue(DiagnosticCode.UnknownDocTag, token.Range, $"Unknown doc tag: '{token.Text}'.");
@@ -100,7 +100,7 @@ public sealed partial class SemanticBuilder
 			}
 		}
 
-		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.ReadOnly))
+		if (!_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.ReadOnly))
 		{
 			return;
 		}

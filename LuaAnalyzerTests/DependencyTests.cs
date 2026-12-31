@@ -10,7 +10,7 @@ public class DependencyTests
     [InlineData("local name='dynamic' local x=require(name,'missing')")]
     public void NonImportsDoNotCreateEdges(string source)
     {
-        var ws = new Workspace(["/proj"], emmyrc: new Emmyrc());
+        var ws = new Workspace(["/proj"], analyzerConfig: new AnalyzerConfig());
         var use = ws.AddFile("/proj/use.lua", source);
         ws.Analyze();
         var before = use.Model;
@@ -27,7 +27,7 @@ public class DependencyTests
     [InlineData("require([[pkg.data]])")]
     public void MissingImportAppearsAndDisappears(string call)
     {
-        var ws = new Workspace(["/proj"], emmyrc: new Emmyrc());
+        var ws = new Workspace(["/proj"], analyzerConfig: new AnalyzerConfig());
         var use = ws.AddFile("/proj/use.lua", "local m=" + call + " local x=m.x");
         ws.Analyze();
         Assert.Contains(use.Model.Diagnostics, d => d.Code == "unresolved-require");
@@ -44,7 +44,7 @@ public class DependencyTests
     [Fact]
     public void BatchUpdateKeepsIndependentModelsAndReplacesDiagnostics()
     {
-        var ws = new Workspace(["/proj"], emmyrc: new Emmyrc());
+        var ws = new Workspace(["/proj"], analyzerConfig: new AnalyzerConfig());
         var stable = ws.AddFile("/proj/stable.lua", "return 1");
         var use = ws.AddFile("/proj/use.lua", "local a=require('a') local b=require('b') local x=a.x local y=b.y");
         ws.AddFile("/proj/a.lua", "return {x=1}");
@@ -75,7 +75,7 @@ public class DependencyTests
     [InlineData(true)]
     public void DynamicLoaderUsesCurrentProvider(bool strict)
     {
-        var ws = new Workspace(["/proj"], emmyrc: new Emmyrc { StrictRequirePath = strict });
+        var ws = new Workspace(["/proj"], analyzerConfig: new AnalyzerConfig { StrictRequirePath = strict });
         ws.AddFile("/proj/setup.lua", "Hub={} setmetatable(Hub,{__index=function(t,k) return require(k) end})");
         ws.AddFile("/proj/a/Data.lua", "return {x=42}");
         var use = ws.AddFile("/proj/use.lua", "local m=Hub.Data local x=m.x");
@@ -140,7 +140,7 @@ public class DependencyTests
     [InlineData("import 'a'")]
     public void ConfiguredLoaderParticipatesInInvalidation(string load)
     {
-        var ws = new Workspace(["/proj"], emmyrc: new Emmyrc { RequireLikeFunction = ["import"] });
+        var ws = new Workspace(["/proj"], analyzerConfig: new AnalyzerConfig { RequireLikeFunction = ["import"] });
         var main = ws.AddFile("/proj/use.lua", "local m=" + load + " local x=m.x");
         ws.AddFile("/proj/a.lua", "return {x=1}");
         ws.Analyze();
@@ -153,7 +153,7 @@ public class DependencyTests
     [Fact]
     public void ReexportsRefreshAndPreserveOtherDiagnostics()
     {
-        var ws = new Workspace(["/proj"], emmyrc: new Emmyrc());
+        var ws = new Workspace(["/proj"], analyzerConfig: new AnalyzerConfig());
         var main = ws.AddFile("/proj/main.lua", "local a=require('middle');local r=a.value");
         ws.AddFile("/proj/middle.lua", "return require('data')");
         ws.AddFile("/proj/other.lua", "require('missing')");
@@ -168,7 +168,7 @@ public class DependencyTests
     [Fact]
     public void ImportedFunctionChecksArguments()
     {
-        var ws = new Workspace(["/proj"], emmyrc: new Emmyrc());
+        var ws = new Workspace(["/proj"], analyzerConfig: new AnalyzerConfig());
         var main=ws.AddFile("/proj/main.lua","local f=require('fn');local r=f(1)");
         ws.AddFile("/proj/fn.lua","---@param s string\n---@return integer\nlocal function f(s) return 1 end\nreturn f");
         ws.Analyze();

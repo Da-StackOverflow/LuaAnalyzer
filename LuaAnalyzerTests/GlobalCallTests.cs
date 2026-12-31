@@ -17,7 +17,7 @@ public class GlobalCallTests
     [InlineData("local ok,x,r=xpcall(math.modf,os.tmpname,1.5)", "number?")]
     public void Slots(string src, string expected)
     {
-        var model = SemanticModel.Analyze(src, emmyrc: new Emmyrc());
+        var model = SemanticModel.Analyze(src, analyzerConfig: new AnalyzerConfig());
         Assert.Equal(expected, model.FindSymbol("r").Type.DisplayName);
         Assert.DoesNotContain(model.Diagnostics, d => d.Code is "missing-parameter" or "redundant-parameter" or "param-type-mismatch");
     }
@@ -28,5 +28,5 @@ public class GlobalCallTests
     [InlineData("pcall(math.modf,false)", "param-type-mismatch")]
     [InlineData("pcall(math.modf)", "missing-parameter")]
     [InlineData("xpcall(math.modf,false,1)", "param-type-mismatch")]
-    public void Invalid(string src, string code) => Assert.Contains(SemanticModel.Analyze(src, emmyrc: new Emmyrc()).Diagnostics, d => d.Code == code);
+    public void Invalid(string src, string code) => Assert.Contains(SemanticModel.Analyze(src, analyzerConfig: new AnalyzerConfig()).Diagnostics, d => d.Code == code);
 }

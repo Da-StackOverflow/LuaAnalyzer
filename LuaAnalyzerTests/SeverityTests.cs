@@ -23,14 +23,14 @@ public class SeverityTests
     [InlineData("redefined-local",4)]
     [InlineData("param-type-mismatch",2)]
     [InlineData("custom-error",2)]
-    public void Levels(string code,int expected) => Assert.Equal(expected,(int)Emmyrc.Default.GetSeverity(code));
+    public void Levels(string code,int expected) => Assert.Equal(expected,(int)AnalyzerConfig.Default.GetSeverity(code));
 
     [Fact]
     public void Versions()
     {
-        var old = Emmyrc.AnalyzerDefaults(LuaLanguageLevel.Lua54);
+        var old = AnalyzerConfig.AnalyzerDefaults(LuaLanguageLevel.Lua54);
         Assert.False(old.IsDiagnosticEnabled("iter-variable-reassign"));
-        Assert.True(Emmyrc.AnalyzerDefaults(LuaLanguageLevel.Lua55).IsDiagnosticEnabled("iter-variable-reassign"));
+        Assert.True(AnalyzerConfig.AnalyzerDefaults(LuaLanguageLevel.Lua55).IsDiagnosticEnabled("iter-variable-reassign"));
         Assert.True(old.IsDiagnosticEnabled("undefined-global"));
         Assert.False(old.IsDiagnosticEnabled("unknown-doc-tag"));
     }
@@ -38,8 +38,8 @@ public class SeverityTests
     [Fact]
     public void OverrideSurvivesFileEnable()
     {
-        var config = new Emmyrc { DisabledDiagnostics = new HashSet<string>{"unused"}, Severities = new Dictionary<string, DiagnosticSeverity>{{"unused", DiagnosticSeverity.Information}} };
-        var model = SemanticModel.Analyze("---@diagnostic enable: unused\nlocal x=1",emmyrc:config);
+        var config = new AnalyzerConfig { DisabledDiagnostics = new HashSet<string>{"unused"}, Severities = new Dictionary<string, DiagnosticSeverity>{{"unused", DiagnosticSeverity.Information}} };
+        var model = SemanticModel.Analyze("---@diagnostic enable: unused\nlocal x=1",analyzerConfig:config);
         Assert.Equal(3,(int)Assert.Single(model.Diagnostics,d=>d.Code=="unused").Severity);
         Assert.False(config.IsDiagnosticEnabled("unused"));
     }

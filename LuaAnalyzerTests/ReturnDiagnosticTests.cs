@@ -31,10 +31,10 @@ public class ReturnDiagnosticTests
     public void ReturnContract(string types, string body, string expected)
     {
         var source = Pair + $"---@return {types}\nlocal function f(...) {body} end";
-        string[] Check(Emmyrc config) => SemanticModel.Analyze(source, emmyrc: config).Diagnostics
+        string[] Check(AnalyzerConfig config) => SemanticModel.Analyze(source, analyzerConfig: config).Diagnostics
             .Where(d => d.Code is "missing-return" or "return-type-mismatch" or "missing-return-value" or "redundant-return-value")
             .Select(d => d.Code).ToArray();
-        Assert.Equal(expected == null ? Array.Empty<string>() : new[] { expected }, Check(new Emmyrc()));
-        if (expected != null) Assert.Empty(Check(new Emmyrc { DisabledDiagnostics = new HashSet<string> { expected } }));
+        Assert.Equal(expected == null ? Array.Empty<string>() : new[] { expected }, Check(new AnalyzerConfig()));
+        if (expected != null) Assert.Empty(Check(new AnalyzerConfig { DisabledDiagnostics = new HashSet<string> { expected } }));
     }
 }

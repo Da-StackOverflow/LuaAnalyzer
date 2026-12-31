@@ -4,7 +4,7 @@ namespace LuaAnalyzer.Tests;
 public class FfiNavigationTests
 {
     private const string Prefix = "local f=require('ffi')\nf.cdef[=[/* 中文𐐀 value */ typedef struct Item {\r\n double x, value; struct Item *next; int (*read)(int); } Entry; typedef struct {int value;} Other; Entry *make(void); enum Mode { LOW, HIGH };]=]\n";
-    private static LanguageService Service() => new(new Workspace(emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit}));
+    private static LanguageService Service() => new(new Workspace(analyzerConfig:new AnalyzerConfig {RuntimeVersion=LuaLanguageLevel.LuaJit}));
     [Theory]
     [InlineData("f.new('Entry').value","value",", value",2)]
     [InlineData("f.cast('Entry*',0).next.value","value",", value",2)]
@@ -90,7 +90,7 @@ public class FfiNavigationTests
     public void EscapedDeclaration(string gap,string field)
     {
         var text="local f=require('ffi') f.cdef('typedef struct {"+gap+"double "+field+";} Data;') local r=f.new('D\\x61ta').value";
-        var model=SemanticModel.Analyze(text,emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit});
+        var model=SemanticModel.Analyze(text,analyzerConfig:new AnalyzerConfig {RuntimeVersion=LuaLanguageLevel.LuaJit});
         Assert.Equal("number",model.FindSymbol("r").Type.DisplayName);
         var service=Service();
         int pos=text.LastIndexOf("value",StringComparison.Ordinal);
@@ -143,7 +143,7 @@ public class FfiNavigationTests
     public void EscapedKey(string spelling)
     {
         var text=Prefix+"local r=f.new('Entry')['"+spelling+"']";
-        var model=SemanticModel.Analyze(text,emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit});
+        var model=SemanticModel.Analyze(text,analyzerConfig:new AnalyzerConfig {RuntimeVersion=LuaLanguageLevel.LuaJit});
         Assert.Equal("number",model.FindSymbol("r").Type.DisplayName);
         var edit=Service().RenameInText(text,text.LastIndexOf(spelling,StringComparison.Ordinal)+1,"cost","a.lua");
         Assert.NotNull(edit);

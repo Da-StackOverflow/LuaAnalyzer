@@ -185,9 +185,9 @@ public static partial class ApiDocumentation
 		return a.Name + (a.Generics.Count == 0 ? "" : "<" + string.Join(", ", a.Generics) + ">");
 	}
 
-	public static string Json(IEnumerable<(string Module, SemanticModel Model)> documents, IReadOnlyDictionary<SemanticModel, string> files = null, Emmyrc config = null, bool upstream = false, bool site = false)
+	public static string Json(IEnumerable<(string Module, SemanticModel Model)> documents, IReadOnlyDictionary<SemanticModel, string> files = null, AnalyzerConfig config = null, bool upstream = false, bool site = false)
 	{
-		config ??= Emmyrc.Default;
+		config ??= AnalyzerConfig.Default;
 		var modules = new List<object>();
 		var types   = new List<object>();
 		var globals = new List<object>();

@@ -396,7 +396,7 @@ public class GenericInferenceTests
     [InlineData("id(1)","integer",0)]
     public void ExplicitIsolation(string expr,string result,int errors)
     {
-        var m=SemanticModel.Analyze(Id+"local a=id--[[@<string>]]('s')\nlocal r="+expr,emmyrc:new Emmyrc());
+        var m=SemanticModel.Analyze(Id+"local a=id--[[@<string>]]('s')\nlocal r="+expr,analyzerConfig:new AnalyzerConfig());
         Assert.Equal(result,m.FindSymbol("r").Type.DisplayName);
         Assert.Equal(errors,m.Diagnostics.Count(d=>d.Code=="param-type-mismatch"));
     }
@@ -452,7 +452,7 @@ public class GenericInferenceTests
     [InlineData("id(1.5)", "number")]
     public void IndependentCalls(string arg,string expected)
     {
-        var m = SemanticModel.Analyze(Id + $"local a=id('x')\nlocal b=id({arg})", emmyrc:new Emmyrc());
+        var m = SemanticModel.Analyze(Id + $"local a=id('x')\nlocal b=id({arg})", analyzerConfig:new AnalyzerConfig());
         Assert.Equal("string",m.FindSymbol("a").Type.DisplayName);
         Assert.Equal(expected,m.FindSymbol("b").Type.DisplayName);
         Assert.DoesNotContain(m.Diagnostics,d=>d.Code is "param-type-mismatch" or "return-type-mismatch");
@@ -465,7 +465,7 @@ public class GenericInferenceTests
         var src=Id.Replace("generic T","generic T: number")+$"local a=id({arg})";
         var m=SemanticModel.Analyze(src);
         Assert.Equal(count,m.Diagnostics.Count(d=>d.Code=="generic-constraint-mismatch"));
-        Assert.DoesNotContain(SemanticModel.Analyze(src,emmyrc:new Emmyrc { DisabledDiagnostics=new HashSet<string>{"generic-constraint-mismatch"} }).Diagnostics,d=>d.Code=="generic-constraint-mismatch");
+        Assert.DoesNotContain(SemanticModel.Analyze(src,analyzerConfig:new AnalyzerConfig { DisabledDiagnostics=new HashSet<string>{"generic-constraint-mismatch"} }).Diagnostics,d=>d.Code=="generic-constraint-mismatch");
     }
     [Theory]
     [InlineData("T[]","string[]","T","string")]

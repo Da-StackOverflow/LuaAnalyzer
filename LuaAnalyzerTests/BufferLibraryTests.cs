@@ -16,7 +16,7 @@ public class BufferLibraryTests
     [InlineData("local r=m.encode({x=42})", "string")]
     public void Results(string code, string type)
     {
-        var m = SemanticModel.Analyze(Prefix + code, emmyrc: new Emmyrc { RuntimeVersion = LuaLanguageLevel.LuaJit });
+        var m = SemanticModel.Analyze(Prefix + code, analyzerConfig: new AnalyzerConfig { RuntimeVersion = LuaLanguageLevel.LuaJit });
         Assert.Equal(type, m.FindSymbol("r").Type.DisplayName);
         Assert.DoesNotContain(m.Diagnostics, d => d.Code is "missing-parameter" or "redundant-parameter" or "param-type-mismatch" or "undefined-field");
     }
@@ -25,7 +25,7 @@ public class BufferLibraryTests
     [InlineData(LuaLanguageLevel.Lua54, 0)]
     public void Completion(LuaLanguageLevel version, int count)
     {
-        var service = new LanguageService(new Workspace(emmyrc: new Emmyrc { RuntimeVersion = version }));
+        var service = new LanguageService(new Workspace(analyzerConfig: new AnalyzerConfig { RuntimeVersion = version }));
         var text = Prefix + "b:";
         Assert.Equal(count, service.CompleteInText(text, text.Length).Select(x => x.Label).Distinct().Count());
     }

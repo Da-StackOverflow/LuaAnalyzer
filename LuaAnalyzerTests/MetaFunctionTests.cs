@@ -20,7 +20,7 @@ public class MetaFunctionTests
     {
         var config=ProjectConfig.Parse("{\"runtime.nonstandardSymbol\":[\"+=\"]}");
         var text="local p=setmetatable({x=1},{__add=function(a,b) "+body+" end}) local b={x='s'} "+action+" local r="+read;
-        Assert.Equal(expected,SemanticModel.Analyze(text,emmyrc:config).FindSymbol("r").Type.DisplayName);
+        Assert.Equal(expected,SemanticModel.Analyze(text,analyzerConfig:config).FindSymbol("r").Type.DisplayName);
     }
 
     [Theory]
@@ -44,7 +44,7 @@ public class MetaFunctionTests
     {
         var config=ProjectConfig.Parse("{\"runtime.nonstandardSymbol\":[\"+=\"]}");
         var text="local p=setmetatable({},{__add=function(a,b) return b end}) local b=setmetatable({x=1},{__add=function(a,b) return a end}) "+action+" local r="+read;
-        Assert.Equal("true",SemanticModel.Analyze(text,emmyrc:config).FindSymbol("r").Type.DisplayName);
+        Assert.Equal("true",SemanticModel.Analyze(text,analyzerConfig:config).FindSymbol("r").Type.DisplayName);
     }
 
     [Theory]

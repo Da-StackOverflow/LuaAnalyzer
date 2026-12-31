@@ -134,8 +134,8 @@ public class LanguageServiceTests
 
     private static LanguageService NewService()
     {
-        var emmyrc = new Emmyrc { DisabledDiagnostics = new HashSet<string>() };
-        var ws = new Workspace(["/proj"], emmyrc: emmyrc);
+        var emmyrc = new AnalyzerConfig { DisabledDiagnostics = new HashSet<string>() };
+        var ws = new Workspace(["/proj"], analyzerConfig: emmyrc);
         ws.AddFile("/proj/point.lua", """
             ---@class Point
             ---@field x number
@@ -244,8 +244,8 @@ public class LanguageServiceTests
     [Fact]
     public void SelfCompletesClassFields()
     {
-        var emmyrc = new Emmyrc { DisabledDiagnostics = new HashSet<string>() };
-        var ws = new Workspace(["/proj"], emmyrc: emmyrc);
+        var emmyrc = new AnalyzerConfig { DisabledDiagnostics = new HashSet<string>() };
+        var ws = new Workspace(["/proj"], analyzerConfig: emmyrc);
         ws.AddFile("/proj/point.lua", """
             ---@class Point
             ---@field x number
@@ -287,8 +287,8 @@ public class LanguageServiceTests
     [Fact]
     public void MergesClassFieldsFromTwoFiles()
     {
-        var emmyrc = new Emmyrc { DisabledDiagnostics = new HashSet<string>() };
-        var ws = new Workspace(["/proj"], emmyrc: emmyrc);
+        var emmyrc = new AnalyzerConfig { DisabledDiagnostics = new HashSet<string>() };
+        var ws = new Workspace(["/proj"], analyzerConfig: emmyrc);
         ws.AddFile("/proj/a.lua", """
             ---@class User
             ---@field id integer

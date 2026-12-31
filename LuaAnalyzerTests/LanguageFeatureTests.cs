@@ -7,11 +7,11 @@ public class LanguageFeatureTests
 {
     private static LanguageService Service(string code)
     {
-        var emmyrc = new Emmyrc
+        var emmyrc = new AnalyzerConfig
         {
             DisabledDiagnostics = new HashSet<string>(),
         };
-        var ws = new Workspace(["/proj"], emmyrc: emmyrc);
+        var ws = new Workspace(["/proj"], analyzerConfig: emmyrc);
         ws.AddFile("/proj/a.lua", code);
         ws.Analyze();
         return new LanguageService(ws);

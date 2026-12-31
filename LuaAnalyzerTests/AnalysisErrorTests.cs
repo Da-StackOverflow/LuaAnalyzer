@@ -20,8 +20,8 @@ public class AnalysisErrorTests
     public void Syntax(string src,int count)
     {
         Assert.Equal(count,SemanticModel.Analyze(src).Diagnostics.Count(d=>d.Code=="syntax-error"));
-        var config=new Emmyrc{DisabledDiagnostics=new HashSet<string>{"syntax-error"}};
-        Assert.DoesNotContain(SemanticModel.Analyze(src,emmyrc:config).Diagnostics,d=>d.Code=="syntax-error");
+        var config=new AnalyzerConfig{DisabledDiagnostics=new HashSet<string>{"syntax-error"}};
+        Assert.DoesNotContain(SemanticModel.Analyze(src,analyzerConfig:config).Diagnostics,d=>d.Code=="syntax-error");
     }
 
     [Theory]
@@ -34,7 +34,7 @@ public class AnalysisErrorTests
     [InlineData("Holder<string>",0)]
     public void Generic(string name,int count)
     {
-        var ws=new Workspace(["/proj"],emmyrc:new Emmyrc());
+        var ws=new Workspace(["/proj"],analyzerConfig:new AnalyzerConfig());
         var f=ws.AddFile("/proj/f.lua",$"---@type {name}\nlocal x");
         ws.AddFile("/proj/t.lua","---@class Pair<T,U>\nlocal P={}\n---@class Box<T=string>\nlocal B={}\n---@class Holder<T,U=string>\nlocal H={}");
         ws.Analyze();
@@ -44,14 +44,14 @@ public class AnalysisErrorTests
     [Theory]
     [InlineData("---@field x string\nlocal t={}",1)]
     [InlineData("---@class X\n---@field x string\nlocal t={}",0)]
-    public void Fields(string src,int count) => Assert.Equal(count,SemanticModel.Analyze(src,emmyrc:new Emmyrc()).Diagnostics.Count(d=>d.Code=="annotation-usage-error"));
+    public void Fields(string src,int count) => Assert.Equal(count,SemanticModel.Analyze(src,analyzerConfig:new AnalyzerConfig()).Diagnostics.Count(d=>d.Code=="annotation-usage-error"));
 
     [Theory]
     [InlineData("local = 1", "syntax-error")]
     [InlineData("---@class\nlocal x={}", "doc-syntax-error")]
     public void ParserErrorsArePublishedOnce(string src, string code)
     {
-        var ws = new Workspace(["/proj"], emmyrc:new Emmyrc());
+        var ws = new Workspace(["/proj"], analyzerConfig:new AnalyzerConfig());
         var file = ws.AddFile("/proj/error.lua", src);
         ws.Analyze();
         var errors = file.Model.SyntaxTree.Errors;

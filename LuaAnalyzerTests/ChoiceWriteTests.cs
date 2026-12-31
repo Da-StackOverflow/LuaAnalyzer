@@ -13,7 +13,7 @@ public class ChoiceWriteTests
     {
         var config=ProjectConfig.Parse("{\"runtime.nonstandardSymbol\":[\""+op+"\"]}");
         var text="local t={x=1,y=2.5,z=false} local a=t local k if flag then k='x' else k='y' end a[k] "+op+" 2 local r=t."+key;
-        Assert.Equal(expected,SemanticModel.Analyze(text,emmyrc:config).FindSymbol("r").Type.DisplayName);
+        Assert.Equal(expected,SemanticModel.Analyze(text,analyzerConfig:config).FindSymbol("r").Type.DisplayName);
     }
 
     [Theory]
@@ -25,7 +25,7 @@ public class ChoiceWriteTests
     {
         var config=ProjectConfig.Parse("{\"runtime.nonstandardSymbol\":[\"/=\"]}");
         var text="local sink={x=4,y=5} local t=setmetatable({}, {__index=sink,__newindex="+setter+"}) local k if flag then k='x' else k='y' end t[k] /= 2 local r=sink."+key;
-        var result=SemanticModel.Analyze(text,emmyrc:config).FindSymbol("r").Type.DisplayName;
+        var result=SemanticModel.Analyze(text,analyzerConfig:config).FindSymbol("r").Type.DisplayName;
         Assert.Equal(new[]{oldType,newType},result.Split(" | ").Order());
     }
 
@@ -40,7 +40,7 @@ public class ChoiceWriteTests
     {
         var config=ProjectConfig.Parse("{\"runtime.nonstandardSymbol\":[\"+=\"]}");
         var text="local src={x=1,y=2.5} local sink={x=true,y=true} local t=setmetatable({}, {__index=src,__newindex="+setter+"}) local a=t local k if flag then k='x' else k='y' end a[k] "+operation+" local r=sink."+key;
-        var result=SemanticModel.Analyze(text,emmyrc:config).FindSymbol("r").Type.DisplayName;
+        var result=SemanticModel.Analyze(text,analyzerConfig:config).FindSymbol("r").Type.DisplayName;
         Assert.Equal(expected.Split(" | ").Order(),result.Split(" | ").Order());
     }
 
@@ -53,7 +53,7 @@ public class ChoiceWriteTests
     {
         var config=ProjectConfig.Parse("{\"runtime.nonstandardSymbol\":[\"+=\"]}");
         var text="local sink={x=true,y=true} local p=setmetatable({}, {__index=function(_,k) if k=='x' then return 1 end return 2.5 end,__newindex=function(_,k,v) sink[k]=v end}) local k if flag then k='x' else k='y' end "+lhs+" += 2 local r=sink."+field;
-        var result=SemanticModel.Analyze(text,emmyrc:config).FindSymbol("r").Type.DisplayName;
+        var result=SemanticModel.Analyze(text,analyzerConfig:config).FindSymbol("r").Type.DisplayName;
         Assert.Equal(expected.Split(" | ").Order(),result.Split(" | ").Order());
     }
 
@@ -65,7 +65,7 @@ public class ChoiceWriteTests
     {
         var config=ProjectConfig.Parse("{\"runtime.nonstandardSymbol\":[\""+op+"\"]}");
         var text="local sink={} local t=setmetatable({}, {__index={x=4},__newindex=function(_,key,v) sink[key]=v end}) t.x "+op+" 2 local r=sink.x";
-        Assert.Equal(expected,SemanticModel.Analyze(text,emmyrc:config).FindSymbol("r").Type.DisplayName);
+        Assert.Equal(expected,SemanticModel.Analyze(text,analyzerConfig:config).FindSymbol("r").Type.DisplayName);
     }
 
     private const string Setup="local t={x=1,y='s',z=false} local k if flag then k='x' else k='y' end ";

@@ -23,13 +23,13 @@ public class CoreSequenceTests
         var row=data.RootElement;
         var actions=row.GetProperty("actions").EnumerateArray().ToArray();
         var config=ProjectConfig.Parse(JsonSerializer.Serialize(new {runtime=row.TryGetProperty("runtime",out var version)?new {version=version.GetString()}:null,strict=row.TryGetProperty("strictIndex",out var strict)?new {arrayIndex=strict.GetBoolean()}:null,diagnostics=new {enables=actions.Where(a=>a[0].GetString()=="diagnostic").Select(a=>a[2].GetString()).Distinct().ToArray()}})).WithStandardLibrary(row.GetProperty("std").GetBoolean());
-        var ws=new Workspace(["/sequence"],emmyrc:config);
+        var ws=new Workspace(["/sequence"],analyzerConfig:config);
         int counter=0;
         LuaFile Add(string text)=>ws.AddFile($"/sequence/virtual_{counter++}.lua",text);
         foreach(var action in actions)
         {
             var kind=action[0].GetString();var input=action[1].GetString();
-            if(kind=="reset") { ws=new Workspace(["/sequence"],emmyrc:config);counter=0;continue; }
+            if(kind=="reset") { ws=new Workspace(["/sequence"],analyzerConfig:config);counter=0;continue; }
             if(kind=="smoke") { var unit=Add(input);ws.Analyze();Assert.NotNull(unit.Model);continue; }
             if(kind=="def") { Add(input);continue; }
             var expected=action[2].GetString();

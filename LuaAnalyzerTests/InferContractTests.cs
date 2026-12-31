@@ -8,7 +8,7 @@ public sealed class InferContractTests
     static readonly string Rust=File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"InferUpstream.rs"));
     static readonly Dictionary<string,string> Inputs=Regex.Matches(Rust,@"(?ms)^    #\[test\]\s*fn (\w+)\(\) \{(.*?)^    \}")
         .ToDictionary(m=>m.Groups[1].Value,m=>Regex.Match(m.Groups[2].Value,"(?s)r#\"(.*?)\"#").Groups[1].Value);
-    static readonly Emmyrc Config=ProjectConfig.Parse("{\"runtime.nonstandardSymbol\":[\"?.\"],\"diagnostics.enables\":[\"undefined-field\",\"assign-type-mismatch\"]}").WithStandardLibrary(false);
+    static readonly AnalyzerConfig Config=ProjectConfig.Parse("{\"runtime.nonstandardSymbol\":[\"?.\"],\"diagnostics.enables\":[\"undefined-field\",\"assign-type-mismatch\"]}").WithStandardLibrary(false);
     [Fact] public void Snapshot()
     {
         Assert.Equal(12,Inputs.Count);
@@ -29,7 +29,7 @@ public sealed class InferContractTests
     public void Query(string name,string query,string expected)
     {
         var root=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
-        var ws=new Workspace([root],emmyrc:Config);
+        var ws=new Workspace([root],analyzerConfig:Config);
         LuaFile Add(string file,string text)=>ws.AddFile(Path.Combine(root,file+".lua"),text);
         var def=Add("definition",Inputs["test_"+name]);
         var result=Add("query","local t = "+query);
@@ -57,7 +57,7 @@ public sealed class InferContractTests
     [InlineData("declines_when_declined_arg_returns_differ",false)]
     public void Replay(string suffix,bool success)
     {
-        var model=SemanticModel.Analyze(Inputs["test_no_flow_overload_call_"+suffix],emmyrc:Config);
+        var model=SemanticModel.Analyze(Inputs["test_no_flow_overload_call_"+suffix],analyzerConfig:Config);
         var call=model.SyntaxTree.Root.Descendants().Single(n=>n.SyntaxKind==LuaSyntaxKind.CallExpr);
         Assert.Equal(success,model.TryInferWithoutFlow(call,out var type));
         if(success) Assert.Equal(LuaType.Boolean,type); else Assert.Null(type);
@@ -68,7 +68,7 @@ public sealed class InferContractTests
     public void FailedSlot(string code,string token)
     {
         var text=Inputs["test_infer_expr_list_types_tolerates_infer_failures"];
-        var model=SemanticModel.Analyze(text,emmyrc:Config);
+        var model=SemanticModel.Analyze(text,analyzerConfig:Config);
         Assert.Contains(model.Diagnostics,d=>d.Code==code && d.Range.Start==text.LastIndexOf(token,StringComparison.Ordinal));
     }
     [Theory]
@@ -77,7 +77,7 @@ public sealed class InferContractTests
     public void MixedTargets(string value,bool mismatch)
     {
         var text="local t={}\n---@type string\nlocal y\nt.x,y=1,"+value;
-        var model=SemanticModel.Analyze(text,emmyrc:Config);
+        var model=SemanticModel.Analyze(text,analyzerConfig:Config);
         var errors=model.Diagnostics.Where(d=>d.Code=="assign-type-mismatch").ToArray();
         if(mismatch) Assert.Equal(text.Length-value.Length,Assert.Single(errors).Range.Start);
         else Assert.Empty(errors);
@@ -88,7 +88,7 @@ public sealed class InferContractTests
     [InlineData("string?","string?")]
     public void DeclarationNotFlow(string annotation,string expected)
     {
-        var model=SemanticModel.Analyze("---@type "+annotation+"\nlocal v\nv=1\nlocal r=v",emmyrc:Config);
+        var model=SemanticModel.Analyze("---@type "+annotation+"\nlocal v\nv=1\nlocal r=v",analyzerConfig:Config);
         var use=model.SyntaxTree.Root.Descendants().Last(n=>n.SyntaxKind==LuaSyntaxKind.NameExpr);
         Assert.True(model.TryInferWithoutFlow(use,out var t));Assert.Equal(expected,t.DisplayName);
     }
@@ -97,7 +97,7 @@ public sealed class InferContractTests
     [InlineData("2","boolean")]
     public void IntersectionOverloads(string arg,string expected)
     {
-        var model=SemanticModel.Analyze("---@type (fun(x: string): string) & (fun(x: integer): boolean)\nlocal f\nlocal r=f("+arg+")",emmyrc:Config);
+        var model=SemanticModel.Analyze("---@type (fun(x: string): string) & (fun(x: integer): boolean)\nlocal f\nlocal r=f("+arg+")",analyzerConfig:Config);
         Assert.Equal(expected,model.FindSymbol("r").Type.DisplayName);
     }
 }

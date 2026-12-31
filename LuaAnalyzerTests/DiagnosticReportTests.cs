@@ -8,7 +8,7 @@ public class DiagnosticReportTests
     [InlineData(false)]
     public void FilePosition(bool json)
     {
-        var model=SemanticModel.Analyze("-- note\n  missing()",emmyrc:new Emmyrc());
+        var model=SemanticModel.Analyze("-- note\n  missing()",analyzerConfig:new AnalyzerConfig());
         using var writer=new StringWriter();
         DiagnosticReport.Write([("demo.lua",model)],writer,json);
         if (!json) { Assert.Contains("demo.lua:2:3:",writer.ToString()); return; }
@@ -36,7 +36,7 @@ public class DiagnosticReportTests
     [InlineData(DiagnosticReport.Format.Sarif)]
     public void StructuredReport(DiagnosticReport.Format format)
     {
-        var model=SemanticModel.Analyze("-- note\r\n  missing()",emmyrc:new Emmyrc());
+        var model=SemanticModel.Analyze("-- note\r\n  missing()",analyzerConfig:new AnalyzerConfig());
         using var output=new StringWriter();
         DiagnosticReport.Write([("a,b%.lua",model)],output,format);
         if(format==DiagnosticReport.Format.Github)

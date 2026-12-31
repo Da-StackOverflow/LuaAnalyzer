@@ -2,7 +2,7 @@
   "name": "LuaAnalyzer",
   "publisher": "Da",
   "displayName": "LuaAnalyzer",
-  "version": "1.1.0",
+  "version": "1.1.9",
   "extensionKind": ["ui"],
   "scripts": {"build":"tsc --noEmit && esbuild src/extension.ts --bundle --platform=node --target=node18 --external:vscode --outfile=dist/extension.js"},
   "description": "Lua formatting, quick fixes, code actions, completion, signatures, automatic imports, background diagnostics, Lua and Proto navigation, references, highlights, rename, outline, workspace symbols, folding, inlay hints, reference CodeLens, hover and Fixed Colors.",

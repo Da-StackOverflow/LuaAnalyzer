@@ -4,7 +4,7 @@ namespace LuaAnalyzer.Tests;
 public class FfiCallbackTests
 {
     private const string Prefix = "local f=require('ffi'); f.cdef[[typedef double (*Scale)(int); typedef struct {int id; double x; Scale scale; int (*read)(double); int *data;} Point; double apply(Scale cb,int n);]]; local p=f.new('Point'); ";
-    private static SemanticModel Model(string code) => SemanticModel.Analyze(Prefix+code,emmyrc:new Emmyrc {RuntimeVersion=LuaLanguageLevel.LuaJit});
+    private static SemanticModel Model(string code) => SemanticModel.Analyze(Prefix+code,analyzerConfig:new AnalyzerConfig {RuntimeVersion=LuaLanguageLevel.LuaJit});
     [Theory]
     [InlineData("double apply2(int (*cb)(int, double), int n);", "f.C.apply2", "cb", "integer")]
     [InlineData("double apply2(int (__stdcall *cb)(int, double), int n);", "f.C.apply2", "cb", "integer")]

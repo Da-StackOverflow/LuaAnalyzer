@@ -190,7 +190,7 @@ public sealed partial class LspServer
 	{
 		if (_clientId == "vscode")
 		{
-			throw new JsonException("VS Code settings are compiled into EditorConfig.cs.");
+			throw new JsonException("VS Code settings are compiled into AnalyzerConfig.cs.");
 		}
 
 		var root = origin == null ? _projects.Count == 1 ? _projects.Keys.Single() : null : Owner(UriToPath(origin), _projects.Keys);

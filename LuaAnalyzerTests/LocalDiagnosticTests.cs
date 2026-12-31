@@ -31,9 +31,9 @@ public class LocalDiagnosticTests
     [InlineData("for k,v in pairs(t) do v=3 end", "iter-variable-reassign", 1)]
     public void Check(string code, string rule, int count)
     {
-        var model = SemanticModel.Analyze(code, emmyrc: new Emmyrc());
+        var model = SemanticModel.Analyze(code, analyzerConfig: new AnalyzerConfig());
         Assert.True(model.Diagnostics.Count(d => d.Code == rule) == count, model.SyntaxTree.Root.ToString());
-        var muted = SemanticModel.Analyze(code, emmyrc: new Emmyrc { DisabledDiagnostics = new HashSet<string> { rule } });
+        var muted = SemanticModel.Analyze(code, analyzerConfig: new AnalyzerConfig { DisabledDiagnostics = new HashSet<string> { rule } });
         Assert.DoesNotContain(muted.Diagnostics, d => d.Code == rule);
     }
 }

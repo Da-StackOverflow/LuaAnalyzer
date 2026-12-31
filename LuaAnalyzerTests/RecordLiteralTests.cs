@@ -24,7 +24,7 @@ public class RecordLiteralTests
             ("param-type-mismatch", $"---@param t {type}\nlocal function f(t) end\nf({literal})") })
         {
             var src = Defs + body;
-            var ds = SemanticModel.Analyze(src, emmyrc:new Emmyrc()).Diagnostics;
+            var ds = SemanticModel.Analyze(src, analyzerConfig:new AnalyzerConfig()).Diagnostics;
             Assert.DoesNotContain(ds, d => d.Code == "missing-fields");
             if (bad == null) Assert.DoesNotContain(ds, d => d.Code == code);
             else { var r = Assert.Single(ds, d => d.Code == code).Range; Assert.Equal(bad, src.Substring(r.Start,r.Length)); }

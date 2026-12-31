@@ -5,7 +5,7 @@ namespace LuaAnalyzer.Tests;
 public class StandardLibraryParityTests
 {
     private static SemanticModel Analyze(string source,LuaLanguageLevel version=LuaLanguageLevel.Lua54) =>
-        SemanticModel.Analyze(source,emmyrc:new Emmyrc { RuntimeVersion=version });
+        SemanticModel.Analyze(source,analyzerConfig:new AnalyzerConfig { RuntimeVersion=version });
 
     [Theory]
     [InlineData("tonumber('ff',16)","integer?")]
@@ -99,7 +99,7 @@ public class StandardLibraryParityTests
     [InlineData("jit.opt",LuaLanguageLevel.LuaJit,true)]
     public void ModuleAvailability(string module,LuaLanguageLevel version,bool available)
     {
-        var w=new Workspace(["/proj"],emmyrc:new Emmyrc {RuntimeVersion=version});
+        var w=new Workspace(["/proj"],analyzerConfig:new AnalyzerConfig {RuntimeVersion=version});
         var use=w.AddFile("/proj/use.lua",$"local m=require('{module}')");
         w.Analyze();
         Assert.Equal(!available,use.Model.Diagnostics.Any(d=>d.Code=="unresolved-require"));
@@ -108,7 +108,7 @@ public class StandardLibraryParityTests
     [Fact]
     public void LocalModuleOverridesAndRestoresStandardModule()
     {
-        var w=new Workspace(["/proj"],emmyrc:new Emmyrc());
+        var w=new Workspace(["/proj"],analyzerConfig:new AnalyzerConfig());
         var use=w.AddFile("/proj/use.lua","local m=require('math') local r=m.pi");
         w.Analyze();
         Assert.Equal("number",use.Model.FindSymbol("r").Type.DisplayName);

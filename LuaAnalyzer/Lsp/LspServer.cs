@@ -16,7 +16,7 @@ public sealed partial class LspServer
 	public static readonly string[] TokenTypes =
 	[
 		"namespace", "class", "enum", "interface", "type", "parameter", "variable",
-		"property", "function", "keyword", "comment", "string", "number", "operator", "macro", "method",
+		"property", "function", "keyword", "comment", "string", "number", "operator", "macro", "method", "enumMember",
 	];
 
 	public async Task RunAsync(Stream input, Stream output, CancellationToken ct = default)
@@ -545,9 +545,9 @@ public sealed partial class LspServer
 		// VS Code owns the scan roots. One index must see all folders and unsaved buffers.
 		if (_clientId == "vscode" && folders.Any(Directory.Exists))
 		{
-			var options = EditorConfig.Create();
+			var options = AnalyzerConfig.Editor;
 
-			var shared = new Workspace(folders, emmyrc: options.WithStandardLibrary(LoadStandardLibrary));
+			var shared = new Workspace(folders, analyzerConfig: options.WithStandardLibrary(LoadStandardLibrary));
 			if (_activeLoad != null)
 			{
 				shared.LoadProgress = ReportLoad;
@@ -587,14 +587,14 @@ public sealed partial class LspServer
 		foreach (var folder in folders)
 		{
 			var    root = ProjectConfig.Find(folder) != null ? folder : GuessLuaRoot(folder);
-			Emmyrc config;
+			AnalyzerConfig config;
 			try
 			{
 				config = ProjectConfig.Load(root, scoped?.GetValueOrDefault(folder) ?? settings);
 			}
 			catch (Exception e) when (initial && e is JsonException or ArgumentException or InvalidOperationException or IOException or FormatException)
 			{
-				config = Emmyrc.AnalyzerDefaults(new ParserConfig().Level);
+				config = AnalyzerConfig.AnalyzerDefaults(new ParserConfig().Level);
 			}
 
 			var ws = Workspace.OpenProject(root, config.WithStandardLibrary(LoadStandardLibrary));
@@ -1295,7 +1295,7 @@ public sealed partial class LspServer
                 "signatureHelpProvider": { "triggerCharacters": ["(", ","], "retriggerCharacters": ["(", ","] },
                 "semanticTokensProvider": {
                   "legend": {
-                    "tokenTypes": ["namespace","class","enum","interface","type","parameter","variable","property","function","keyword","comment","string","number","operator","macro","method"],
+                    "tokenTypes": ["namespace","class","enum","interface","type","parameter","variable","property","function","keyword","comment","string","number","operator","macro","method","enumMember"],
                     "tokenModifiers": ["declaration","definition","readonly","static","deprecated","defaultLibrary","documentation"]
                   },
                   "full": true,

@@ -59,7 +59,7 @@ public class CoreUriTests
         foreach(var check in checks.RootElement.EnumerateArray())
         {
             var code=check[0].GetString();
-            var ws=new Workspace(["/engine"],emmyrc:ProjectConfig.Parse(JsonSerializer.Serialize(new { diagnostics=new { enables=new[]{code} } })));
+            var ws=new Workspace(["/engine"],analyzerConfig:ProjectConfig.Parse(JsonSerializer.Serialize(new { diagnostics=new { enables=new[]{code} } })));
             for(int i=0;i<prior.Count;i++) ws.AddFile($"/engine/prior{i}.lua",prior[i]);
             var file=ws.AddFile("/engine/main.lua",check[1].GetString());
             ws.Analyze();

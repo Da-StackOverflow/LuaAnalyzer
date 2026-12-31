@@ -154,8 +154,8 @@ public sealed class WorkspaceAuditTests : IDisposable
     public void LibraryIsolation(string expression)
     {
         var config=ProjectConfig.Parse("{}");var code="local result="+expression;
-        Assert.IsType<FunctionType>(SemanticModel.Analyze(code,emmyrc:config).FindSymbol("result").Type);
-        Assert.IsNotType<FunctionType>(SemanticModel.Analyze(code,emmyrc:config.WithStandardLibrary(false)).FindSymbol("result").Type);
+        Assert.IsType<FunctionType>(SemanticModel.Analyze(code,analyzerConfig:config).FindSymbol("result").Type);
+        Assert.IsNotType<FunctionType>(SemanticModel.Analyze(code,analyzerConfig:config.WithStandardLibrary(false)).FindSymbol("result").Type);
         Assert.True(config.LoadStandardLibrary);
     }
     [Theory]
@@ -164,7 +164,7 @@ public sealed class WorkspaceAuditTests : IDisposable
     [InlineData("xpcall(pcall,tostring,f)")]
     public void NestedProtectedCalls(string expression)
     {
-        var m=SemanticModel.Analyze("---@return integer\nlocal function f() return 1 end\nlocal ok,status,payload="+expression,emmyrc:new Emmyrc());
+        var m=SemanticModel.Analyze("---@return integer\nlocal function f() return 1 end\nlocal ok,status,payload="+expression,analyzerConfig:new AnalyzerConfig());
         var status=m.FindSymbol("status").Type.DisplayName;var payload=m.FindSymbol("payload").Type.DisplayName;
         Assert.Contains("true",status);Assert.Contains("false",status);Assert.Contains("string",status);
         Assert.Contains("integer",payload);Assert.Contains("string",payload);Assert.True(payload.Contains('?') || payload.Contains("nil"));

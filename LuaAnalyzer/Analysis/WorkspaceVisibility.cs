@@ -169,7 +169,7 @@ public sealed partial class SemanticBuilder
 			var target = _workspace.FindModule(module);
 			if (target == null)
 			{
-				if (!_emmyrc.LoadStandardLibrary || StdLib.BuiltinModule(module, _emmyrc.RuntimeVersion) == null)
+				if (!_analyzerConfig.LoadStandardLibrary || StdLib.BuiltinModule(module, _analyzerConfig.RuntimeVersion) == null)
 
 				{
 					ReportIssue(DiagnosticCode.UnresolvedRequire, arg.Range, $"Cannot resolve module `{module}`.");

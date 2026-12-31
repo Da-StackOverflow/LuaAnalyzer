@@ -3,7 +3,7 @@ using LuaAnalyzer.Parser;
 namespace LuaAnalyzer.Tests;
 public class BinaryFormatTests
 {
-    private static SemanticModel Analyze(string src) => SemanticModel.Analyze(src, emmyrc: new Emmyrc { RuntimeVersion = LuaLanguageLevel.Lua54 });
+    private static SemanticModel Analyze(string src) => SemanticModel.Analyze(src, analyzerConfig: new AnalyzerConfig { RuntimeVersion = LuaLanguageLevel.Lua54 });
 
     [Theory]
     [InlineData("<I4 f z", "integer,number,string,integer")]

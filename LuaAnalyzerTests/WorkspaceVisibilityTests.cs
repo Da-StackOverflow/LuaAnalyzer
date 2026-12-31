@@ -2,7 +2,7 @@ using LuaAnalyzer.Analysis;
 namespace LuaAnalyzer.Tests;
 public class WorkspaceVisibilityTests
 {
-    private static Workspace Project() => new(["/proj"], emmyrc: new Emmyrc(), libraryRoots: ["/proj/lib", "/proj/lib2"]);
+    private static Workspace Project() => new(["/proj"], analyzerConfig: new AnalyzerConfig(), libraryRoots: ["/proj/lib", "/proj/lib2"]);
     const string Import = "local a=require('m')";
     const string Hidden = "require-module-not-visible";
     const string Conflict = "inconsistent-type-access-modifier";
@@ -51,7 +51,7 @@ public class WorkspaceVisibilityTests
     [InlineData("(partial,public)","(partial,internal)",2)]
     public void Modifiers(string first,string second,int count)
     {
-        var model = SemanticModel.Analyze($"---@class {first} Foo\nlocal a={{}}\n---@class {second} Foo\nlocal b={{}}",emmyrc:new Emmyrc());
+        var model = SemanticModel.Analyze($"---@class {first} Foo\nlocal a={{}}\n---@class {second} Foo\nlocal b={{}}",analyzerConfig:new AnalyzerConfig());
         Assert.Equal(count, model.Diagnostics.Count(d=>d.Code==Conflict));
     }
 

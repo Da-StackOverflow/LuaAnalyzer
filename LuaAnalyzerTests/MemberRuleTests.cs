@@ -19,7 +19,7 @@ public class MemberRuleTests
         var hits=model.Diagnostics.Where(d=>d.Code=="access-invisible").ToArray();
         Assert.Equal(count,hits.Length);
         Assert.All(hits,d=>Assert.Equal("x",src[d.Range.Start..d.Range.End]));
-        Assert.DoesNotContain(SemanticModel.Analyze(src,emmyrc:new Emmyrc { DisabledDiagnostics=new HashSet<string>{"access-invisible"} }).Diagnostics,d=>d.Code=="access-invisible");
+        Assert.DoesNotContain(SemanticModel.Analyze(src,analyzerConfig:new AnalyzerConfig { DisabledDiagnostics=new HashSet<string>{"access-invisible"} }).Diagnostics,d=>d.Code=="access-invisible");
     }
 
     [Theory]

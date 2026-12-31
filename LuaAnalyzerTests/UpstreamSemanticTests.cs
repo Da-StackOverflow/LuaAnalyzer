@@ -12,7 +12,7 @@ public sealed class UpstreamSemanticTests
     {
         var source=(string)Corpus.Single(c=>(string)c["id"]==id)["source"];
         var root=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
-        var ws=new Workspace([root],emmyrc:ProjectConfig.Parse("{}"));
+        var ws=new Workspace([root],analyzerConfig:ProjectConfig.Parse("{}"));
         var definitions=ws.AddFile(Path.Combine(root,"definitions.lua"),source);
         var query=ws.AddFile(Path.Combine(root,"query.lua"),"local t = "+expression);
         var annotation=ws.AddFile(Path.Combine(root,"type.lua"),"---@type "+expected+"\nlocal t");
@@ -93,7 +93,7 @@ public sealed class SiteAndScopeTests : IDisposable
     [InlineData(true,true)] [InlineData(false,true)] [InlineData(true,false)] [InlineData(false,false)]
     public void MetaFields(bool metaFirst,bool prefer)
     {
-        var ws=new Workspace([root],emmyrc:new Emmyrc { MetaOverrideFileDefine=prefer });
+        var ws=new Workspace([root],analyzerConfig:new AnalyzerConfig { MetaOverrideFileDefine=prefer });
         foreach(var meta in new[]{metaFirst,!metaFirst})
             ws.AddFile(P(meta?"m.lua":"f.lua"),(meta?"---@meta\n":"")+"---@class Shared\n---@field data "+(meta?"integer":"string")+"\nlocal o={}");
         ws.Analyze();
@@ -115,7 +115,7 @@ public sealed class SiteAndScopeTests : IDisposable
     public void ArrayGuards(string condition,int index,string expected)
     {
         var text=$"---@type string[]\nlocal a\nif {condition} then\nlocal inner=a[{index}]\nend\nlocal outside=a[1]";
-        var model=SemanticModel.Analyze(text,emmyrc:ProjectConfig.Parse("{}"));
+        var model=SemanticModel.Analyze(text,analyzerConfig:ProjectConfig.Parse("{}"));
         Assert.Equal(expected,model.RootScope.InnermostAt(text.IndexOf("inner",StringComparison.Ordinal)).Lookup("inner").Type.DisplayName);
         Assert.Equal("string?",model.FindSymbol("outside").Type.DisplayName);
     }
@@ -128,7 +128,7 @@ public sealed class SiteAndScopeTests : IDisposable
     public void LiteralContracts(string input,string options,bool enabled,bool mismatch)
     {
         var config=ProjectConfig.Parse("{\"strict.docBaseConstMatchBaseType\":"+(enabled?"true":"false")+",\"diagnostics.enables\":[\"param-type-mismatch\"]}");
-        var m=SemanticModel.Analyze($"---@alias Id {options}\n---@param id Id\nlocal function f(id) end\n---@type {input}\nlocal a\nf(a)",emmyrc:config);
+        var m=SemanticModel.Analyze($"---@alias Id {options}\n---@param id Id\nlocal function f(id) end\n---@type {input}\nlocal a\nf(a)",analyzerConfig:config);
         Assert.Equal(mismatch,m.Diagnostics.Any(d=>d.Code=="param-type-mismatch"));
     }
 

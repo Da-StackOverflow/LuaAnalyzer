@@ -52,7 +52,7 @@ public class CallbackCompatibilityTests
     public void Argument(string source, bool valid)
     {
         var src = $"---@type {source}\nlocal cb\n---@param action fun(x:integer):number\nlocal function run(action) end\nrun(cb)";
-        var ds = SemanticModel.Analyze(src, emmyrc:new Emmyrc()).Diagnostics;
+        var ds = SemanticModel.Analyze(src, analyzerConfig:new AnalyzerConfig()).Diagnostics;
         if (valid) Assert.DoesNotContain(ds,d=>d.Code=="param-type-mismatch");
         else Assert.Equal(src.LastIndexOf("cb",StringComparison.Ordinal), Assert.Single(ds,d=>d.Code=="param-type-mismatch").Range.Start);
     }
@@ -79,7 +79,7 @@ public class CallbackCompatibilityTests
     public void Assignment(string source, string contract, bool valid)
     {
         var src = $"---@type {source}\nlocal cb\n---@type {contract}\nlocal f=cb";
-        var ds = SemanticModel.Analyze(src, emmyrc:new Emmyrc()).Diagnostics;
+        var ds = SemanticModel.Analyze(src, analyzerConfig:new AnalyzerConfig()).Diagnostics;
         if (valid) Assert.DoesNotContain(ds,d=>d.Code=="assign-type-mismatch");
         else Assert.Single(ds,d=>d.Code=="assign-type-mismatch");
     }

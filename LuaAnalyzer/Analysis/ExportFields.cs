@@ -470,7 +470,7 @@ public sealed partial class SemanticBuilder
 
 	private void CheckExportFields()
 	{
-		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.InjectField) && !_emmyrc.IsDiagnosticEnabled(DiagnosticCode.UndefinedField))
+		if (!_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.InjectField) && !_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.UndefinedField))
 		{
 			return;
 		}
@@ -502,7 +502,7 @@ public sealed partial class SemanticBuilder
 				_workspace?.FindModule(module)?.ExportType is ObjectType export)
 			{
 				surface = export;
-				if (write && (_emmyrc.ReadOnlyImportedTables || RejectsField(surface, field)))
+				if (write && (_analyzerConfig.ReadOnlyImportedTables || RejectsField(surface, field)))
 				{
 					ReportIssue(DiagnosticCode.InjectField, key.Range, $"Cannot write field `{field}` on imported module `{module}`.");
 				}

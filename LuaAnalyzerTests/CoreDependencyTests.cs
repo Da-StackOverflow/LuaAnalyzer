@@ -83,7 +83,7 @@ public sealed class CoreDependencyTests
     public void BothOperandsNarrow(string op,string condition)
     {
         var cfg=ProjectConfig.Parse("{\"runtime.nonstandardSymbol\":[\"&&\",\"||\"]}");
-        var model=SemanticModel.Analyze("---@type string?,integer?\nlocal x,y\nif "+condition+" then Left=x Right=y end",emmyrc:cfg);
+        var model=SemanticModel.Analyze("---@type string?,integer?\nlocal x,y\nif "+condition+" then Left=x Right=y end",analyzerConfig:cfg);
         Assert.Contains(op,condition);Assert.DoesNotContain(model.Diagnostics,d=>d.Code=="syntax-error");
         Assert.Equal(LuaType.String,model.FindSymbol("Left").Type);
         Assert.Equal(LuaType.Integer,model.FindSymbol("Right").Type);

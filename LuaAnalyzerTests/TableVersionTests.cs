@@ -11,7 +11,7 @@ public class TableVersionTests
     [InlineData(LuaLanguageLevel.Lua52,"table.move({},1,1,1)","unknown")]
     public void ReturnType(LuaLanguageLevel version,string expr,string expected)
     {
-        var m=SemanticModel.Analyze("local r="+expr, emmyrc:new Emmyrc{RuntimeVersion=version});
+        var m=SemanticModel.Analyze("local r="+expr, analyzerConfig:new AnalyzerConfig{RuntimeVersion=version});
         Assert.Equal(expected,m.FindSymbol("r").Type.DisplayName);
     }
 
@@ -24,7 +24,7 @@ public class TableVersionTests
     [InlineData(LuaLanguageLevel.Lua55,false,true,true,true)]
     public void Completion(LuaLanguageLevel version,bool legacy,bool pack,bool move,bool create)
     {
-        var service=new LanguageService(new Workspace(emmyrc:new Emmyrc{RuntimeVersion=version}));
+        var service=new LanguageService(new Workspace(analyzerConfig:new AnalyzerConfig{RuntimeVersion=version}));
         var names=service.CompleteInText("table.",6).Select(x=>x.Label).ToHashSet();
         Assert.Contains("sort",names);
         Assert.Equal(legacy,names.Contains("getn"));

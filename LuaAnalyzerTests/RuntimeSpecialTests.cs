@@ -17,7 +17,7 @@ public class RuntimeSpecialTests
     public void Alias(string kind, LuaSyntaxKind expected)
     {
         var config = ProjectConfig.Parse("{\"runtime.special\":{\"custom\":\"" + kind + "\"}}");
-        var model = SemanticModel.Analyze("local x=custom('dep')", emmyrc: config);
+        var model = SemanticModel.Analyze("local x=custom('dep')", analyzerConfig: config);
         Assert.Contains(model.SyntaxTree.Root.DescendantsAndSelf(), n => n.SyntaxKind == expected);
     }
 
@@ -38,7 +38,7 @@ public class RuntimeSpecialTests
     {
         var config = ProjectConfig.Parse("{\"runtime.nonstandardSymbol\":[\"" + op + "\"]}");
         var operand = op is "&=" or "|=" or "<<=" or ">>=" or "//=" ? "2" : "2.5";
-        var model = SemanticModel.Analyze($"local x=1\nlocal t={{n=1}}\nlocal a=t\nx {op} {operand}\na.n {op} {operand}\nlocal y=x\nlocal z=t.n", emmyrc:config);
+        var model = SemanticModel.Analyze($"local x=1\nlocal t={{n=1}}\nlocal a=t\nx {op} {operand}\na.n {op} {operand}\nlocal y=x\nlocal z=t.n", analyzerConfig:config);
         var expected = op is "&=" or "|=" or "<<=" or ">>=" or "//=" ? LuaType.Integer : LuaType.Number;
         Assert.Equal(expected, model.FindSymbol("y").Type);
         Assert.Equal(expected, model.FindSymbol("z").Type);
@@ -49,7 +49,7 @@ public class RuntimeSpecialTests
     public void NumericResult(string op, string right)
     {
         var config = ProjectConfig.Parse("{\"runtime.nonstandardSymbol\":[\"" + op + "=\"]}");
-        var m = SemanticModel.Analyze($"local x=3\nlocal y=x {op} {right}\nx {op}= {right}\nlocal z=x", emmyrc:config);
+        var m = SemanticModel.Analyze($"local x=3\nlocal y=x {op} {right}\nx {op}= {right}\nlocal z=x", analyzerConfig:config);
         Assert.Equal(LuaType.Number, m.FindSymbol("y").Type);
         Assert.Equal(LuaType.Number, m.FindSymbol("z").Type);
     }
@@ -61,7 +61,7 @@ public class RuntimeSpecialTests
     public void AliasFlow(string guard)
     {
         var config = ProjectConfig.Parse("""{"runtime.special":{"ensure":"assert","fail":"error","kind":"type"}}""");
-        var m = SemanticModel.Analyze($"---@type string?\nlocal x\n{guard}\nlocal y=x", emmyrc:config);
+        var m = SemanticModel.Analyze($"---@type string?\nlocal x\n{guard}\nlocal y=x", analyzerConfig:config);
         Assert.Equal(LuaType.String, m.FindSymbol("y").Type);
     }
 
@@ -75,7 +75,7 @@ public class RuntimeSpecialTests
     public void ShadowedFlow(string name,string guard)
     {
         var config = ProjectConfig.Parse("""{"runtime.special":{"ensure":"assert","fail":"error","kind":"type"}}""");
-        var m = SemanticModel.Analyze($"local function {name}(arg) return 'string' end\n---@type string?\nlocal x\n{guard}\nlocal y=x", emmyrc:config);
+        var m = SemanticModel.Analyze($"local function {name}(arg) return 'string' end\n---@type string?\nlocal x\n{guard}\nlocal y=x", analyzerConfig:config);
         // Joining both branches expands the nullable annotation into an explicit union.
         Assert.Equal(name is "error" or "fail" ? "string | nil" : "string?",m.FindSymbol("y").Type.DisplayName);
     }
@@ -85,7 +85,7 @@ public class RuntimeSpecialTests
     {
         var config = ProjectConfig.Parse("""{"runtime":{"version":"Lua5.4","nonstandardSymbol":["+="]}}""");
         const string source = "local x <const> = 1\nlocal y <const> = 2\nx += y";
-        var m = SemanticModel.Analyze(source, emmyrc:config);
+        var m = SemanticModel.Analyze(source, analyzerConfig:config);
         var issue = Assert.Single(m.Diagnostics, d => d.Code == "local-const-reassign");
         Assert.Equal(source.LastIndexOf('x'), issue.Range.Start);
     }
@@ -94,7 +94,7 @@ public class RuntimeSpecialTests
     public void ModuleAndPrecedence()
     {
         var config = ProjectConfig.Parse("""{"runtime":{"special":{"import":"assert"},"requireLikeFunction":["import"]}}""");
-        var ws = new Workspace(emmyrc: config);
+        var ws = new Workspace(analyzerConfig: config);
         ws.AddFile("dep.lua", "return {run=function() end}", "game.dep");
         const string source = "local run=import('game/dep').run";
         var file = ws.AddFile("main.lua", source);
@@ -117,6 +117,6 @@ public class RuntimeSpecialTests
         text ??= $"x {symbol} 1";
         var config = ProjectConfig.Parse("{\"runtime.nonstandardSymbol\":[\"" + symbol + "\"]}");
         Assert.False(LuaParser.Parse(text, config.CreateParserConfig()).HasSyntaxErrors);
-        Assert.True(LuaParser.Parse(text, new Emmyrc().CreateParserConfig()).HasSyntaxErrors);
+        Assert.True(LuaParser.Parse(text, new AnalyzerConfig().CreateParserConfig()).HasSyntaxErrors);
     }
 }

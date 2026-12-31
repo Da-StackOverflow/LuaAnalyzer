@@ -17,11 +17,11 @@ public class SignatureDocumentationTests
     [InlineData("local f = function(x) end", 0, 1)]
     public void Check(string source, int global, int local)
     {
-        var diagnostics = SemanticModel.Analyze(source, emmyrc: new Emmyrc()).Diagnostics;
+        var diagnostics = SemanticModel.Analyze(source, analyzerConfig: new AnalyzerConfig()).Diagnostics;
         Assert.Equal(global, diagnostics.Count(d => d.Code == "missing-global-doc"));
         Assert.Equal(local, diagnostics.Count(d => d.Code == "incomplete-signature-doc"));
-        var config = new Emmyrc { DisabledDiagnostics = new HashSet<string> { "missing-global-doc", "incomplete-signature-doc" } };
-        Assert.DoesNotContain(SemanticModel.Analyze(source, emmyrc: config).Diagnostics,
+        var config = new AnalyzerConfig { DisabledDiagnostics = new HashSet<string> { "missing-global-doc", "incomplete-signature-doc" } };
+        Assert.DoesNotContain(SemanticModel.Analyze(source, analyzerConfig: config).Diagnostics,
             d => d.Code is "missing-global-doc" or "incomplete-signature-doc");
     }
 }

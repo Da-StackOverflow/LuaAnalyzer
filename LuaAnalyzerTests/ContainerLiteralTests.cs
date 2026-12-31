@@ -14,7 +14,7 @@ public class ContainerLiteralTests
     public void TypedSource(string source, string target, bool valid)
     {
         var src = $"---@type {source}\nlocal a\n---@type {target}\nlocal b=a";
-        var issues = SemanticModel.Analyze(src, emmyrc:new Emmyrc()).Diagnostics.Where(d => d.Code == "assign-type-mismatch").ToArray();
+        var issues = SemanticModel.Analyze(src, analyzerConfig:new AnalyzerConfig()).Diagnostics.Where(d => d.Code == "assign-type-mismatch").ToArray();
         if (valid) Assert.Empty(issues); else Assert.Single(issues);
     }
 
@@ -34,7 +34,7 @@ public class ContainerLiteralTests
         {
             var src = returning ? $"---@return {type}\nlocal function f() return {literal} end" : $"---@type {type}\nlocal t={literal}";
             var code = returning ? "return-type-mismatch" : "assign-type-mismatch";
-            var issues = SemanticModel.Analyze(src, emmyrc:new Emmyrc()).Diagnostics.Where(d => d.Code == code).ToArray();
+            var issues = SemanticModel.Analyze(src, analyzerConfig:new AnalyzerConfig()).Diagnostics.Where(d => d.Code == code).ToArray();
             if (bad == null) Assert.Empty(issues);
             else { var range = Assert.Single(issues).Range; Assert.Equal(bad, src.Substring(range.Start, range.Length)); }
         }

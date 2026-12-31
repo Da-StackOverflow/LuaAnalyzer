@@ -23,14 +23,14 @@ public class JitModuleTests
     [InlineData("local clear=require('table.clear'); local t={x={v=1}}; local a=t.x; clear(t); local r=a.v", "integer")]
     public void Results(string code, string expected)
     {
-        var m = SemanticModel.Analyze("local f=require('ffi'); " + code, emmyrc: new Emmyrc { RuntimeVersion = LuaLanguageLevel.LuaJit });
+        var m = SemanticModel.Analyze("local f=require('ffi'); " + code, analyzerConfig: new AnalyzerConfig { RuntimeVersion = LuaLanguageLevel.LuaJit });
         Assert.Equal(expected, m.FindSymbol("r").Type.DisplayName);
         Assert.DoesNotContain(m.Diagnostics, d => d.Code is "missing-parameter" or "redundant-parameter" or "param-type-mismatch");
     }
     [Fact]
     public void LocalModuleWins()
     {
-        var w = new Workspace(["/proj"], emmyrc: new Emmyrc { RuntimeVersion = LuaLanguageLevel.LuaJit });
+        var w = new Workspace(["/proj"], analyzerConfig: new AnalyzerConfig { RuntimeVersion = LuaLanguageLevel.LuaJit });
         w.AddFile("/proj/ffi.lua", "return {arch=42}");
         var file = w.AddFile("/proj/main.lua", "local f=require('ffi'); local r=f.arch");
         w.Analyze();

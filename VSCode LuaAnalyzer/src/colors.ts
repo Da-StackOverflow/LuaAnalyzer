@@ -210,6 +210,7 @@ export default (
 					name,
 					win.createTextEditorDecorationType({
 						color,
+						fontStyle: "italic",
 						rangeBehavior: v.DecorationRangeBehavior.ClosedClosed,
 					}),
 				);

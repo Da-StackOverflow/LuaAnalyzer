@@ -60,7 +60,7 @@ internal static class CommandInputs
 			}
 
 			var configRoot = configs.Count == 1 ? Path.GetDirectoryName(Path.GetFullPath(configs[0])) : null;
-			var project    = directory ? Workspace.OpenProject(root, config, configRoot) : new([root,], emmyrc: config);
+			var project    = directory ? Workspace.OpenProject(root, config, configRoot) : new([root,], analyzerConfig: config);
 
 			bool Skip(string file)
 			{
@@ -208,7 +208,7 @@ public static class DocumentationCommand
 			var    modules = new List<(string Module, SemanticModel Model)>();
 			var    files   = new Dictionary<SemanticModel, string>();
 			var    seen    = new HashSet<string>(CommandInputs.Paths);
-			Emmyrc config  = null;
+			AnalyzerConfig config  = null;
 			foreach (var (project, root) in CommandInputs.Load(inputs, configs, exclude))
 			{
 				config ??= project.Config;

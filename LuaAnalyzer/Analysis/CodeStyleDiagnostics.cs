@@ -11,7 +11,7 @@ public sealed partial class SemanticBuilder
 		var nodes = _tree.Root.DescendantsAndSelf();
 		foreach (var n in nodes)
 		{
-			if (n.SyntaxKind == IfStat && _emmyrc.IsDiagnosticEnabled(DiagnosticCode.InvertIf))
+			if (n.SyntaxKind == IfStat && _analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.InvertIf))
 			{
 				CheckInversion(n);
 			}
@@ -35,7 +35,7 @@ public sealed partial class SemanticBuilder
 			ReportIssue(DiagnosticCode.NonLiteralExpressionsInAssert, msg.Range, "Use a literal, local variable or field for the assertion message.");
 		}
 
-		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.PreferredLocalAlias))
+		if (!_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.PreferredLocalAlias))
 		{
 			return;
 		}

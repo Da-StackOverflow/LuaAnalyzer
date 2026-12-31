@@ -50,7 +50,7 @@ public class IteratorTests
     public void CheckLoopArgument(string list, int errors)
     {
         var src = "---@param n integer\nlocal function consume(n) end\nfor k,v in ipairs(" + list + ") do consume(v) end";
-        var issues = SemanticModel.Analyze(src, emmyrc: new Emmyrc()).Diagnostics.Where(d => d.Code == "param-type-mismatch").ToArray();
+        var issues = SemanticModel.Analyze(src, analyzerConfig: new AnalyzerConfig()).Diagnostics.Where(d => d.Code == "param-type-mismatch").ToArray();
         Assert.Equal(errors, issues.Length);
         if (errors > 0) Assert.Equal(src.LastIndexOf("v)"), issues[0].Range.Start);
     }
@@ -83,7 +83,7 @@ public class IteratorTests
     public void StringIterationChecksLiteralContractWithoutNarrowingHover(string items,int errors)
     {
         var src="---@param kind 'a'|'b'\nlocal function accept(kind) end\nfor _,v in ipairs({"+items+"}) do accept(v) end";
-        var model=SemanticModel.Analyze(src,emmyrc:new Emmyrc());
+        var model=SemanticModel.Analyze(src,analyzerConfig:new AnalyzerConfig());
         Assert.Equal("string",model.InferAt(src.LastIndexOf("(v)")+1).DisplayName);
         Assert.Equal(errors,model.Diagnostics.Count(d=>d.Code=="param-type-mismatch"));
     }

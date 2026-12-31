@@ -41,7 +41,7 @@ public class SequenceContractTests
     [InlineData("{1,2}",",',',1,3",1)]
     public void Concat(string data, string bounds, int errors)
     {
-        var m=SemanticModel.Analyze("local a="+data+" local r=table.concat(a"+bounds+")",emmyrc:new Emmyrc());
+        var m=SemanticModel.Analyze("local a="+data+" local r=table.concat(a"+bounds+")",analyzerConfig:new AnalyzerConfig());
         Assert.Equal("string",m.FindSymbol("r").Type.DisplayName);
         Assert.DoesNotContain(m.Diagnostics,d=>d.Code=="redundant-parameter");
         Assert.Equal(errors,m.Diagnostics.Count(d=>d.Code=="param-type-mismatch"));

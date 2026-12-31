@@ -75,7 +75,7 @@ public sealed partial class SemanticBuilder
 
 	private FunctionType SpecialLibraryCall(FunctionType fn, SyntaxNode call, Scope scope)
 	{
-		var version = _emmyrc.RuntimeVersion;
+		var version = _analyzerConfig.RuntimeVersion;
 
 		bool Global(string name)
 		{
@@ -149,7 +149,7 @@ public sealed partial class SemanticBuilder
 			return Result(obj.Fields.LastOrDefault(f => Equals(FieldKey(f), fieldKey))?.ValueType ?? LuaType.Nil);
 		}
 
-		if (ReferenceEquals(fn, StdLib.FindMember("table", "unpack", _emmyrc.RuntimeVersion)) &&
+		if (ReferenceEquals(fn, StdLib.FindMember("table", "unpack", _analyzerConfig.RuntimeVersion)) &&
 			call.FirstChild(LuaSyntaxKind.CallArgList) is { } unpackArgs && Operands(unpackArgs).FirstOrDefault() is { } sequence &&
 			InferExpr(sequence, scope) is ArrayType array)
 
@@ -157,7 +157,7 @@ public sealed partial class SemanticBuilder
 			return Result(new VariadicType(MayBeNil(array.Element) ? array.Element : new NullableType(array.Element)));
 		}
 
-		if (ReferenceEquals(fn, StdLib.FindMember("math", "abs", _emmyrc.RuntimeVersion)) &&
+		if (ReferenceEquals(fn, StdLib.FindMember("math", "abs", _analyzerConfig.RuntimeVersion)) &&
 			call.FirstChild(LuaSyntaxKind.CallArgList) is { } absArgs && Operands(absArgs).FirstOrDefault() is { } operand &&
 			InferExpr(operand, scope).Equals(LuaType.Integer))
 		{

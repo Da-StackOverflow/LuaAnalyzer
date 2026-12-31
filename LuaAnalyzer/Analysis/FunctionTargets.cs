@@ -10,6 +10,12 @@ public sealed partial class SemanticBuilder
 		return ExportKey(index);
 	}
 
+	internal static bool IsClosureTarget(SyntaxNode node)
+	{
+		return node.Parent is { SyntaxKind: LocalStat or AssignStat } owner &&
+			owner.ChildrenOfKind(ClosureExpr).Any(closure => ClosureBinding(closure)?.Start == node.Start);
+	}
+
 	internal static SyntaxNode ClosureBinding(SyntaxNode closure)
 	{
 		var owner = closure.Parent;

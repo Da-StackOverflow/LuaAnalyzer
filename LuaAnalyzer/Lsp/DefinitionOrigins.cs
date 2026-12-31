@@ -115,6 +115,22 @@ public sealed partial class LspServer
 		var root  = model.SyntaxTree.Root;
 		var token = root.Descendants().Where(n => n.Start <= offset && offset <= n.End).SelectMany(n => n.ChildTokens()).FirstOrDefault(t => t.TokenKind == TkName && t.Start <= offset && offset <= t.End);
 		var node  = token?.Parent;
+		if (!string.IsNullOrEmpty(ws.Config.LuaJumpProtoId) && node?.SyntaxKind == IndexExpr &&
+			SemanticBuilder.NavigationKey(node)?.Start == token.Start &&
+			node.ChildNodes().FirstOrDefault() is { SyntaxKind: NameExpr } table && table.NameText() == ws.Config.LuaJumpProtoId)
+		{
+			lock (_proto)
+			{
+				var (doc, message) = _proto.UniqueMessage(token.Text, _projects.Keys.ToArray());
+				if (message != null)
+				{
+					return JsonSerializer.SerializeToNode(new LocationDto
+					{
+						Uri = PathToUri(doc.Path), Range = ToRange(doc.Text, message.Range),
+					}, LspJson.Options);
+				}
+			}
+		}
 		if (node == null)
 		{
 			var literal = root.Descendants().FirstOrDefault(n => n.SyntaxKind == LiteralExpr && n.Start <= offset && offset <= n.End && n.Parent?.SyntaxKind == CallArgList);

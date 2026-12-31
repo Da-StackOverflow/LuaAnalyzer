@@ -6,8 +6,8 @@ public class TypeAndStdlibTests
 {
     private static SemanticModel Analyze(string code)
     {
-        var emmyrc = new Emmyrc { DisabledDiagnostics = new HashSet<string>() };
-        return SemanticModel.Analyze(code, emmyrc: emmyrc);
+        var emmyrc = new AnalyzerConfig { DisabledDiagnostics = new HashSet<string>() };
+        return SemanticModel.Analyze(code, analyzerConfig: emmyrc);
     }
 
     [Fact]
@@ -52,8 +52,8 @@ public class TypeAndStdlibTests
     [Fact]
     public void StringFormatIsStdlib()
     {
-        var emmyrc = new Emmyrc { DisabledDiagnostics = new HashSet<string>() };
-        var ws = new Workspace(["/proj"], emmyrc: emmyrc);
+        var emmyrc = new AnalyzerConfig { DisabledDiagnostics = new HashSet<string>() };
+        var ws = new Workspace(["/proj"], analyzerConfig: emmyrc);
         ws.AddFile("/proj/a.lua", "local s = string.format('%s', 'a')");
         ws.Analyze();
         var ls = new LanguageService(ws);
@@ -74,8 +74,8 @@ public class TypeAndStdlibTests
                 local foo = 2
             end
             """;
-        var emmyrc = new Emmyrc { DisabledDiagnostics = new HashSet<string>() };
-        var ws = new Workspace(["/proj"], emmyrc: emmyrc);
+        var emmyrc = new AnalyzerConfig { DisabledDiagnostics = new HashSet<string>() };
+        var ws = new Workspace(["/proj"], analyzerConfig: emmyrc);
         ws.AddFile("/proj/a.lua", code);
         ws.Analyze();
         var ls = new LanguageService(ws);

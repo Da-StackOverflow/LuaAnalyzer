@@ -13,7 +13,7 @@ public class DebugPackageTests
     [InlineData(LuaLanguageLevel.Lua55, false, true, false)]
     public void Completion(LuaLanguageLevel version, bool legacy, bool modern, bool only51)
     {
-        var service = new LanguageService(new Workspace(emmyrc: new Emmyrc { RuntimeVersion = version }));
+        var service = new LanguageService(new Workspace(analyzerConfig: new AnalyzerConfig { RuntimeVersion = version }));
         var p = service.CompleteInText("package.", 8).Select(x => x.Label).ToHashSet();
         var d = service.CompleteInText("debug.", 6).Select(x => x.Label).ToHashSet();
         Assert.Equal(legacy, p.Contains("loaders"));
@@ -41,7 +41,7 @@ public class DebugPackageTests
     [InlineData("local r=debug.setmetatable(42,nil)", "integer")]
     public void Result(string src, string expected)
     {
-        var m = SemanticModel.Analyze(src, emmyrc: new Emmyrc());
+        var m = SemanticModel.Analyze(src, analyzerConfig: new AnalyzerConfig());
         Assert.Equal(expected, m.FindSymbol("r").Type.DisplayName);
         Assert.DoesNotContain(m.Diagnostics, d => d.Code is "undefined-global" or "redundant-parameter" or "missing-parameter" or "param-type-mismatch");
     }

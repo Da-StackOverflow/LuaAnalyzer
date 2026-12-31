@@ -3,7 +3,7 @@ namespace LuaAnalyzer.Tests;
 public class FieldReadParityTests
 {
     private const string Prefix = "---@class Box<T>\n---@field value T\nlocal Box={}\n---@class Item\n---@field name string\nlocal Item={}\n";
-    private static SemanticModel Model(string type, string body) => SemanticModel.Analyze(Prefix + "---@type " + type + "\nlocal obj\n" + body, emmyrc: new Emmyrc());
+    private static SemanticModel Model(string type, string body) => SemanticModel.Analyze(Prefix + "---@type " + type + "\nlocal obj\n" + body, analyzerConfig: new AnalyzerConfig());
     [Theory]
     [InlineData("Item?", "obj.name", "string")]
     [InlineData("Item|nil", "obj['name']", "string")]

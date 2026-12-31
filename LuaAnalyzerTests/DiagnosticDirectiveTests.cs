@@ -55,14 +55,14 @@ public class DiagnosticDirectiveTests
         var service=new LanguageService(ws);
         Assert.Single(service.DiagnosticsInText(source,a.Path),d=>d.Code=="unnecessary-if");
         Assert.DoesNotContain(service.DiagnosticsInText(b.Text,a.Path),d=>d.Code=="unnecessary-if");
-        Assert.False(Emmyrc.Default.IsDiagnosticEnabled("unnecessary-if"));
+        Assert.False(AnalyzerConfig.Default.IsDiagnosticEnabled("unnecessary-if"));
     }
 
     [Fact]
     public void SelectiveSuppressionAndRanges()
     {
         const string src="---@diagnostic disable-next-line: unnecessary-assert\nlocal x=assert(true)\nassert(false)";
-        var m=SemanticModel.Analyze(src,emmyrc:new Emmyrc());
+        var m=SemanticModel.Analyze(src,analyzerConfig:new AnalyzerConfig());
         Assert.Contains(m.Diagnostics,d=>d.Code=="unused");
         var range = Assert.Single(m.Diagnostics, d => d.Code == Code).Range;
         Assert.Equal(src.IndexOf("assert(false)", StringComparison.Ordinal), range.Start);

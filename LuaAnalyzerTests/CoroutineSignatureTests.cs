@@ -9,7 +9,7 @@ public class CoroutineSignatureTests
     [InlineData("local r=coroutine.resume(coroutine.create(f),1)", "boolean")]
     public void Results(string code, string expected)
     {
-        var m = SemanticModel.Analyze(Source + code, emmyrc: new Emmyrc());
+        var m = SemanticModel.Analyze(Source + code, analyzerConfig: new AnalyzerConfig());
         Assert.Equal(expected, m.FindSymbol("r").Type.DisplayName);
         Assert.DoesNotContain(m.Diagnostics, d => d.Code is "param-type-mismatch" or "missing-parameter" or "redundant-parameter");
     }
@@ -17,5 +17,5 @@ public class CoroutineSignatureTests
     [InlineData("w()", "missing-parameter")]
     [InlineData("w(false)", "param-type-mismatch")]
     [InlineData("w(1,2)", "redundant-parameter")]
-    public void Args(string code, string expected) => Assert.Contains(SemanticModel.Analyze(Source + code, emmyrc: new Emmyrc()).Diagnostics, d => d.Code == expected);
+    public void Args(string code, string expected) => Assert.Contains(SemanticModel.Analyze(Source + code, analyzerConfig: new AnalyzerConfig()).Diagnostics, d => d.Code == expected);
 }

@@ -36,10 +36,10 @@ public class StructuralDiagnosticTests
     [InlineData("---@class P\n---@field x number\n---@field y? string\nlocal P={}\n---@type P\nlocal a={x=1}", "missing-fields", 0)]
     public void CheckRule(string source, string code, int count)
     {
-        var enabled = SemanticModel.Analyze(source, emmyrc: new Emmyrc());
+        var enabled = SemanticModel.Analyze(source, analyzerConfig: new AnalyzerConfig());
         var hits = enabled.Diagnostics.Where(d => d.Code == code).ToArray();
         Assert.True(hits.Length == count, $"{code}: expected {count}, got {hits.Length}\n{enabled.SyntaxTree.Root}");
-        var disabled = SemanticModel.Analyze(source, emmyrc: new Emmyrc { DisabledDiagnostics = new HashSet<string> { code } });
+        var disabled = SemanticModel.Analyze(source, analyzerConfig: new AnalyzerConfig { DisabledDiagnostics = new HashSet<string> { code } });
         Assert.DoesNotContain(disabled.Diagnostics, d => d.Code == code);
     }
 }

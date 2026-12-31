@@ -13,7 +13,7 @@ public class GlobalVersionTests
     [InlineData(LuaLanguageLevel.LuaJit, "rawlen", false)]
     public void LanguageServiceVisibility(LuaLanguageLevel level, string name, bool available)
     {
-        var service = new LanguageService(new Workspace(emmyrc: new Emmyrc { RuntimeVersion = level }));
+        var service = new LanguageService(new Workspace(analyzerConfig: new AnalyzerConfig { RuntimeVersion = level }));
         var hover = service.HoverInText(name + "()", 1);
         Assert.Equal(available, hover.Type is FunctionType);
         var signature = service.SignatureHelpInText(name + "(", name.Length + 1);
@@ -38,10 +38,10 @@ public class GlobalVersionTests
             int number = level switch { LuaLanguageLevel.Lua52 => 52, LuaLanguageLevel.Lua53 => 53,
                 LuaLanguageLevel.Lua54 => 54, LuaLanguageLevel.Lua55 => 55, _ => 51 };
             bool expected = number >= first && number <= last;
-            var config = new Emmyrc { RuntimeVersion = level };
-            var model = SemanticModel.Analyze("local x=" + name, emmyrc: config);
+            var config = new AnalyzerConfig { RuntimeVersion = level };
+            var model = SemanticModel.Analyze("local x=" + name, analyzerConfig: config);
             Assert.Equal(!expected, model.Diagnostics.Any(d => d.Code == "undefined-global"));
-            var service = new LanguageService(new Workspace(emmyrc: config));
+            var service = new LanguageService(new Workspace(analyzerConfig: config));
             Assert.Equal(expected, service.CompleteInText(name, name.Length).Any(x => x.Label == name));
         }
     }
@@ -53,5 +53,5 @@ public class GlobalVersionTests
     [InlineData("local f,r=loadfile()", "string?")]
     [InlineData("local rawlen=function() return 's' end; local r=rawlen()", "string")]
     public void Result(string src, string expected) => Assert.Equal(expected,
-        SemanticModel.Analyze(src, emmyrc: new Emmyrc { RuntimeVersion = LuaLanguageLevel.Lua54 }).FindSymbol("r").Type.DisplayName);
+        SemanticModel.Analyze(src, analyzerConfig: new AnalyzerConfig { RuntimeVersion = LuaLanguageLevel.Lua54 }).FindSymbol("r").Type.DisplayName);
 }

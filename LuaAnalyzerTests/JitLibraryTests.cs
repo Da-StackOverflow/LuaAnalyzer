@@ -16,7 +16,7 @@ public class JitLibraryTests
     [InlineData("local jit={version=1}; local r=jit.version", "integer")]
     public void Result(string code, string expected)
     {
-        var ws = new Workspace(["/proj"], emmyrc: new Emmyrc { RuntimeVersion = LuaLanguageLevel.LuaJit });
+        var ws = new Workspace(["/proj"], analyzerConfig: new AnalyzerConfig { RuntimeVersion = LuaLanguageLevel.LuaJit });
         var file = ws.AddFile("/proj/main.lua", code);
         ws.Analyze();
         Assert.Equal(expected, file.Model.FindSymbol("r").Type.DisplayName);
@@ -29,7 +29,7 @@ public class JitLibraryTests
     [InlineData(LuaLanguageLevel.Lua54,false)]
     public void Completion(LuaLanguageLevel level, bool enabled)
     {
-        var service = new LanguageService(new Workspace(emmyrc: new Emmyrc { RuntimeVersion = level }));
+        var service = new LanguageService(new Workspace(analyzerConfig: new AnalyzerConfig { RuntimeVersion = level }));
         const string text = "local u=require('jit.util'); u.";
         Assert.Equal(enabled, service.CompleteInText(text, text.Length).Any(x => x.Label == "funcinfo"));
         Assert.Equal(enabled, service.CompleteInText("jit.", 4).Any(x => x.Label == "status"));

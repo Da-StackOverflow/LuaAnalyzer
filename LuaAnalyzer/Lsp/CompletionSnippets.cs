@@ -157,7 +157,7 @@ public sealed partial class LspServer
 		return text.Replace("\\", "\\\\").Replace("$", "\\$").Replace("}", "\\}");
 	}
 
-	private static void FillSnippets(JsonArray entries, CompletionItem[] candidates, Emmyrc config, string text, int offset)
+	private static void FillSnippets(JsonArray entries, CompletionItem[] candidates, AnalyzerConfig config, string text, int offset)
 	{
 		if (offset < 0 || offset > text.Length)
 		{

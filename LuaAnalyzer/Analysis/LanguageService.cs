@@ -99,6 +99,7 @@ public enum SemanticTokenType
 	Operator,
 	Macro,
 	Method,
+	EnumMember,
 }
 
 public enum SemanticTokenModifier
@@ -162,7 +163,7 @@ public sealed partial class LanguageService
 		RebuildIndex();
 	}
 
-	public static LanguageService FromProject(string luaScriptsRoot, Emmyrc config = null)
+	public static LanguageService FromProject(string luaScriptsRoot, AnalyzerConfig config = null)
 	{
 		var ws = Workspace.OpenProject(luaScriptsRoot, config);
 		ws.Analyze();
@@ -1857,6 +1858,7 @@ public sealed partial class LanguageService
 
 	private IReadOnlyList<SemanticToken> BuildSemanticTokens(SemanticModel model, CancellationToken cancellation)
 	{
+		var resolvedTables = new Dictionary<string, TableShape>(StringComparer.Ordinal);
 		var tokens = new List<SemanticToken>();
 		foreach (var node in model.SyntaxTree.Root.DescendantsAndSelf())
 		{
@@ -1894,6 +1896,24 @@ public sealed partial class LanguageService
 					else if (node.SyntaxKind == LuaSyntaxKind.LocalFuncStat || (node.Parent?.SyntaxKind == LuaSyntaxKind.LocalFuncStat && node.SyntaxKind == LuaSyntaxKind.LocalName))
 					{
 						type     = SemanticTokenType.Function;
+						modifier = SemanticTokenModifier.Declaration;
+					}
+					else if (node.Parent?.SyntaxKind == LuaSyntaxKind.FuncStat && node.SyntaxKind is LuaSyntaxKind.IndexExpr or LuaSyntaxKind.NameExpr)
+					{
+						type = node.SyntaxKind == LuaSyntaxKind.IndexExpr ? SemanticTokenType.Method : SemanticTokenType.Function;
+						modifier = SemanticTokenModifier.Declaration;
+					}
+					else if (TableColor(model, node, token, resolvedTables) is { } tableColor)
+					{
+						type = tableColor;
+					}
+					else if (node.SyntaxKind == LuaSyntaxKind.NameExpr && node.Parent?.SyntaxKind is LuaSyntaxKind.CallExpr or LuaSyntaxKind.RequireCallExpr or LuaSyntaxKind.ErrorCallExpr or LuaSyntaxKind.AssertCallExpr or LuaSyntaxKind.TypeCallExpr or LuaSyntaxKind.SetmetatableCallExpr)
+					{
+						type = SemanticTokenType.Function;
+					}
+					else if (node.SyntaxKind is LuaSyntaxKind.LocalName or LuaSyntaxKind.NameExpr && SemanticBuilder.IsClosureTarget(node))
+					{
+						type = SemanticTokenType.Function;
 						modifier = SemanticTokenModifier.Declaration;
 					}
 					else if (node.SyntaxKind == LuaSyntaxKind.LocalName && node.Parent?.FirstChild(LuaSyntaxKind.RequireCallExpr) != null)
@@ -2084,7 +2104,11 @@ public sealed partial class LanguageService
 		}
 
 		var symbol = model.ResolveNameAt(token.Range.Start) ?? model.RootScope.Lookup(name);
-		if (symbol?.Type is FunctionType)
+		if (parent.SyntaxKind == LuaSyntaxKind.NameExpr && symbol == null)
+		{
+			symbol = FileSymbols(model).FindValue(name);
+		}
+		if (symbol?.Type is FunctionType || symbol?.Syntax?.Parent?.SyntaxKind is LuaSyntaxKind.LocalFuncStat or LuaSyntaxKind.FuncStat)
 		{
 			return SemanticTokenType.Function;
 		}

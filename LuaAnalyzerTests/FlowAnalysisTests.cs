@@ -307,7 +307,7 @@ public class FlowAnalysisTests
     [InlineData("if x then x=nil end",1)]
     public void NilAfterMerge(string body,int count)
     {
-        var m=SemanticModel.Analyze("---@type table?\nlocal x=get()\n"+body+"\nreturn x.id",emmyrc:new Emmyrc());
+        var m=SemanticModel.Analyze("---@type table?\nlocal x=get()\n"+body+"\nreturn x.id",analyzerConfig:new AnalyzerConfig());
         Assert.Equal(count,m.Diagnostics.Count(d=>d.Code=="need-check-nil"));
     }
 }

@@ -14,7 +14,7 @@ public class TypeReferenceTests
     [InlineData("---@return Missing\nlocal function f() end", 1)]
     public void Names(string source, int expected)
     {
-        var model = SemanticModel.Analyze(source, emmyrc: new Emmyrc());
+        var model = SemanticModel.Analyze(source, analyzerConfig: new AnalyzerConfig());
         Assert.Equal(expected, model.Diagnostics.Count(d => d.Code == "type-not-found"));
         Assert.DoesNotContain(SemanticModel.Analyze(source).Diagnostics, d => d.Code == "type-not-found");
     }
@@ -24,8 +24,8 @@ public class TypeReferenceTests
     [InlineData("undefined-field", 1, 0)]
     public void IndependentReadWriteDiagnostics(string disabled, int writes, int reads)
     {
-        var config = new Emmyrc { DisabledDiagnostics = new HashSet<string> { disabled } };
-        var model = SemanticModel.Analyze("---@class A\nlocal A={}\n---@type A\nlocal obj\nobj.newKey=1\nlocal v=obj.missing", emmyrc: config);
+        var config = new AnalyzerConfig { DisabledDiagnostics = new HashSet<string> { disabled } };
+        var model = SemanticModel.Analyze("---@class A\nlocal A={}\n---@type A\nlocal obj\nobj.newKey=1\nlocal v=obj.missing", analyzerConfig: config);
         Assert.Equal(writes, model.Diagnostics.Count(d => d.Code == "inject-field"));
         Assert.Equal(reads, model.Diagnostics.Count(d => d.Code == "undefined-field"));
     }
@@ -46,7 +46,7 @@ public class TypeReferenceTests
     [InlineData("any", "obj.extra=1", 0)]
     public void Writes(string type, string body, int expected)
     {
-        var ws = new Workspace(["/proj"], emmyrc: new Emmyrc());
+        var ws = new Workspace(["/proj"], analyzerConfig: new AnalyzerConfig());
         var source = $"---@type {type}\nlocal obj\n{body}";
         var file = ws.AddFile("/proj/main.lua", source);
         ws.AddFile("/proj/types.lua", "---@class Base<T>\n---@field value T\nlocal B={}\n---@class Child: Base<number>\nlocal C={}\n---@alias Alias Child");

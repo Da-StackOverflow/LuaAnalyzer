@@ -15,7 +15,7 @@ public sealed partial class SemanticBuilder
 
 	private void ReportIssue(string code, SourceRange range, string message)
 	{
-		if (_emmyrc.IsDiagnosticEnabled(code) && _reportedIssues.Add((code, range)))
+		if (_analyzerConfig.IsDiagnosticEnabled(code) && _reportedIssues.Add((code, range)))
 
 		{
 			_diagnostics.Add(new() { Code = code, Range = range, Message = message, });
@@ -118,7 +118,7 @@ public sealed partial class SemanticBuilder
 				return true;
 			}
 
-			if (_emmyrc.LoadStandardLibrary && to.Equals(LuaType.String) && from is NamedType { Name: "type" or "std.type", } builtin && FindTypeAlias(builtin.Name) == null)
+			if (_analyzerConfig.LoadStandardLibrary && to.Equals(LuaType.String) && from is NamedType { Name: "type" or "std.type", } builtin && FindTypeAlias(builtin.Name) == null)
 			{
 				return true;
 			}
@@ -165,7 +165,7 @@ public sealed partial class SemanticBuilder
 			}
 
 			// A known, different literal is never a widened base-typed value.
-			if (_emmyrc.DocBaseConstMatchBaseType && to is LiteralType constant && from is PrimitiveType &&
+			if (_analyzerConfig.DocBaseConstMatchBaseType && to is LiteralType constant && from is PrimitiveType &&
 				LiteralKey(site) == null && constant.Value switch
 				{
 					string      => from.Equals(LuaType.String),
@@ -398,7 +398,7 @@ public sealed partial class SemanticBuilder
 				case TableArrayExpr or TableObjectExpr:
 					CheckTableKeys(node);
 					break;
-				case CallExpr when _emmyrc.IsDiagnosticEnabled(DiagnosticCode.CallNonCallable):
+				case CallExpr when _analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.CallNonCallable):
 					var target = node.ChildNodes().FirstOrDefault(c => IsExpr(c.SyntaxKind));
 					if (target == null)
 					{
@@ -489,7 +489,7 @@ public sealed partial class SemanticBuilder
 			}
 		}
 
-		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.MissingFields) || AttributesOf(statement).Any(a => a.Optimization == OptimizationCode.SkipTableFieldsCheck))
+		if (!_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.MissingFields) || AttributesOf(statement).Any(a => a.Optimization == OptimizationCode.SkipTableFieldsCheck))
 		{
 			return;
 		}
@@ -526,7 +526,7 @@ public sealed partial class SemanticBuilder
 	private void CheckTableKeys(SyntaxNode table)
 	{
 		var fields = table.ChildNodes().Where(c => c.SyntaxKind is TableFieldAssign or TableFieldValue).ToList();
-		if (fields.Count > 50 || !_emmyrc.IsDiagnosticEnabled(DiagnosticCode.DuplicateIndex))
+		if (fields.Count > 50 || !_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.DuplicateIndex))
 		{
 			return;
 		}

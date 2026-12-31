@@ -80,7 +80,7 @@ public sealed partial class SemanticBuilder
 
 	private void CheckClassBounds()
 	{
-		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.GenericConstraintMismatch))
+		if (!_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.GenericConstraintMismatch))
 		{
 			return;
 		}

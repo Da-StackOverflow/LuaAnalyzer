@@ -21,7 +21,7 @@ public class ProjectConfigTests
     public void Disabled()
     {
         var config = ProjectConfig.Parse("""{"diagnostics":{"enable":false}}""");
-        Assert.Empty(SemanticModel.Analyze("---@diagnostic enable: unused\nlocal x=1",emmyrc:config).Diagnostics);
+        Assert.Empty(SemanticModel.Analyze("---@diagnostic enable: unused\nlocal x=1",analyzerConfig:config).Diagnostics);
     }
 
     [Theory]

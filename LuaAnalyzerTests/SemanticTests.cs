@@ -89,8 +89,8 @@ public class SemanticTests
     [Fact]
     public void UndefinedGlobalDiagnostic()
     {
-        var emmyrc = new Emmyrc { DisabledDiagnostics = new HashSet<string>() };
-        var model = SemanticModel.Analyze("print(notDefined)", emmyrc: emmyrc);
+        var emmyrc = new AnalyzerConfig { DisabledDiagnostics = new HashSet<string>() };
+        var model = SemanticModel.Analyze("print(notDefined)", analyzerConfig: emmyrc);
         Assert.Contains(model.Diagnostics, d => d.Code == "undefined-global" && d.Message.Contains("notDefined"));
     }
 

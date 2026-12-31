@@ -15,7 +15,7 @@ public class PackageWorkspaceTests : IDisposable
     [Fact] public void IgnoredParentOfRoot()
     {
         Put("ignored/project/main.lua"); Put("ignored/project/ignored/skip.lua");
-        var ws=Workspace.OpenProject(Path.Combine(root.FullName,"ignored/project"),new Emmyrc {IgnoreDir=["ignored"]});
+        var ws=Workspace.OpenProject(Path.Combine(root.FullName,"ignored/project"),new AnalyzerConfig {IgnoreDir=["ignored"]});
         Assert.Equal("main.lua",Assert.Single(ws.Files).FileName);
     }
     private Workspace Open(string json)
@@ -74,7 +74,7 @@ public class PackageWorkspaceTests : IDisposable
         Put("lib/data/init.luau", "return {x=42}");
         Put("main.lua", "local m=require('lib.data') local x=m.x");
         Put("skip.txt");
-        var ws = Workspace.OpenProject(root.FullName, new Emmyrc { Extensions = [extension] });
+        var ws = Workspace.OpenProject(root.FullName, new AnalyzerConfig { Extensions = [extension] });
         ws.Analyze();
         Assert.Equal(2, ws.Files.Count);
         Assert.Equal("integer", ws.FindModule("main").Model.FindSymbol("x").Type.DisplayName);

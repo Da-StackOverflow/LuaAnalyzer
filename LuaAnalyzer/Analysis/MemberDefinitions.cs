@@ -118,7 +118,7 @@ public sealed partial class SemanticBuilder
 				}
 
 				var member = SemanticModel.UnquoteLuaString(token.Text);
-				if (value != null && receiver.SyntaxKind == NameExpr && _emmyrc.IsDiagnosticEnabled(DiagnosticCode.AssignTypeMismatch))
+				if (value != null && receiver.SyntaxKind == NameExpr && _analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.AssignTypeMismatch))
 				{
 					var className = classes.GetValueOrDefault(Identity(receiver)) ?? (VisibleDeclaration(receiver)?.Type is { } boundType ? ClassMembers.Name(boundType) : null);
 					if (receiver.NameText() == "self")

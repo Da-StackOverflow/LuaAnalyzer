@@ -3,7 +3,7 @@ namespace LuaAnalyzer.Tests;
 
 public sealed class CastFlowTests
 {
-    static SemanticModel Model(string code)=>SemanticModel.Analyze(code,emmyrc:new Emmyrc());
+    static SemanticModel Model(string code)=>SemanticModel.Analyze(code,analyzerConfig:new AnalyzerConfig());
     [Theory]
     [InlineData("string|integer","string","string")]
     [InlineData("string|integer","-string","integer")]

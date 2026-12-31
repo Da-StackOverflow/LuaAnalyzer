@@ -14,7 +14,7 @@ public sealed partial class SemanticBuilder
 
 	private void CheckTypeReferencesAndWrites()
 	{
-		if (_emmyrc.IsDiagnosticEnabled(DiagnosticCode.TypeNotFound))
+		if (_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.TypeNotFound))
 
 		{
 			foreach (var comment in _tree.Root.DescendantsAndSelf().Where(n => n.SyntaxKind == Comment))
@@ -69,7 +69,7 @@ public sealed partial class SemanticBuilder
 			}
 		}
 
-		if (_emmyrc.IsDiagnosticEnabled(DiagnosticCode.UndefinedField))
+		if (_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.UndefinedField))
 
 		{
 			foreach (var index in _tree.Root.Descendants().Where(n => n.SyntaxKind == IndexExpr && !IsFieldWrite(n)))
@@ -91,8 +91,8 @@ public sealed partial class SemanticBuilder
 			}
 		}
 
-		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.InjectField) && !_emmyrc.IsDiagnosticEnabled(DiagnosticCode.ParamTypeMismatch) &&
-			!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.AssignTypeMismatch))
+		if (!_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.InjectField) && !_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.ParamTypeMismatch) &&
+			!_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.AssignTypeMismatch))
 		{
 			return;
 		}
@@ -189,7 +189,7 @@ public sealed partial class SemanticBuilder
 				continue;
 			}
 
-			if (key == null || !_emmyrc.IsDiagnosticEnabled(DiagnosticCode.InjectField))
+			if (key == null || !_analyzerConfig.IsDiagnosticEnabled(DiagnosticCode.InjectField))
 			{
 				continue;
 			}
@@ -316,7 +316,7 @@ public sealed partial class SemanticBuilder
 				return value;
 			}
 
-			if (!_emmyrc.StrictArrayIndex || MayBeNil(value) || value.Equals(LuaType.Any) ||
+			if (!_analyzerConfig.StrictArrayIndex || MayBeNil(value) || value.Equals(LuaType.Any) ||
 				value.Equals(LuaType.Unknown) || IsBoundedArrayRead(expr, site))
 			{
 				return value;

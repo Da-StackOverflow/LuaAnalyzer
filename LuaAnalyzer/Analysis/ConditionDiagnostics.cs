@@ -110,7 +110,7 @@ public sealed partial class SemanticBuilder
 			}
 
 			var code = assertion ? DiagnosticCode.UnnecessaryAssert : DiagnosticCode.UnnecessaryIf;
-			if (!_emmyrc.IsDiagnosticEnabled(code))
+			if (!_analyzerConfig.IsDiagnosticEnabled(code))
 			{
 				continue;
 			}

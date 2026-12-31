@@ -207,6 +207,30 @@ internal sealed class ProtoIndex
 	private readonly Dictionary<string, Document> _indexed = new(CommandInputs.Paths);
 	internal int Revision { get; private set; }
 
+	private int _messageRevision = -1;
+	private readonly Dictionary<string, (Document File, Site Symbol)> _messages = new(StringComparer.Ordinal);
+
+	internal (Document File, Site Symbol) UniqueMessage(string name, string[] roots)
+	{
+		EnsureIndex(roots, null);
+		if (_messageRevision != Revision)
+		{
+			_messages.Clear();
+			foreach (var doc in _indexed.Values)
+			{
+				foreach (var site in doc.Sites)
+				{
+					if (site.Kind == "message" && !_messages.TryAdd(site.Name, (doc, site)))
+					{
+						_messages[site.Name] = default;
+					}
+				}
+			}
+			_messageRevision = Revision;
+		}
+		return _messages.GetValueOrDefault(name);
+	}
+
 	private void Index(Document doc)
 	{
 		_indexed[doc.Path] = doc;

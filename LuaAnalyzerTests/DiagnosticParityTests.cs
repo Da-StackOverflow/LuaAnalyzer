@@ -13,7 +13,7 @@ public class DiagnosticParityTests
     public void OverrideOrder(string prefix, bool expected)
     {
         var config=ProjectConfig.Parse("""{"diagnostics":{"disable":["undefined-global"],"enables":["undefined-global"]}}""");
-        var model=SemanticModel.Analyze(prefix+"missing()",emmyrc:config);
+        var model=SemanticModel.Analyze(prefix+"missing()",analyzerConfig:config);
         Assert.Equal(expected,model.Diagnostics.Any(d=>d.Code=="undefined-global"));
         Assert.False(config.IsDiagnosticEnabled("undefined-global"));
     }
@@ -24,8 +24,8 @@ public class DiagnosticParityTests
     public void MetaDoesNotLeak(string prefix)
     {
         var config=ProjectConfig.Parse("""{"diagnostics.enables":["undefined-global"]}""");
-        Assert.Empty(SemanticModel.Analyze(prefix+"missing()",emmyrc:config).Diagnostics);
-        Assert.Contains(SemanticModel.Analyze("missing()",emmyrc:config).Diagnostics,d=>d.Code=="undefined-global");
+        Assert.Empty(SemanticModel.Analyze(prefix+"missing()",analyzerConfig:config).Diagnostics);
+        Assert.Contains(SemanticModel.Analyze("missing()",analyzerConfig:config).Diagnostics,d=>d.Code=="undefined-global");
     }
 
     [Theory]
@@ -47,12 +47,12 @@ public class DiagnosticParityTests
     [InlineData("local k='a' require(k) k='b' require(k)",0)]
     [InlineData("local k='a' do require(k) end do require(k) end",0)]
     [InlineData("local k='a' local x=require(k).x require('a')",0)]
-    public void ConstantImports(string text,int expected) => Assert.Equal(expected,SemanticModel.Analyze(text,emmyrc:new Emmyrc()).Diagnostics.Count(d=>d.Code=="duplicate-require"));
+    public void ConstantImports(string text,int expected) => Assert.Equal(expected,SemanticModel.Analyze(text,analyzerConfig:new AnalyzerConfig()).Diagnostics.Count(d=>d.Code=="duplicate-require"));
 
     private static string Report(string text, DiagnosticReport.Format format, string path="a.lua",string root=null,bool chinese=false)
     {
         using var output=new StringWriter();
-        DiagnosticReport.Write([(path,SemanticModel.Analyze(text,emmyrc:new Emmyrc()))],output,format,root:root,chinese:chinese);
+        DiagnosticReport.Write([(path,SemanticModel.Analyze(text,analyzerConfig:new AnalyzerConfig()))],output,format,root:root,chinese:chinese);
         return output.ToString();
     }
 

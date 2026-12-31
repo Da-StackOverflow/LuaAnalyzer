@@ -17,9 +17,9 @@ public class ConditionDiagnosticTests
     [InlineData("---@type string|number\nlocal x\nif x then end", "unnecessary-if", 1)]
     public void Conditions(string src,string code,int count)
     {
-        var model=SemanticModel.Analyze(src,emmyrc:new Emmyrc());
+        var model=SemanticModel.Analyze(src,analyzerConfig:new AnalyzerConfig());
         Assert.Equal(count,model.Diagnostics.Count(d=>d.Code==code));
-        Assert.DoesNotContain(SemanticModel.Analyze(src,emmyrc:new Emmyrc{DisabledDiagnostics=new HashSet<string>{code}}).Diagnostics,d=>d.Code==code);
+        Assert.DoesNotContain(SemanticModel.Analyze(src,analyzerConfig:new AnalyzerConfig{DisabledDiagnostics=new HashSet<string>{code}}).Diagnostics,d=>d.Code==code);
     }
 
     [Theory]

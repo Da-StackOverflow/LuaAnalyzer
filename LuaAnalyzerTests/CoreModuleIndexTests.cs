@@ -38,7 +38,7 @@ public class CoreModuleIndexTests
     [Fact]
     public void Factorio()
     {
-        var ws = new Workspace(["/mods"],emmyrc:new Emmyrc { ModuleMap=[new("^__(.*)__(.*)$","$1$2"),new(@"^(.*)\.lua$","$1")] });
+        var ws = new Workspace(["/mods"],analyzerConfig:new AnalyzerConfig { ModuleMap=[new("^__(.*)__(.*)$","$1$2"),new(@"^(.*)\.lua$","$1")] });
         var file = ws.AddFile("/mods/signalstrings/signalstrings.lua", "");
         Assert.Equal("signalstrings.signalstrings",file.ModuleName);
         foreach(var path in new[]{"__signalstrings__/signalstrings.lua","__signalstrings__.signalstrings","__signalstrings__/signalstrings"}) Assert.Same(file,ws.FindModule(path));

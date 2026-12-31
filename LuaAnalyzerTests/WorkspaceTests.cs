@@ -11,7 +11,7 @@ public class WorkspaceTests
     [InlineData("{\"strict\":{\"requirePath\":false}}", false)]
     public void StrictPathsDisableBothFallbacks(string json, bool strict)
     {
-        var ws = new Workspace(["/proj"], emmyrc: ProjectConfig.Parse(json));
+        var ws = new Workspace(["/proj"], analyzerConfig: ProjectConfig.Parse(json));
         var provider = ws.AddFile("/proj/vendor/net/client.lua", "return 1");
         Assert.Same(provider, ws.FindModule("vendor/net/client"));
         Assert.Equal(strict, ws.FindModule("net.client") == null);
@@ -43,8 +43,8 @@ public class WorkspaceTests
     [InlineData(true)]
     public void RewritePrioritySurvivesRemovalAndRestoration(bool strict)
     {
-        var cfg = new Emmyrc { StrictRequirePath = strict, ModuleMap = [new(@"^old\.", "mid."), new(@"^mid\.", "api.")] };
-        var ws = new Workspace(["/proj"], emmyrc: cfg);
+        var cfg = new AnalyzerConfig { StrictRequirePath = strict, ModuleMap = [new(@"^old\.", "mid."), new(@"^mid\.", "api.")] };
+        var ws = new Workspace(["/proj"], analyzerConfig: cfg);
         var use = ws.AddFile("/proj/use.lua", "local m=require('old.data') local x=m.x");
         Assert.Null(ws.FindModule("old.data"));
         var fuzzy = ws.AddFile("/proj/vendor/api/data.lua", "return {x=false}");
@@ -73,7 +73,7 @@ public class WorkspaceTests
     public void MostSpecificPatternAndNestedRoot(string relative, string name)
     {
         var ws = new Workspace(["/proj", "/proj/game"], ["?.lua", "?/init.lua", "src/?.mod.lua"],
-            emmyrc: new Emmyrc { Extensions = ["*.luau"] });
+            analyzerConfig: new AnalyzerConfig { Extensions = ["*.luau"] });
         Assert.Equal(name, ws.InferModuleName("/proj/game/" + relative));
     }
 
@@ -357,8 +357,8 @@ public class WorkspaceTests
     [Fact]
     public void UnresolvedRequireDiagnostic()
     {
-        var emmyrc = new Emmyrc { DisabledDiagnostics = new HashSet<string>() };
-        var ws = new Workspace(["/proj"], emmyrc: emmyrc);
+        var emmyrc = new AnalyzerConfig { DisabledDiagnostics = new HashSet<string>() };
+        var ws = new Workspace(["/proj"], analyzerConfig: emmyrc);
         ws.AddFile("/proj/main.lua", "local x = require('missing')");
         ws.Analyze();
 
@@ -384,9 +384,9 @@ public class WorkspaceTests
     [Fact]
     public void IgnoreGlobsSkipCfg()
     {
-        Assert.True(Emmyrc.Default.ShouldIgnore("D:/LuaScripts/GameScripts/Cfg.lua"));
-        Assert.True(Emmyrc.Default.ShouldIgnore("D:/LuaScripts/.svn/x.lua"));
-        Assert.False(Emmyrc.Default.ShouldIgnore("D:/LuaScripts/GameScripts/Battle/Foo.lua"));
+        Assert.True(AnalyzerConfig.Default.ShouldIgnore("D:/LuaScripts/GameScripts/Cfg.lua"));
+        Assert.True(AnalyzerConfig.Default.ShouldIgnore("D:/LuaScripts/.svn/x.lua"));
+        Assert.False(AnalyzerConfig.Default.ShouldIgnore("D:/LuaScripts/GameScripts/Battle/Foo.lua"));
     }
 
     [Fact]

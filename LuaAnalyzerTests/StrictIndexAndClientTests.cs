@@ -13,7 +13,7 @@ public class StrictIndexTests
     {
         var cfg=ProjectConfig.Parse(json);
         Assert.Equal(strict,cfg.StrictArrayIndex);
-        var model=SemanticModel.Analyze("---@type string[]\nlocal list\nlocal result=list[42]",emmyrc:cfg);
+        var model=SemanticModel.Analyze("---@type string[]\nlocal list\nlocal result=list[42]",analyzerConfig:cfg);
         Assert.Equal(strict?"string?":"string",model.FindSymbol("result").Type.DisplayName);
     }
 
@@ -29,7 +29,7 @@ public class StrictIndexTests
     public void LoopBounds(string limits,string index,string expected)
     {
         var source="---@type string[]\nlocal list\n---@type string[]\nlocal other\nfor i="+limits+" do\nlocal result=list["+index+"]\nend";
-        var model=SemanticModel.Analyze(source,emmyrc:ProjectConfig.Parse("{}"));
+        var model=SemanticModel.Analyze(source,analyzerConfig:ProjectConfig.Parse("{}"));
         Assert.Equal(expected,model.RootScope.InnermostAt(source.IndexOf("result",StringComparison.Ordinal)).Lookup("result").Type.DisplayName);
     }
 
