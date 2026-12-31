@@ -470,7 +470,7 @@ public sealed partial class SemanticBuilder
 
 	private void CheckExportFields()
 	{
-		if (!_emmyrc.IsDiagnosticEnabled("inject-field") && !_emmyrc.IsDiagnosticEnabled("undefined-field"))
+		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.InjectField) && !_emmyrc.IsDiagnosticEnabled(DiagnosticCode.UndefinedField))
 		{
 			return;
 		}
@@ -504,7 +504,7 @@ public sealed partial class SemanticBuilder
 				surface = export;
 				if (write && (_emmyrc.ReadOnlyImportedTables || RejectsField(surface, field)))
 				{
-					ReportIssue("inject-field", key.Range, $"Cannot write field `{field}` on imported module `{module}`.");
+					ReportIssue(DiagnosticCode.InjectField, key.Range, $"Cannot write field `{field}` on imported module `{module}`.");
 				}
 			}
 			else if (symbol == null || !locals.TryGetValue(symbol, out surface))
@@ -514,7 +514,7 @@ public sealed partial class SemanticBuilder
 
 			if (!write && RejectsField(surface, field))
 			{
-				ReportIssue("undefined-field", key.Range, $"Undefined export field `{field}`.");
+				ReportIssue(DiagnosticCode.UndefinedField, key.Range, $"Undefined export field `{field}`.");
 			}
 		}
 	}

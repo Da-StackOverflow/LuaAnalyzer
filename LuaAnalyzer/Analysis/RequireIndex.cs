@@ -35,14 +35,14 @@ internal sealed class RequireIndex
 		return token == null ? null : SemanticModel.UnquoteLuaString(token.Text);
 	}
 
+	private readonly Dictionary<LuaFile, HashSet<string>> _methodsByFile = new();
+
 	private void Getter(LuaFile file, string method, SyntaxNode fn, bool self = false)
 	{
-		if (!getters.TryGetValue(method, out var entries))
+		if (getters.TryGetValue(method, out var entries))
 		{
-			getters[method] = entries = new();
+			entries.Remove(file);
 		}
-
-		entries.Remove(file);
 		if (Returned(fn) is not { } value)
 		{
 			return;
@@ -59,6 +59,17 @@ internal sealed class RequireIndex
 			return;
 		}
 
+		if (entries == null)
+		{
+			getters[method] = entries = new();
+		}
+
+		if (!_methodsByFile.TryGetValue(file, out var methods))
+		{
+			_methodsByFile[file] = methods = [];
+		}
+
+		methods.Add(method);
 		entries[file] = (value, self);
 	}
 
@@ -212,6 +223,39 @@ internal sealed class RequireIndex
 
 	internal RequireIndex(IEnumerable<LuaFile> files)
 	{
+		Add(files);
+	}
+
+	internal void Replace(LuaFile old, LuaFile current, IEnumerable<LuaFile> files)
+	{
+		if (old?.Text.Contains("setmetatable", StringComparison.Ordinal) == true || current?.Text.Contains("setmetatable", StringComparison.Ordinal) == true)
+		{
+			loaders.Clear();
+			ambiguous.Clear();
+			Add(files.Where(f => f.Text.Contains("setmetatable", StringComparison.Ordinal)));
+		}
+
+		if (old != null && _methodsByFile.Remove(old, out var methods))
+		{
+			foreach (var method in methods)
+			{
+				var entries = getters[method];
+				entries.Remove(old);
+				if (entries.Count == 0)
+				{
+					getters.Remove(method);
+				}
+			}
+		}
+
+		if (current != null && !current.Text.Contains("setmetatable", StringComparison.Ordinal))
+		{
+			Add([current]);
+		}
+	}
+
+	private void Add(IEnumerable<LuaFile> files)
+	{
 		foreach (var file in files)
 		{
 			var locals = new Dictionary<string, SyntaxNode>();
@@ -244,12 +288,15 @@ internal sealed class RequireIndex
 						loaders.Remove(target);
 					}
 
-					foreach (var (method, entries) in getters)
-
+					if (_methodsByFile.TryGetValue(file, out var methods))
 					{
-						if (method == target || method.StartsWith(target + ".", StringComparison.Ordinal))
+						var prefix = target + ".";
+						foreach (var method in methods)
 						{
-							entries.Remove(file);
+							if (method == target || method.StartsWith(prefix, StringComparison.Ordinal))
+							{
+								getters[method].Remove(file);
+							}
 						}
 					}
 

@@ -13,7 +13,7 @@ public sealed partial class SemanticBuilder
 	{
 		foreach (var error in _tree.Errors)
 		{
-			var code = error.Kind == LuaParseErrorKind.DocError ? "doc-syntax-error" : "syntax-error";
+			var code = (error.Kind == LuaParseErrorKind.DocError ? DiagnosticCode.DocSyntaxError : DiagnosticCode.SyntaxError).GetName();
 			if (_emmyrc.IsDiagnosticEnabled(code))
 			{
 				_diagnostics.Add(new() { Code = code, Range = error.Range, Message = error.Message, });
@@ -28,7 +28,7 @@ public sealed partial class SemanticBuilder
 				_requiredTypeArgs[name] = Array.FindLastIndex(parameters, p => p.FirstToken(TkDocMatch) == null && p.FirstToken(TkDots) == null) + 1;
 			}
 
-			if (!_emmyrc.IsDiagnosticEnabled("syntax-error"))
+			if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.SyntaxError))
 			{
 				continue;
 			}
@@ -46,25 +46,25 @@ public sealed partial class SemanticBuilder
 					if (fn?.FirstChild(ParamList) is { } list && list.FirstDescendantToken(TkDots) == null)
 
 					{
-						ReportIssue("syntax-error", token.Range, "Cannot use `...` outside a vararg function.");
+						ReportIssue(DiagnosticCode.SyntaxError, token.Range, "Cannot use `...` outside a vararg function.");
 					}
 				}
 
 				if (token.TokenKind == TkString && EscapeError(token.Text) is { } message)
 
 				{
-					ReportIssue("syntax-error", token.Range, message);
+					ReportIssue(DiagnosticCode.SyntaxError, token.Range, message);
 				}
 
 				if (token.TokenKind is TkInt or TkFloat && !ValidNumber(token.Text, token.TokenKind == TkInt))
 
 				{
-					ReportIssue("syntax-error", token.Range, $"Invalid numeric literal '{token.Text}'.");
+					ReportIssue(DiagnosticCode.SyntaxError, token.Range, $"Invalid numeric literal '{token.Text}'.");
 				}
 			}
 		}
 
-		if (!_emmyrc.IsDiagnosticEnabled("missing-type-argument"))
+		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.MissingTypeArgument))
 		{
 			return;
 		}
@@ -103,7 +103,7 @@ public sealed partial class SemanticBuilder
 					: 0;
 				if (supplied < required)
 				{
-					ReportIssue("missing-type-argument", token.Range,
+					ReportIssue(DiagnosticCode.MissingTypeArgument, token.Range,
 						$"Type `{token.Text}` requires at least {required} type argument(s), found {supplied}.");
 				}
 			}

@@ -118,7 +118,7 @@ public sealed partial class SemanticBuilder
 				}
 
 				var member = SemanticModel.UnquoteLuaString(token.Text);
-				if (value != null && receiver.SyntaxKind == NameExpr && _emmyrc.IsDiagnosticEnabled("assign-type-mismatch"))
+				if (value != null && receiver.SyntaxKind == NameExpr && _emmyrc.IsDiagnosticEnabled(DiagnosticCode.AssignTypeMismatch))
 				{
 					var className = classes.GetValueOrDefault(Identity(receiver)) ?? (VisibleDeclaration(receiver)?.Type is { } boundType ? ClassMembers.Name(boundType) : null);
 					if (receiver.NameText() == "self")
@@ -143,7 +143,7 @@ public sealed partial class SemanticBuilder
 							if (!actual.Equals(LuaType.Nil) && !FitsDiagnostic(prior, actual, value))
 
 							{
-								ReportIssue("assign-type-mismatch", value.Range, $"Field '{member}' expects '{prior}', got '{actual}'.");
+								ReportIssue(DiagnosticCode.AssignTypeMismatch, value.Range, $"Field '{member}' expects '{prior}', got '{actual}'.");
 							}
 						}
 						else if (TypeFromDocs(stmt) is { } declared)
@@ -177,7 +177,7 @@ public sealed partial class SemanticBuilder
 				if (imported?._exportedMethods.Contains(member) == true)
 
 				{
-					ReportIssue("duplicate-set-field", target.Range, $"Duplicate field `{member}`.");
+					ReportIssue(DiagnosticCode.DuplicateSetField, target.Range, $"Duplicate field `{member}`.");
 				}
 			}
 		}
@@ -190,7 +190,7 @@ public sealed partial class SemanticBuilder
 			{
 				foreach (var site in sites)
 				{
-					ReportIssue("duplicate-set-field", site, $"Duplicate field `{key.Key}`.");
+					ReportIssue(DiagnosticCode.DuplicateSetField, site, $"Duplicate field `{key.Key}`.");
 				}
 			}
 		}

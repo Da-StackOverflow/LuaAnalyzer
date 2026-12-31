@@ -189,7 +189,7 @@ public sealed partial class SemanticBuilder
 			}
 		}
 
-		if (!_emmyrc.IsDiagnosticEnabled("deprecated"))
+		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.Deprecated))
 		{
 			return;
 		}
@@ -201,28 +201,28 @@ public sealed partial class SemanticBuilder
 				DeprecatedField(ClassMembers.Name(receiverType), memberName) is { } reasonText)
 
 			{
-				ReportIssue("deprecated", node.FirstToken(TkName)?.Range ?? node.Range, reasonText);
+				ReportIssue(DiagnosticCode.Deprecated, node.FirstToken(TkName)?.Range ?? node.Range, reasonText);
 			}
 
 			if (node.SyntaxKind == NameExpr && VisibleDeclaration(node) == null && _globals?.FindValue(node.NameText()) is { FilePath: { } path, } imported &&
 				path != _analysisPath && _workspace?.FindFile(path)?.Model?.Builder.DeprecatedSites.TryGetValue(imported.Range.Start, out var external) == true)
 
 			{
-				ReportIssue("deprecated", node.Range, external);
+				ReportIssue(DiagnosticCode.Deprecated, node.Range, external);
 			}
 
 			if (node.SyntaxKind == NameExpr && VisibleDeclaration(node) is { } decl && decl.Range.Start != node.Start
 				&& declarations.TryGetValue(decl.Range.Start, out var reason))
 
 			{
-				ReportIssue("deprecated", node.FirstToken(TkName)?.Range ?? node.Range, reason);
+				ReportIssue(DiagnosticCode.Deprecated, node.FirstToken(TkName)?.Range ?? node.Range, reason);
 			}
 
 			if (node.SyntaxKind is IndexExpr or SafeIndexExpr && MemberIdentity(node) is { } key
 				&& members.TryGetValue(key, out var member) && node.Start > member.start && node.FirstToken(TkName) is { } field)
 
 			{
-				ReportIssue("deprecated", field.Range, member.message);
+				ReportIssue(DiagnosticCode.Deprecated, field.Range, member.message);
 			}
 
 			if (node.SyntaxKind == IndexExpr && node.FirstToken(TkName) is { } legacy &&
@@ -232,13 +232,13 @@ public sealed partial class SemanticBuilder
 				StdLib.FindMember(builtin.path.Split('.')[0], legacy.Text, _emmyrc.RuntimeVersion) != null)
 
 			{
-				ReportIssue("deprecated", legacy.Range, $"'{builtin.path}' is deprecated.");
+				ReportIssue(DiagnosticCode.Deprecated, legacy.Range, $"'{builtin.path}' is deprecated.");
 			}
 
 			if (node.SyntaxKind == TypeName && node.FirstToken(TkName) is { } token && types.TryGetValue(token.Text, out var text))
 
 			{
-				ReportIssue("deprecated", token.Range, text);
+				ReportIssue(DiagnosticCode.Deprecated, token.Range, text);
 			}
 		}
 	}

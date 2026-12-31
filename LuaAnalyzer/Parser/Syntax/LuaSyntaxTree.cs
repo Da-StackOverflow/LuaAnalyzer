@@ -9,13 +9,11 @@ public sealed class LuaSyntaxTree
 	public LuaSyntaxTree(GreenNode greenRoot, IReadOnlyList<LuaParseError> errors)
 	{
 		GreenRoot = greenRoot;
+		Root      = SyntaxNode.CreateRoot(greenRoot);
 		Errors    = errors;
 	}
 
-	public SyntaxNode Root
-	{
-		get => SyntaxNode.CreateRoot(GreenRoot);
-	}
+	public SyntaxNode Root { get; }
 
 	public bool HasSyntaxErrors
 	{

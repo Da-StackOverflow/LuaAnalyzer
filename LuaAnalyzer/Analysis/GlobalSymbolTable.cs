@@ -77,6 +77,11 @@ public sealed partial class GlobalSymbolTable
 		}
 	}
 
+	internal string UniqueMethodFile(string path)
+	{
+		return _extensions.TryGetValue(path, out var entries) && entries.Count == 1 ? entries.Keys.First() : null;
+	}
+
 	internal LuaType ExternalMethod(string path, string caller)
 	{
 		if (!_extensions.TryGetValue(path, out var entries) || entries.Count != 1)
@@ -121,6 +126,11 @@ public sealed partial class GlobalSymbolTable
 		get => _values.Values.Where(d => d.Count == 1).Select(d => d.Values.First());
 	}
 
+	internal IEnumerable<string> ValuePaths(string name)
+	{
+		return name != null && _values.TryGetValue(name, out var entries) ? entries.Keys : [];
+	}
+
 	internal Symbol FindValue(string name)
 	{
 		if (name == null || !_values.TryGetValue(name, out var defs) || defs.Count == 0)
@@ -146,9 +156,69 @@ public sealed partial class GlobalSymbolTable
 
 	private readonly Dictionary<(string Type, string Field), bool> _metaFields = new();
 
+	private readonly Dictionary<string, List<(GlobalSymbolTable Owner, string Key)>> _fileKeys = new(CommandInputs.Paths);
+	private readonly Dictionary<string, Dictionary<string, SemanticModel>> _providers = new();
+
+	internal void RemoveEditorFile(LuaFile file, bool metaOverride)
+	{
+		var path = file.Path;
+		foreach (var s in file.Model.RootScope.Symbols.Where(s => s.Kind == SymbolKind.Global))
+		{
+			if (_values.TryGetValue(s.Name, out var values) && values.Remove(path) && values.Count == 0)
+			{
+				_values.Remove(s.Name);
+			}
+		}
+
+		foreach (var (name, _) in file.Model.Builder.GlobalMethods())
+		{
+			if (_extensions.TryGetValue(name, out var entries) && entries.Remove(path) && entries.Count == 0)
+			{
+				_extensions.Remove(name);
+			}
+		}
+
+		_contexts.Remove(path);
+		if (!_fileKeys.Remove(path, out var keys))
+		{
+			return;
+		}
+
+		foreach (var (owner, key) in keys)
+		{
+			var providers = owner._providers[key];
+			providers.Remove(path);
+			if (owner._classes.Remove(key, out var cls))
+			{
+				foreach (var field in cls.Fields)
+				{
+					owner._metaFields.Remove((key, field.Name));
+				}
+			}
+
+			owner._aliases.Remove(key);
+			owner._enums.Remove(key);
+			foreach (var (source, declaration) in providers)
+			{
+				AddTypes(declaration, source, metaOverride, false, key);
+			}
+		}
+	}
+
+	internal void AddEditorFile(LuaFile file, bool metaOverride)
+	{
+		IndexValues(file.Model, file.Path);
+		AddTypes(file.Model, file.Path, metaOverride, true);
+	}
+
 	public void AddFrom(SemanticModel model, string filePath = null, bool metaOverride = true)
 	{
 		IndexValues(model, filePath);
+		AddTypes(model, filePath, metaOverride, false);
+	}
+
+	private void AddTypes(SemanticModel model, string filePath, bool metaOverride, bool track, string only = null)
+	{
 		if (model.Classes.Count == 0 && model.Aliases.Count == 0 && model.Enums.Count == 0)
 		{
 			return;
@@ -161,14 +231,39 @@ public sealed partial class GlobalSymbolTable
 			return space == null || name.StartsWith(space + ".", StringComparison.Ordinal) ? name : space + "." + name;
 		}
 
+		bool Include(string name)
+		{
+			var key = Qualify(name);
+			if (track)
+			{
+				var owner = Owner(model, filePath, key);
+				if (!owner._providers.TryGetValue(key, out var providers))
+				{
+					owner._providers[key] = providers = new(CommandInputs.Paths);
+				}
+
+				if (providers.TryAdd(filePath, model))
+				{
+					if (!_fileKeys.TryGetValue(filePath, out var keys))
+					{
+						_fileKeys[filePath] = keys = [];
+					}
+
+					keys.Add((owner, key));
+				}
+			}
+
+			return only == null || only == key;
+		}
+
 		var meta = model.SyntaxTree.Root.Descendants().Any(n => n.SyntaxKind == Parser.LuaSyntaxKind.DocTagMeta);
-		foreach (var cls in model.Classes)
+		foreach (var cls in model.Classes.Where(c => Include(c.Name)))
 		{
 			cls.FilePath ??= filePath;
 			Owner(model, filePath, Qualify(cls.Name)).MergeClass(cls, Qualify(cls.Name), meta, metaOverride);
 		}
 
-		foreach (var alias in model.Aliases)
+		foreach (var alias in model.Aliases.Where(a => Include(a.Name)))
 		{
 			alias.FilePath ??= filePath;
 			var key = Qualify(alias.Name);
@@ -195,7 +290,7 @@ public sealed partial class GlobalSymbolTable
 			}
 		}
 
-		foreach (var en in model.Enums)
+		foreach (var en in model.Enums.Where(e => Include(e.Name)))
 		{
 			en.FilePath ??= filePath;
 			Owner(model, filePath, Qualify(en.Name)).MergeEnum(en, Qualify(en.Name));

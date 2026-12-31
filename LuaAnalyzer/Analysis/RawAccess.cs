@@ -280,6 +280,29 @@ public sealed partial class SemanticBuilder
 
 	private Dictionary<int, object> _keyReads = [];
 
+	internal object HoverConstant(SyntaxNode expr)
+	{
+		if (expr == null)
+		{
+			return null;
+		}
+
+		if (LiteralKey(expr) is { } value)
+		{
+			return value;
+		}
+
+		var negative = expr.SyntaxKind == UnaryExpr && expr.FirstToken(LuaTokenKind.TkMinus) != null;
+		var literalNode = negative ? expr.FirstChild(LiteralExpr) : expr;
+		if (literalNode?.SyntaxKind == LiteralExpr && literalNode.FirstToken(LuaTokenKind.TkFloat) is { } token &&
+			double.TryParse(token.Text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number))
+		{
+			return negative ? -number : number;
+		}
+
+		return expr.SyntaxKind == NameExpr && InferExpr(expr, _root.InnermostAt(expr.Start)) is LiteralType literal ? literal.Value : null;
+	}
+
 	private object LiteralKey(SyntaxNode expr)
 	{
 		if (expr?.SyntaxKind == NameExpr)

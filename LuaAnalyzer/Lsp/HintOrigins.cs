@@ -16,7 +16,7 @@ public sealed partial class LspServer
 
 		object Link(LuaFile source, SourceRange range)
 		{
-			return new { uri = PathToUri(source.Path), range = ToRange(source.Text, range), };
+			return new { uri = PathToUri(source.Path), range = SiteRange(source.Lines, source.Text, range), };
 		}
 
 		object TypeLink(string name)

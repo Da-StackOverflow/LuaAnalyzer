@@ -1,0 +1,89 @@
+{
+  "name": "lua-navigation-probe",
+  "publisher": "local-luaanalyzer",
+  "displayName": "LuaAnalyzer",
+  "version": "1.0.0",
+  "extensionKind": ["ui"],
+  "scripts": {"build":"tsc --noEmit && esbuild src/extension.ts --bundle --platform=node --target=node18 --external:vscode --outfile=dist/extension.js"},
+  "description": "Lua formatting, quick fixes, code actions, completion, signatures, automatic imports, background diagnostics, Lua and Proto navigation, references, highlights, rename, outline, workspace symbols, folding, inlay hints, reference CodeLens, hover and Fixed Colors.",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "activationEvents": [
+    "onStartupFinished",
+    "onLanguage:lua",
+    "onLanguage:proto",
+    "onLanguage:protobuf"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "lua",
+        "extensions": [
+          ".lua"
+        ],
+        "aliases": [
+          "Lua"
+        ]
+      },
+      { "id": "proto", "extensions": [".proto"], "aliases": ["Protocol Buffers", "Proto"] }
+    ],
+    "configuration": {
+      "title": "LuaAnalyzer",
+      "properties": {
+        "luaAnalyzer.fixedColors": {"type":"string","enum":["remember","on","off"],"default":"remember","description":"固定着色：记忆工作区开关、始终开启或关闭。"},
+        "luaAnalyzer.inlayHints": {"type":"string","enum":["remember","on","off"],"default":"remember","description":"行内提示，remember 沿用工作区开关。"},
+        "luaAnalyzer.codeLens": {"type":"string","enum":["remember","on","off"],"default":"remember","description":"函数引用计数，remember 沿用工作区开关。"},
+        "luaAnalyzer.assistance": {"type":"boolean","default":true,"description":"启用补全、签名及自动导入。"},
+        "luaAnalyzer.editing": {"type":"boolean","default":true,"description":"启用 Lua 格式化和快速修复。"},
+        "luaAnalyzer.performance.enabled": {"type":"boolean","default":true,"description":"在内存中统计请求耗时，不上传数据。"},
+        "luaAnalyzer.performance.slowMs": {"type":"integer","minimum":10,"maximum":60000,"default":200,"description":"慢请求阈值（毫秒）。"},
+        "luaAnalyzer.performance.statusBar": {"type":"boolean","default":false,"description":"在状态栏显示最近一次导航耗时。"},
+        "luaAnalyzer.updateMode": {"scope":"machine","type":"string","enum":["off","notify","auto"],"default":"notify","description":"本机发布目录更新：关闭、提示、自动安装。生效需重载窗口。"}
+      }
+    },
+    "commands": [
+      {"command":"luaProbe.settings","title":"LuaAnalyzer: 打开插件设置"},
+      {"command":"luaProbe.performance","title":"LuaAnalyzer: 查看性能统计"},
+      {"command":"luaProbe.resetPerformance","title":"LuaAnalyzer: 重置性能统计"},
+      {"command":"luaProbe.update","title":"LuaAnalyzer: 检查本地更新"},
+      { "command": "luaProbe.hints", "title": "LuaAnalyzer: 切换行内提示" },
+      { "command": "luaProbe.lenses", "title": "LuaAnalyzer: 切换函数引用计数" },
+      {
+        "command": "luaProbe.colors",
+        "title": "LuaAnalyzer: 切换固定着色"
+      },
+      {
+        "command": "luaProbe.direct",
+        "title": "LuaAnalyzer: 直接跳转（计时）"
+      },
+      {
+        "command": "luaProbe.log",
+        "title": "LuaAnalyzer: 查看导航计时"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "luaProbe.direct",
+        "key": "ctrl+alt+f12",
+        "when": "editorTextFocus && luaProbe.ready && (resourceExtname == .lua || resourceExtname == .proto)"
+      }
+    ]
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/vscode": "^1.90.0",
+    "esbuild": "^0.28.2",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3"
+  }
+}

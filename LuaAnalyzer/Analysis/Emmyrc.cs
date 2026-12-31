@@ -32,6 +32,11 @@ public sealed class Emmyrc
 	public IReadOnlyDictionary<string, DiagnosticSeverity> Severities { get; init; }
 		= new Dictionary<string, DiagnosticSeverity>(StringComparer.Ordinal);
 
+	public DiagnosticSeverity GetSeverity(DiagnosticCode code)
+	{
+		return GetSeverity(code.GetName());
+	}
+
 	public DiagnosticSeverity GetSeverity(string code)
 	{
 		if (Severities.TryGetValue(code, out var severity) && Enum.IsDefined(severity))
@@ -39,29 +44,29 @@ public sealed class Emmyrc
 			return severity;
 		}
 
-		return code switch
+		return DiagnosticCodes.Parse(code) switch
 		{
-			"syntax-error" or "doc-syntax-error" or "undefined-global" or "local-const-reassign"
-				or "annotation-usage-error" or "iter-variable-reassign" => DiagnosticSeverity.Error,
-			"unreachable-code" or "unused" or "deprecated" or "redefined-local"
-				or "duplicate-require" or "preferred-local-alias" => DiagnosticSeverity.Hint,
+			DiagnosticCode.SyntaxError or DiagnosticCode.DocSyntaxError or DiagnosticCode.UndefinedGlobal or DiagnosticCode.LocalConstReassign
+				or DiagnosticCode.AnnotationUsageError or DiagnosticCode.IterVariableReassign => DiagnosticSeverity.Error,
+			DiagnosticCode.UnreachableCode or DiagnosticCode.Unused or DiagnosticCode.Deprecated or DiagnosticCode.RedefinedLocal
+				or DiagnosticCode.DuplicateRequire or DiagnosticCode.PreferredLocalAlias => DiagnosticSeverity.Hint,
 			_ => DiagnosticSeverity.Warning,
 		};
 	}
 
 	public static Emmyrc AnalyzerDefaults(LuaLanguageLevel level)
 	{
-		var disabled = new HashSet<string>(StringComparer.Ordinal)
+		var disabled = new HashSet<DiagnosticCode>()
 		{
-			"code-style-check", "incomplete-signature-doc", "missing-global-doc",
-			"unknown-doc-tag", "non-literal-expressions-in-assert",
+			DiagnosticCode.CodeStyleCheck, DiagnosticCode.IncompleteSignatureDoc, DiagnosticCode.MissingGlobalDoc,
+			DiagnosticCode.UnknownDocTag, DiagnosticCode.NonLiteralExpressionsInAssert,
 		};
 		if (level < LuaLanguageLevel.Lua55)
 		{
-			disabled.Add("iter-variable-reassign");
+			disabled.Add(DiagnosticCode.IterVariableReassign);
 		}
 
-		return new() { RuntimeVersion = level, ReadOnlyImportedTables = false, DisabledDiagnostics = disabled, StrictArrayIndex = true, };
+		return new() { RuntimeVersion = level, ReadOnlyImportedTables = false, DisabledDiagnostics = disabled.Select(code => code.GetName()).ToHashSet(StringComparer.Ordinal), StrictArrayIndex = true, };
 	}
 
 	public        IReadOnlySet<string> KnownTags { get; init; } = new HashSet<string>(StringComparer.Ordinal);
@@ -92,7 +97,7 @@ public sealed class Emmyrc
 	}
 
 	public IReadOnlyList<string>        RequirePattern      { get; init; } = ["?.lua", "?/init.lua",];
-	public IReadOnlyList<string>        Extensions          { get; init; } = [".lua",];
+	public IReadOnlyList<string>        Extensions          { get; init; } = [".lua", ".lua.txt",];
 	public IReadOnlyList<string>        WorkspaceRoots      { get; init; } = [];
 	public IReadOnlyList<string>        Library             { get; init; } = [];
 	public IReadOnlyList<ModuleMapRule> ModuleMap           { get; init; } = [];
@@ -178,6 +183,11 @@ public sealed class Emmyrc
 		var copy = (Emmyrc)MemberwiseClone();
 		copy._onlyDiagnostic = code.GetName();
 		return copy;
+	}
+
+	public bool IsDiagnosticEnabled(DiagnosticCode code)
+	{
+		return IsDiagnosticEnabled(code.GetName());
 	}
 
 	public bool IsDiagnosticEnabled(string code)
@@ -270,30 +280,11 @@ public sealed class Emmyrc
 			ModuleMap      = [],
 			IgnoreDir      = [".svn", ".idea", ".vscode", ".vs",],
 			IgnoreGlobs    = ["**/GameScripts/Cfg.lua",],
-			DisabledDiagnostics = new HashSet<string>(StringComparer.Ordinal)
-			{
-				"undefined-global",
-				"undefined-field",
-				"missing-parameter",
-				"redundant-parameter",
-				"param-type-mismatch",
-				"assign-type-mismatch",
-				"need-check-nil",
-				"call-non-callable",
-				"unnecessary-if",
-				"unused",
-				"deprecated",
-				"inject-field",
-				"missing-fields",
-				"type-not-found",
-				"doc-syntax-error",
-				"undefined-doc-param",
-				"annotation-usage-error",
-				"duplicate-require",
-				"unresolved-require",
-				"await-in-sync",
-				"invert-if", "preferred-local-alias", "non-literal-expressions-in-assert",
-			},
+			DisabledDiagnostics = EditorConfig.DisabledDiagnostics.Concat([
+				DiagnosticCode.InvertIf,
+				DiagnosticCode.PreferredLocalAlias,
+				DiagnosticCode.NonLiteralExpressionsInAssert,
+			]).Select(code => code.GetName()).ToHashSet(StringComparer.Ordinal),
 			Globals     = new HashSet<string>(StringComparer.Ordinal) { "CS", "typeof", },
 			PrivateName = ["m_*", "_*",],
 			Encoding    = "utf-8",

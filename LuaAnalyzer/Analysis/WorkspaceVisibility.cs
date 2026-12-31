@@ -62,7 +62,7 @@ public sealed partial class SemanticBuilder
 							   .Allows(workspace.LibraryOf(source) == workspace.LibraryOf(target));
 	}
 
-	private void CheckWorkspaceVisibility(string path)
+	private void CollectExportVisibility()
 	{
 		var space = _tree.Root.DescendantsAndSelf().LastOrDefault(t => t.SyntaxKind == DocTagNamespace)?.FirstToken(TkName)?.Text;
 		foreach (var tag in _tree.Root.DescendantsAndSelf())
@@ -109,6 +109,11 @@ public sealed partial class SemanticBuilder
 			}
 		}
 
+	}
+
+	private void CheckWorkspaceVisibility(string path)
+	{
+		CollectExportVisibility();
 		var library = _workspace?.LibraryOf(path);
 		foreach (var group in _typeAccess.GroupBy(t => t.Name))
 		{
@@ -143,7 +148,7 @@ public sealed partial class SemanticBuilder
 			var names = string.Join(", ", modifiers.Order().Select(m => m.ToString().ToLowerInvariant()));
 			foreach (var decl in group)
 			{
-				ReportIssue("inconsistent-type-access-modifier", decl.Range,
+				ReportIssue(DiagnosticCode.InconsistentTypeAccessModifier, decl.Range,
 					$"Type '{group.Key}' has inconsistent access modifiers: {names}.");
 			}
 		}
@@ -167,7 +172,7 @@ public sealed partial class SemanticBuilder
 				if (!_emmyrc.LoadStandardLibrary || StdLib.BuiltinModule(module, _emmyrc.RuntimeVersion) == null)
 
 				{
-					ReportIssue("unresolved-require", arg.Range, $"Cannot resolve module `{module}`.");
+					ReportIssue(DiagnosticCode.UnresolvedRequire, arg.Range, $"Cannot resolve module `{module}`.");
 				}
 
 				continue;
@@ -177,7 +182,7 @@ public sealed partial class SemanticBuilder
 			if (!info.CanImport(_workspace, path, target.Path))
 
 			{
-				ReportIssue("require-module-not-visible", arg.Range, $"Module '{target.ModuleName}' visibility is not public.");
+				ReportIssue(DiagnosticCode.RequireModuleNotVisible, arg.Range, $"Module '{target.ModuleName}' visibility is not public.");
 			}
 		}
 	}

@@ -100,6 +100,8 @@ public static class LspIo
 		return read == length ? Encoding.UTF8.GetString(buffer) : null;
 	}
 
+	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Stream, SemaphoreSlim> Writers = new();
+
 	public static async Task WriteMessageAsync(Stream output, RpcMessage message, CancellationToken ct)
 	{
 		var node = new JsonObject { ["jsonrpc"] = message.JsonRpc, };
@@ -127,16 +129,24 @@ public static class LspIo
 			node["result"] = message.Result is null ? null : CloneNode(message.Result);
 		}
 
-		var body   = node.ToJsonString(LspJson.Options);
-		var bytes  = Encoding.UTF8.GetBytes(body);
+		var bytes  = JsonSerializer.SerializeToUtf8Bytes(node, LspJson.Options);
 		var header = Encoding.ASCII.GetBytes($"Content-Length: {bytes.Length}\r\n\r\n");
-		await output.WriteAsync(header, ct).ConfigureAwait(false);
-		await output.WriteAsync(bytes,  ct).ConfigureAwait(false);
-		await output.FlushAsync(ct).ConfigureAwait(false);
+		var writer = Writers.GetValue(output, _ => new SemaphoreSlim(1, 1));
+		await writer.WaitAsync(ct).ConfigureAwait(false);
+		try
+		{
+			await output.WriteAsync(header, ct).ConfigureAwait(false);
+			await output.WriteAsync(bytes, ct).ConfigureAwait(false);
+			await output.FlushAsync(ct).ConfigureAwait(false);
+		}
+		finally
+		{
+			writer.Release();
+		}
 	}
 
 	private static JsonNode CloneNode(JsonNode node)
 	{
-		return JsonNode.Parse(node.ToJsonString());
+		return node.DeepClone();
 	}
 }

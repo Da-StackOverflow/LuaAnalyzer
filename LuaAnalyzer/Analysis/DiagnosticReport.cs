@@ -56,30 +56,30 @@ public static class DiagnosticReport
 			return "回调函数声明的参数数量超出约定。";
 		}
 
-		var (pattern, translation) = code switch
+		var (pattern, translation) = DiagnosticCodes.Parse(code) switch
 		{
-			"assign-type-mismatch"                                                                  => (@"^cannot assign '(.+)' to '(.+)'$", "不能将类型 '$1' 赋给 '$2'。"),
-			"preferred-local-alias"                                                                 => (@"^Prefer local alias '(.+)'\.$", "建议使用局部别名 '$1'。"),
-			"duplicate-require"                                                                     => (@"^Module '(.+)' was already required\.$", "模块 '$1' 已经加载过。"),
-			"unresolved-require"                                                                    => (@"^Cannot resolve module `(.+)`\.$", "无法解析模块 `$1`。"),
-			"type-not-found"                                                                        => (@"^Type `(.+)` not found\.$", "找不到类型 `$1`。"),
-			"duplicate-type"                                                                        => (@"^Duplicate type '(.+)'\.$", "类型 '$1' 重复定义。"),
-			"unknown-doc-tag"                                                                       => (@"^Unknown doc tag: '(.+)'\.$", "未知文档标签 '$1'。"),
-			"duplicate-doc-field"                                                                   => (@"^Duplicate field '(.+)' in '(.+)'\.$", "'$2' 中的字段 '$1' 重复定义。"),
-			"need-check-nil"                                                                        => (@"^'(.+)' may be nil\.$", "'$1' 可能为 nil。"),
-			"call-non-callable"                                                                     => (@"^Cannot call expression of type '(.+)'\.$", "不能调用类型为 '$1' 的表达式。"),
-			"missing-fields"                                                                        => (@"^Missing fields for '(.+)': (.+)\.$", "类型 '$1' 缺少字段：$2。"),
-			"missing-parameter"                                                                     => (@"^Expected (\d+) argument\(s\), got (\d+)\. Missing: (.+)\.$", "需要 $1 个参数，实际为 $2 个，缺少：$3。"),
-			"redundant-parameter"                                                                   => (@"^Expected at most (\d+) argument\(s\), got (\d+)\.$", "最多允许 $1 个参数，实际为 $2 个。"),
-			"param-type-mismatch"                                                                   => (@"^Argument (\d+) type '(.+)' is not assignable to '(.+)'\.$", "第 $1 个参数的类型 '$2' 不能赋给 '$3'。"),
-			"undefined-field" when message.StartsWith("undefined field ", StringComparison.Ordinal) => (@"^undefined field '(.+)' on '(.+)'$", "类型 '$2' 未定义字段 '$1'。"),
-			"undefined-global"                                                                      => (@"^undefined global '(.+)'$", "未定义的全局变量 '$1'"),
-			"undefined-doc-param"                                                                   => (@"^Undefined doc param: '(.+)'\.$", "文档参数 '$1' 未定义。"),
-			"undefined-field"                                                                       => (@"^Undefined export field `(.+)`\.$", "未定义的导出字段 `$1`。"),
-			"redefined-local"                                                                       => (@"^Redefined local variable '(.+)'\.$", "重复定义局部变量 '$1'。"),
-			"unused"                                                                                => (@"^(.+) is never used; prefix it with an underscore: _\1\.$", "未使用 $1，可将其改名为 _$1。"),
-			"missing-return-value"                                                                  => (@"^Expected at least (\d+) return value\(s\), got (\d+)\.$", "至少需要 $1 个返回值，实际为 $2 个。"),
-			"redundant-return-value"                                                                => (@"^Expected at most (\d+) return value\(s\), got (\d+)\.$", "最多允许 $1 个返回值，实际为 $2 个。"),
+			DiagnosticCode.AssignTypeMismatch                                                                  => (@"^cannot assign '(.+)' to '(.+)'$", "不能将类型 '$1' 赋给 '$2'。"),
+			DiagnosticCode.PreferredLocalAlias                                                                 => (@"^Prefer local alias '(.+)'\.$", "建议使用局部别名 '$1'。"),
+			DiagnosticCode.DuplicateRequire                                                                     => (@"^Module '(.+)' was already required\.$", "模块 '$1' 已经加载过。"),
+			DiagnosticCode.UnresolvedRequire                                                                    => (@"^Cannot resolve module `(.+)`\.$", "无法解析模块 `$1`。"),
+			DiagnosticCode.TypeNotFound                                                                        => (@"^Type `(.+)` not found\.$", "找不到类型 `$1`。"),
+			DiagnosticCode.DuplicateType                                                                        => (@"^Duplicate type '(.+)'\.$", "类型 '$1' 重复定义。"),
+			DiagnosticCode.UnknownDocTag                                                                       => (@"^Unknown doc tag: '(.+)'\.$", "未知文档标签 '$1'。"),
+			DiagnosticCode.DuplicateDocField                                                                   => (@"^Duplicate field '(.+)' in '(.+)'\.$", "'$2' 中的字段 '$1' 重复定义。"),
+			DiagnosticCode.NeedCheckNil                                                                        => (@"^'(.+)' may be nil\.$", "'$1' 可能为 nil。"),
+			DiagnosticCode.CallNonCallable                                                                     => (@"^Cannot call expression of type '(.+)'\.$", "不能调用类型为 '$1' 的表达式。"),
+			DiagnosticCode.MissingFields                                                                        => (@"^Missing fields for '(.+)': (.+)\.$", "类型 '$1' 缺少字段：$2。"),
+			DiagnosticCode.MissingParameter                                                                     => (@"^Expected (\d+) argument\(s\), got (\d+)\. Missing: (.+)\.$", "需要 $1 个参数，实际为 $2 个，缺少：$3。"),
+			DiagnosticCode.RedundantParameter                                                                   => (@"^Expected at most (\d+) argument\(s\), got (\d+)\.$", "最多允许 $1 个参数，实际为 $2 个。"),
+			DiagnosticCode.ParamTypeMismatch                                                                   => (@"^Argument (\d+) type '(.+)' is not assignable to '(.+)'\.$", "第 $1 个参数的类型 '$2' 不能赋给 '$3'。"),
+			DiagnosticCode.UndefinedField when message.StartsWith("undefined field ", StringComparison.Ordinal) => (@"^undefined field '(.+)' on '(.+)'$", "类型 '$2' 未定义字段 '$1'。"),
+			DiagnosticCode.UndefinedGlobal                                                                      => (@"^undefined global '(.+)'$", "未定义的全局变量 '$1'"),
+			DiagnosticCode.UndefinedDocParam                                                                   => (@"^Undefined doc param: '(.+)'\.$", "文档参数 '$1' 未定义。"),
+			DiagnosticCode.UndefinedField                                                                       => (@"^Undefined export field `(.+)`\.$", "未定义的导出字段 `$1`。"),
+			DiagnosticCode.RedefinedLocal                                                                       => (@"^Redefined local variable '(.+)'\.$", "重复定义局部变量 '$1'。"),
+			DiagnosticCode.Unused                                                                                => (@"^(.+) is never used; prefix it with an underscore: _\1\.$", "未使用 $1，可将其改名为 _$1。"),
+			DiagnosticCode.MissingReturnValue                                                                  => (@"^Expected at least (\d+) return value\(s\), got (\d+)\.$", "至少需要 $1 个返回值，实际为 $2 个。"),
+			DiagnosticCode.RedundantReturnValue                                                                => (@"^Expected at most (\d+) return value\(s\), got (\d+)\.$", "最多允许 $1 个返回值，实际为 $2 个。"),
 			_                                                                                       => (null, null),
 		};
 		return pattern == null ? message : System.Text.RegularExpressions.Regex.Replace(message, pattern, translation);
@@ -165,7 +165,7 @@ public static class DiagnosticReport
 						break;
 					case Format.Json:
 						var range = new { start = new { line, character = col, }, end = new { line = el, character = ec, }, };
-						var tag   = d.Code switch { "unused" or "unreachable-code" => 1, "deprecated" => 2, _ => 0, };
+						var tag   = d.Kind switch { DiagnosticCode.Unused or DiagnosticCode.UnreachableCode => 1, DiagnosticCode.Deprecated => 2, _ => 0, };
 						if (tag == 0)
 						{
 							diagnostics.Add(new { range, severity = (int)d.Severity, code = d.Code, source = "EmmyLua", message = localized, });

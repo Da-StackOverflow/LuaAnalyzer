@@ -14,6 +14,14 @@ public sealed partial class LanguageService
 
 	private FactoryIndex _factoryIndex;
 
+	private sealed class FactoryDeclarations
+	{
+		internal readonly List<(string Name, SyntaxNode Base)> Classes = [];
+		internal readonly Dictionary<(string, string), string> Paths = [];
+	}
+
+	private readonly System.Runtime.CompilerServices.ConditionalWeakTable<LuaSyntaxTree, FactoryDeclarations> _factories = new();
+
 	// Only module-level statements can contribute factories. Never walk function bodies
 	// or generated table rows across the workspace for each cursor movement.
 	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticModel, SyntaxNode[]> FactoryStatements = new();
@@ -130,9 +138,10 @@ public sealed partial class LanguageService
 			return null;
 		}
 
-		// An annotated global can be assigned by a factory that is itself imported locally.
+		// Plain global tables need no class annotation. Prefer the method's own file for extensions.
 		if (Name(receiver) != "self" && model.ResolveNameAt(receiver.Start)?.Kind is null or SymbolKind.Global &&
-			FileSymbols(model).FindClass(owner)?.FilePath is string declared && Workspace.FindFile(declared) is { } provider &&
+			(Symbols.UniqueMethodFile(owner + "." + member) ?? FileSymbols(model).FindClass(owner)?.FilePath ?? Symbols.FindValue(owner)?.FilePath) is string declared &&
+			Workspace.FindFile(declared) is { } provider &&
 			(provider.Model == model || !string.Equals(provider.Path, path, StringComparison.OrdinalIgnoreCase)))
 		{
 			var matches = provider.Model.SyntaxTree.Root.Descendants().Where(n => n.SyntaxKind == FuncStat && Ancestor(n, ClosureExpr) == null)
@@ -141,7 +150,8 @@ public sealed partial class LanguageService
 									  provider.Model.ResolveNameAt(x.Target.Start)?.Kind is not (SymbolKind.Local or SymbolKind.Param)).Take(2).ToArray();
 			if (matches is [{ } hit,] && hit.Target.FirstToken(TkName) is { } key)
 			{
-				var args      = hit.Fn.FirstChild(ClosureExpr)?.FirstChild(ParamList)?.ChildrenOfKind(ParamName).Select(Name).Where(x => x != null).ToArray() ?? [];
+				var args = hit.Fn.FirstChild(ClosureExpr)?.FirstChild(ParamList)?.ChildrenOfKind(ParamName)
+					.Select(p => p.FirstToken(TkDots) != null ? "..." : Name(p)).Where(x => x != null).ToArray() ?? [];
 				var signature = owner + (hit.Target.FirstToken(TkColon) != null ? ":" : ".") + member + "(" + string.Join(", ", args) + ")";
 				var type = provider.Model.FindClass(owner)?.Fields.FirstOrDefault(f => f.Name == member)?.Type as FunctionType
 					?? new FunctionType(args.Select(p => new FunctionParam(p, LuaType.Unknown)).ToArray(), []);
@@ -155,9 +165,9 @@ public sealed partial class LanguageService
 								   .Select(f => (Model: f.Model, Path: f.Path)).Prepend((Model: model, Path: path)).ToArray();
 			var classes = new List<(SemanticModel Model, string Path, string Name, SyntaxNode Base)>();
 			var paths   = new Dictionary<(string, string), string>();
-			foreach (var source in sources)
-
+			FactoryDeclarations Collect((SemanticModel Model, string Path) source)
 			{
+				var result = new FactoryDeclarations();
 				foreach (var statement in FactoryStatements.GetValue(source.Model, static m =>
 				{
 					var stack = new Stack<SyntaxNode>();
@@ -193,9 +203,9 @@ public sealed partial class LanguageService
 						foreach (var field in table.ChildrenOfKind(TableFieldAssign))
 						{
 							var key = (Name(global), Name(field));
-							if (!paths.TryAdd(key, StringValue(Expr(field).LastOrDefault())))
+							if (!result.Paths.TryAdd(key, StringValue(Expr(field).LastOrDefault())))
 							{
-								paths[key] = null;
+								result.Paths[key] = null;
 							}
 						}
 
@@ -230,7 +240,30 @@ public sealed partial class LanguageService
 					var parameters = Expr(args).ToArray();
 					if (name != null && name == StringValue(parameters.FirstOrDefault()))
 					{
-						classes.Add((source.Model, source.Path, name, parameters.ElementAtOrDefault(1)));
+						result.Classes.Add((name, parameters.ElementAtOrDefault(1)));
+					}
+				}
+
+				return result;
+			}
+
+			foreach (var source in sources)
+			{
+				if (!_factories.TryGetValue(source.Model.SyntaxTree, out var declarations))
+				{
+					declarations = _factories.GetValue(source.Model.SyntaxTree, _ => Collect(source));
+				}
+
+				foreach (var (name, parent) in declarations.Classes)
+				{
+					classes.Add((source.Model, source.Path, name, parent));
+				}
+
+				foreach (var (key, value) in declarations.Paths)
+				{
+					if (!paths.TryAdd(key, value))
+					{
+						paths[key] = null;
 					}
 				}
 			}
@@ -256,7 +289,7 @@ public sealed partial class LanguageService
 		while (owner != null)
 		{
 			var candidates = index.Classes[owner].ToArray();
-			var local      = candidates.Where(c => c.Model == preferred).ToArray();
+			var local      = candidates.Where(c => c.Model.SyntaxTree == preferred.SyntaxTree).ToArray();
 			if (local.Length == 1)
 			{
 				candidates = local;
@@ -339,7 +372,7 @@ public sealed partial class LanguageService
 			}
 
 			owner = exports[0];
-			if (!index.Classes[owner].Any(c => c.Model == imported))
+			if (!index.Classes[owner].Any(c => c.Model.SyntaxTree == imported.SyntaxTree))
 			{
 				return null;
 			}

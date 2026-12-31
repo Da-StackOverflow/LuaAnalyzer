@@ -8,6 +8,11 @@ public sealed partial class SemanticBuilder
 {
 	private readonly HashSet<(string Code, SourceRange Range)> _reportedIssues = [];
 
+	private void ReportIssue(DiagnosticCode code, SourceRange range, string message)
+	{
+		ReportIssue(code.GetName(), range, message);
+	}
+
 	private void ReportIssue(string code, SourceRange range, string message)
 	{
 		if (_emmyrc.IsDiagnosticEnabled(code) && _reportedIssues.Add((code, range)))
@@ -303,7 +308,7 @@ public sealed partial class SemanticBuilder
 					var span = tag?.FirstToken(TkName) is { } token && tag.FirstChild(DocTypeList) is { } parents
 						? new(token.Start, parents.End - token.Start)
 						: cls.Range;
-					ReportIssue("circle-doc-class", span, $"Circular inheritance for '{name}'.");
+					ReportIssue(DiagnosticCode.CircleDocClass, span, $"Circular inheritance for '{name}'.");
 					break;
 				}
 
@@ -329,7 +334,7 @@ public sealed partial class SemanticBuilder
 						!FitsDiagnostic(annotation, InferExpr(initializer, fieldScope), initializer))
 
 					{
-						ReportIssue("assign-type-mismatch", initializer.Range, $"Expected '{annotation.DisplayName}' for annotated field.");
+						ReportIssue(DiagnosticCode.AssignTypeMismatch, initializer.Range, $"Expected '{annotation.DisplayName}' for annotated field.");
 					}
 
 					break;
@@ -386,14 +391,14 @@ public sealed partial class SemanticBuilder
 
 					if (repeated || !local.Add(module))
 					{
-						ReportIssue("duplicate-require", node.Range, $"Module '{module}' was already required.");
+						ReportIssue(DiagnosticCode.DuplicateRequire, node.Range, $"Module '{module}' was already required.");
 					}
 
 					break;
 				case TableArrayExpr or TableObjectExpr:
 					CheckTableKeys(node);
 					break;
-				case CallExpr when _emmyrc.IsDiagnosticEnabled("call-non-callable"):
+				case CallExpr when _emmyrc.IsDiagnosticEnabled(DiagnosticCode.CallNonCallable):
 					var target = node.ChildNodes().FirstOrDefault(c => IsExpr(c.SyntaxKind));
 					if (target == null)
 					{
@@ -420,7 +425,7 @@ public sealed partial class SemanticBuilder
 				foreach (var field in fields)
 
 				{
-					ReportIssue("duplicate-doc-field", field.Range, $"Duplicate field '{field.Name}' in '{group.Key}'.");
+					ReportIssue(DiagnosticCode.DuplicateDocField, field.Range, $"Duplicate field '{field.Name}' in '{group.Key}'.");
 				}
 			}
 		}
@@ -439,7 +444,7 @@ public sealed partial class SemanticBuilder
 			return null;
 		}
 
-		return new() { Code = "call-non-callable", Range = target.Range, Message = $"Cannot call expression of type '{type.DisplayName}'.", };
+		return new() { Code = DiagnosticCode.CallNonCallable.GetName(), Range = target.Range, Message = $"Cannot call expression of type '{type.DisplayName}'.", };
 	}
 
 	private bool HasNonCallable(LuaType type)
@@ -480,11 +485,11 @@ public sealed partial class SemanticBuilder
 			foreach (var target in targets.Skip(values.Count))
 
 			{
-				ReportIssue("unbalanced-assignments", target.Range, "Not enough values; this variable receives nil.");
+				ReportIssue(DiagnosticCode.UnbalancedAssignments, target.Range, "Not enough values; this variable receives nil.");
 			}
 		}
 
-		if (!_emmyrc.IsDiagnosticEnabled("missing-fields") || AttributesOf(statement).Any(a => a.Optimization == OptimizationCode.SkipTableFieldsCheck))
+		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.MissingFields) || AttributesOf(statement).Any(a => a.Optimization == OptimizationCode.SkipTableFieldsCheck))
 		{
 			return;
 		}
@@ -521,7 +526,7 @@ public sealed partial class SemanticBuilder
 	private void CheckTableKeys(SyntaxNode table)
 	{
 		var fields = table.ChildNodes().Where(c => c.SyntaxKind is TableFieldAssign or TableFieldValue).ToList();
-		if (fields.Count > 50 || !_emmyrc.IsDiagnosticEnabled("duplicate-index"))
+		if (fields.Count > 50 || !_emmyrc.IsDiagnosticEnabled(DiagnosticCode.DuplicateIndex))
 		{
 			return;
 		}
@@ -554,7 +559,7 @@ public sealed partial class SemanticBuilder
 			{
 				if (token != null)
 				{
-					ReportIssue("duplicate-index", token.Range, $"Duplicate index '{id.key}'.");
+					ReportIssue(DiagnosticCode.DuplicateIndex, token.Range, $"Duplicate index '{id.key}'.");
 				}
 			}
 		}
@@ -573,7 +578,7 @@ public sealed partial class SemanticBuilder
 					if (extra.FirstToken(TkDots) == null)
 
 					{
-						ReportIssue("redundant-parameter", extra.Range, "Callback declares more parameters than its contract.");
+						ReportIssue(DiagnosticCode.RedundantParameter, extra.Range, "Callback declares more parameters than its contract.");
 					}
 				}
 			}
@@ -592,7 +597,7 @@ public sealed partial class SemanticBuilder
 							InferExpr(called, _root.InnermostAt(value.Start)) is FunctionType { Returns.Count: 0, }))
 
 						{
-							ReportIssue("redundant-return-value", value.Range, "Callback contract declares no return values.");
+							ReportIssue(DiagnosticCode.RedundantReturnValue, value.Range, "Callback contract declares no return values.");
 						}
 					}
 				}
@@ -735,7 +740,7 @@ public sealed partial class SemanticBuilder
 					if (!enumeration.Constants.Contains(constant))
 
 					{
-						ReportIssue("assign-type-mismatch", value.Range, $"Field '{name}' expects a member of '{enumName.Name}'.");
+						ReportIssue(DiagnosticCode.AssignTypeMismatch, value.Range, $"Field '{name}' expects a member of '{enumName.Name}'.");
 					}
 
 					continue;
@@ -760,7 +765,7 @@ public sealed partial class SemanticBuilder
 
 				if (missing.Length > 0)
 				{
-					ReportIssue("missing-fields", table.Range, $"Missing fields for '{expected.DisplayName}': {string.Join(", ", missing)}.");
+					ReportIssue(DiagnosticCode.MissingFields, table.Range, $"Missing fields for '{expected.DisplayName}': {string.Join(", ", missing)}.");
 				}
 			}
 
@@ -878,7 +883,7 @@ public sealed partial class SemanticBuilder
 						   .Select(f => f.Name).Order(StringComparer.Ordinal).ToArray();
 		if (absent.Length > 0)
 		{
-			ReportIssue("missing-fields", table.Range, $"Missing fields for '{named.Name}': {string.Join(", ", absent)}.");
+			ReportIssue(DiagnosticCode.MissingFields, table.Range, $"Missing fields for '{named.Name}': {string.Join(", ", absent)}.");
 		}
 	}
 }

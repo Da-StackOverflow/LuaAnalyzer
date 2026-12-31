@@ -52,7 +52,7 @@ public sealed partial class SemanticBuilder
 			if (min > 0 && (body == null || _fallThrough.Contains(body.Start)))
 
 			{
-				ReportIssue("missing-return", fn.FirstToken(TkEnd)?.Range ?? fn.Range, "A path reaches the end of the function without returning a value.");
+				ReportIssue(DiagnosticCode.MissingReturn, fn.FirstToken(TkEnd)?.Range ?? fn.Range, "A path reaches the end of the function without returning a value.");
 			}
 		}
 	}
@@ -136,7 +136,7 @@ public sealed partial class SemanticBuilder
 		if (!open && actual.Count < min)
 
 		{
-			ReportIssue("missing-return-value", ret.Range, $"Expected at least {min} return value(s), got {actual.Count}.");
+			ReportIssue(DiagnosticCode.MissingReturnValue, ret.Range, $"Expected at least {min} return value(s), got {actual.Count}.");
 		}
 
 		var max = expected[^1] is VariadicType ? int.MaxValue : expected.Count == 1 && expected[0].Equals(LuaType.Nil) ? 0 : expected.Count;
@@ -148,7 +148,7 @@ public sealed partial class SemanticBuilder
 				if (!(i == max && i == actual.Count - 1 && type.Equals(LuaType.Nil)))
 
 				{
-					ReportIssue("redundant-return-value", expr.Range, $"Expected at most {max} return value(s), got {actual.Count}.");
+					ReportIssue(DiagnosticCode.RedundantReturnValue, expr.Range, $"Expected at most {max} return value(s), got {actual.Count}.");
 				}
 
 				continue;
@@ -185,7 +185,7 @@ public sealed partial class SemanticBuilder
 			if (!FitsDiagnostic(target, type, expr) || (type is NullableType && !MayBeNil(target) && target != LuaType.Any && target != LuaType.Unknown))
 
 			{
-				ReportIssue("return-type-mismatch", expr.Range, $"Return value {i + 1}: expected '{target.DisplayName}', got '{type.DisplayName}'.");
+				ReportIssue(DiagnosticCode.ReturnTypeMismatch, expr.Range, $"Return value {i + 1}: expected '{target.DisplayName}', got '{type.DisplayName}'.");
 			}
 		}
 	}

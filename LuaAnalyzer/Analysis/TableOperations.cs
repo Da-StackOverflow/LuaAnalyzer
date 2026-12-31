@@ -47,7 +47,7 @@ public sealed partial class SemanticBuilder
 				if (value is ObjectType or FunctionType or ArrayType || value.Equals(LuaType.Table) || value.Equals(LuaType.Nil) ||
 					value.Equals(LuaType.True) || value.Equals(LuaType.False) || value.Equals(LuaType.Boolean))
 				{
-					ReportIssue("param-type-mismatch", source.Range, $"table.concat expects a string or number at index {i}, got {value.DisplayName}.");
+					ReportIssue(DiagnosticCode.ParamTypeMismatch, source.Range, $"table.concat expects a string or number at index {i}, got {value.DisplayName}.");
 					break;
 				}
 

@@ -138,6 +138,10 @@ public sealed partial class LspServer
 			}
 
 			var output = formatted.Append(text, cursor, text.Length - cursor).ToString();
+			if (output == text && _clientId == "vscode")
+			{
+				return new JsonArray();
+			}
 			if (_clientId is "intellij" or "other")
 			{
 				output = output.Replace("\r\n", "\n");
@@ -148,7 +152,8 @@ public sealed partial class LspServer
 				: [new(new(0, text.Length), output),];
 		}
 
-		return JsonSerializer.SerializeToNode(edits.Select(e => new { range = ToRange(text, e.Range), newText = e.Text, }), LspJson.Options);
+		var index = LineIndex.Parse(text);
+		return JsonSerializer.SerializeToNode(edits.Select(e => new { range = SiteRange(index, text, e.Range), newText = e.Text, }), LspJson.Options);
 	}
 
 	private JsonNode InlineValues(JsonNode request)
@@ -160,9 +165,9 @@ public sealed partial class LspServer
 			return values;
 		}
 
-		var (text, _) = Doc(uri);
+		var (text, path) = Doc(uri);
 		var offset = ToOffset(text, stop);
-		var root   = LuaParser.Parse(text, _service.Workspace.ParserConfig).Root;
+		var root   = _service.Workspace.SyntaxRoot(path, text);
 		var block  = root.DescendantsAndSelf().Where(n => n.SyntaxKind == Block && n.Start <= offset && offset <= n.End).MinBy(n => n.Range.Length);
 		if (block == null)
 		{
@@ -427,9 +432,19 @@ public sealed partial class LspServer
 			return result;
 		}
 
-		var text = model.SyntaxTree.Root.GetText();
-		var documents = workspace.Files.Where(f => f.Model != null).ToDictionary(f => f.Model,
-			f => (Uri: PathToUri(f.Path), Text: f.Model.SyntaxTree.Root.GetText()));
+		var text = workspace.FindFile(path).Text;
+		var lens = method == "textDocument/codeLens";
+		if (lens && !model.SyntaxTree.Root.DescendantsAndSelf().Any(n => n.SyntaxKind == ClosureExpr))
+		{
+			return result;
+		}
+
+		// FunctionTarget changes models only through a require. Keep the full graph for call hierarchy.
+		IEnumerable<LuaFile> candidates = lens && workspace.LargeEditorWorkspace
+			? workspace.CollectDependents([path]).Append(workspace.FindFile(path)).Distinct()
+			: workspace.Files;
+		var documents = candidates.Where(f => f.Model != null).ToDictionary(f => f.Model,
+			f => (Uri: PathToUri(f.Path), Text: f.Text, File: f));
 		var functions = new Dictionary<(SemanticModel Model, int Start), (string Name, SourceRange Range, SourceRange Body)>();
 		var uses      = new List<((SemanticModel Model, int Start) Target, SemanticModel Source, SourceRange Range, int? Caller)>();
 		foreach (var source in documents.Keys)
@@ -438,8 +453,16 @@ public sealed partial class LspServer
 			var symbols = Declarations(source.RootScope).Where(s => s.Syntax != null).ToArray();
 			foreach (var node in source.SyntaxTree.Root.DescendantsAndSelf())
 			{
+				if ((node.Start & 255) == 0)
+				{
+					_requestToken.ThrowIfCancellationRequested();
+				}
 				if (node.SyntaxKind == ClosureExpr)
 				{
+					if (lens && source != model)
+					{
+						continue;
+					}
 					var owner   = node.Parent;
 					var binding = SemanticBuilder.ClosureBinding(node);
 					var index   = owner.SyntaxKind == FuncStat ? owner.FirstChild(IndexExpr) : binding;
@@ -491,11 +514,13 @@ public sealed partial class LspServer
 
 		if (method == "textDocument/codeLens")
 		{
+			var byTarget = uses.ToLookup(u => u.Target);
 			foreach (var (id, f) in functions.Where(pair => pair.Key.Model == model && pair.Value.Name != "<anonymous>"))
 			{
-				var locations = uses.Where(u => u.Target == id && (u.Source != model || u.Range.Start != f.Range.Start))
-									.Select(u => new { uri = documents[u.Source].Uri, range = ToRange(documents[u.Source].Text, u.Range), }).ToArray();
-				var range   = ToRange(text, f.Range);
+				_requestToken.ThrowIfCancellationRequested();
+				var locations = byTarget[id].Where(u => u.Source != model || u.Range.Start != f.Range.Start)
+					.Select(u => new { uri = documents[u.Source].Uri, range = SiteRange(documents[u.Source].File.Lines, documents[u.Source].Text, u.Range) }).ToArray();
+				var range = SiteRange(documents[model].File.Lines, text, f.Range);
 				var command = new { title = locations.Length == 1 ? "1 reference" : $"{locations.Length} references", command = _clientId == "vscode" ? "emmy.showReferences" : "editor.action.showReferences", arguments = new object[] { uri, range.Start, locations, }, };
 				result.Add(JsonSerializer.SerializeToNode(new { range, command, data = new { uri, name = f.Name, }, }, LspJson.Options));
 			}
@@ -543,7 +568,8 @@ public sealed partial class LspServer
 			}
 
 			var caller = (use.Source, start);
-			if ((incoming ? use.Target : caller) != focus)
+			var a      = incoming ? use.Target : caller;
+			if (a != focus)
 			{
 				continue;
 			}

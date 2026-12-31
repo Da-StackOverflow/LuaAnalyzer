@@ -11,7 +11,7 @@ public sealed partial class SemanticBuilder
 		var nodes = _tree.Root.DescendantsAndSelf();
 		foreach (var n in nodes)
 		{
-			if (n.SyntaxKind == IfStat && _emmyrc.IsDiagnosticEnabled("invert-if"))
+			if (n.SyntaxKind == IfStat && _emmyrc.IsDiagnosticEnabled(DiagnosticCode.InvertIf))
 			{
 				CheckInversion(n);
 			}
@@ -32,10 +32,10 @@ public sealed partial class SemanticBuilder
 				continue;
 			}
 
-			ReportIssue("non-literal-expressions-in-assert", msg.Range, "Use a literal, local variable or field for the assertion message.");
+			ReportIssue(DiagnosticCode.NonLiteralExpressionsInAssert, msg.Range, "Use a literal, local variable or field for the assertion message.");
 		}
 
-		if (!_emmyrc.IsDiagnosticEnabled("preferred-local-alias"))
+		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.PreferredLocalAlias))
 		{
 			return;
 		}
@@ -95,7 +95,7 @@ public sealed partial class SemanticBuilder
 					continue;
 				}
 
-				ReportIssue("preferred-local-alias", n.Range, $"Prefer local alias '{name}'.");
+				ReportIssue(DiagnosticCode.PreferredLocalAlias, n.Range, $"Prefer local alias '{name}'.");
 				break;
 			}
 		}
@@ -157,7 +157,7 @@ public sealed partial class SemanticBuilder
 
 		if (n.FirstToken(TkIf) is { } token)
 		{
-			ReportIssue("invert-if", token.Range, "Consider inverting 'if' to reduce nesting.");
+			ReportIssue(DiagnosticCode.InvertIf, token.Range, "Consider inverting 'if' to reduce nesting.");
 		}
 	}
 }

@@ -58,6 +58,253 @@ public partial class RequestPumpTests
         var replies = await Send(Init(),OpenMain(code),Message("textDocument/definition",72,at));
         Assert.Equal(Path.GetFullPath(target), new Uri((string)replies[^1]["result"]["uri"]).LocalPath, ignoreCase:true);
     }
+    [Theory]
+    [InlineData("Ids", "number = 8264")]
+    [InlineData("Names", "string = \"ActivityPeakArenaSign\"")]
+    [InlineData("Events", "string = \"Net_ActivityPeakArenaSign\"")]
+    [InlineData("Flags", "boolean = false")]
+    [InlineData("Zero", "number = 0")]
+    [InlineData("Ratio", "number = -1.25")]
+    public async Task VSCodeHoverShowsScalarByOwner(string owner, string expected)
+    {
+        File.WriteAllText(Path.Combine(root.FullName,"const.lua"),"local prefix='Net_'\nIds={key=8264}\nNames={key='ActivityPeakArenaSign'}\nEvents={key=prefix..'ActivityPeakArenaSign'}\nFlags={key=false}\nZero={key=0}\nRatio={key=-1.25}");
+        var init=Init();init.Params["clientInfo"]=new JsonObject{["name"]="Visual Studio Code"};
+        var replies=await Send(init,OpenMain("return "+owner+".key"),Message("textDocument/hover",74,new {textDocument=new {uri=MainUri},position=new {line=0,character=owner.Length+9}}));
+        Assert.Contains(expected,(string)replies[^1]["result"]["contents"]["value"]);
+    }
+
+    [Theory]
+    [InlineData("repeated Shape.Inner items = 1;", "Inner")]
+    [InlineData("map<string, .demo.Shape.Inner> items = 1;", "Inner")]
+    [InlineData("oneof choice { Color color = 1; }", "Color")]
+    public async Task ProtoImportedTypesResolveBothWays(string field,string token)
+    {
+        var dep=Path.Combine(root.FullName,"dep.proto");
+        const string types="package demo; message Shape { message Inner {} } enum Color { RED=0; }";
+        File.WriteAllText(dep,types);
+        File.WriteAllText(Path.Combine(root.FullName,"export.proto"),"import public \"dep.proto\";");
+        var uri=new Uri(Path.Combine(root.FullName,"main.proto")).AbsoluteUri;
+        var text="package demo; import \"export.proto\"; message M { "+field+" }";
+        var open=Message("textDocument/didOpen",null,new {textDocument=new {uri,version=1,languageId="proto",text}});
+        var definition=Message("textDocument/definition",201,new {textDocument=new {uri},position=new {line=0,character=text.IndexOf(token,StringComparison.Ordinal)}});
+        var references=Message("textDocument/references",202,new {textDocument=new {uri=new Uri(dep).AbsoluteUri},position=new {line=0,character=types.IndexOf(token,StringComparison.Ordinal)},context=new {includeDeclaration=false}});
+        var replies=await Send(Init(),open,definition,references);
+        Assert.Equal(types.IndexOf(token,StringComparison.Ordinal),(int)replies.Single(x=>(int?)x["id"]==201)["result"]["range"]["start"]["character"]);
+        Assert.Contains("main.proto",Assert.Single(replies.Single(x=>(int?)x["id"]==202)["result"].AsArray()).ToJsonString());
+    }
+
+    [Fact] public void FixedPaletteCoversLuaAndProto()
+    {
+        foreach(var name in LspServer.TokenTypes.Append("enumMember"))
+            Assert.Matches("^#[A-Fa-f0-9]{6}$",EditorColors.Palette[name]);
+    }
+
+    [Theory]
+    [InlineData("lua", "function T:f()\nself.x = obj.self\nend", 0)]
+    [InlineData("proto", "message T {\nint32 x = 1; int64 y = 2;\n}", 13)]
+    public async Task EditorKeywordColors(string languageId, string text, int second)
+    {
+        var uri = new Uri(Path.Combine(root.FullName, "keywords." + languageId)).AbsoluteUri;
+        var open = Message("textDocument/didOpen", null, new { textDocument = new { uri, version = 1, languageId, text } });
+        var replies = await Send(Init(), open, Message("textDocument/semanticTokens/full", 210, new { textDocument = new { uri } }));
+        var data = replies.Single(x => (int?)x["id"] == 210)["result"]["data"].AsArray().Select(x => (int)x);
+        int line = 0, column = 0;
+        var kinds = new Dictionary<int, int>();
+        foreach (var token in data.Chunk(5))
+        {
+            line += token[0];
+            column = token[0] == 0 ? column + token[1] : token[1];
+            if (line == 1) kinds[column] = token[3];
+        }
+        Assert.Equal(9, kinds[0]);
+        Assert.Equal(9, kinds[second]);
+        if (languageId == "lua") Assert.NotEqual(9, kinds[13]);
+    }
+
+    [Theory]
+    [InlineData("\nlocal x = 1", 0, 0)]
+    [InlineData("local x = 1\n\nreturn x", 1, 0)]
+    [InlineData("local x = 1\nreturn x\n", 1, 8)]
+    [InlineData("local x = 1\n", 1, 0)]
+    [InlineData("local x = 1\r\n\r\nreturn x", 1, 0)]
+    public async Task NavigationAtLineBoundary(string text, int line, int character)
+    {
+        var uri = new Uri(Path.Combine(root.FullName, "boundary.lua")).AbsoluteUri;
+        var open = Message("textDocument/didOpen", null, new { textDocument = new { uri, version = 1, languageId = "lua", text } });
+        var args = new { textDocument = new { uri }, position = new { line, character } };
+        var replies = await Send(Init(), open, Message("textDocument/hover", 215, args), Message("textDocument/definition", 216, args));
+        foreach (var id in new[] { 215, 216 })
+        {
+            var reply = replies.Single(x => (int?)x["id"] == id);
+            Assert.Null(reply["error"]);
+            Assert.True(reply.AsObject().ContainsKey("result"));
+        }
+    }
+
+    [Fact] public async Task DocumentHighlightsStayLocalWhileReferencesCrossFiles()
+    {
+        var path = Path.Combine(root.FullName, "origin.lua");
+        const string text = "GlobalMarker = 1\nprint(GlobalMarker)";
+        File.WriteAllText(path, text);
+        File.WriteAllText(Path.Combine(root.FullName, "consumer.lua"), "print(GlobalMarker)");
+        var uri = new Uri(path).AbsoluteUri;
+        var open = Message("textDocument/didOpen", null, new { textDocument = new { uri, version = 1, languageId = "lua", text } });
+        var args = new { textDocument = new { uri }, position = new { line = 1, character = 8 }, context = new { includeDeclaration = true } };
+        var replies = await Send(Init(), open, Message("textDocument/documentHighlight", 211, args), Message("textDocument/references", 212, args));
+        Assert.Equal(2, replies.Single(x => (int?)x["id"] == 211)["result"].AsArray().Count);
+        Assert.Contains(replies.Single(x => (int?)x["id"] == 212)["result"].AsArray(), x => x["uri"].ToString().EndsWith("consumer.lua"));
+    }
+
+    [Fact] public async Task ProtoColorsSplitMultilineComments()
+    {
+        var uri=new Uri(Path.Combine(root.FullName,"colors.proto")).AbsoluteUri;
+        var open=Message("textDocument/didOpen",null,new {textDocument=new {uri,version=1,languageId="proto",text="/*a\r\nb*/\nmessage Player {}"}});
+        var replies=await Send(Init(),open,Message("textDocument/semanticTokens/full",209,new {textDocument=new {uri}}));
+        var data=replies.Single(x=>(int?)x["id"]==209)["result"]["data"].AsArray().Select(x=>(int)x).ToArray();
+        Assert.Equal(new[]{0,0,3,10,0,1,0,3,10,0,1,0,7,9,0,0,8,6,1,0},data.Take(20));
+    }
+
+    [Theory]
+    [InlineData("lua", "function T:f()\n  self.x = 1\nend", 4)]
+    [InlineData("proto", "message T {\n  int64 x = 1;\n}", 5)]
+    public async Task EditorColorRowsAreVersionedAndBounded(string languageId, string text, int length)
+    {
+        var init = Init();
+        init.Params["clientInfo"] = new JsonObject { ["name"] = "Visual Studio Code" };
+        var uri = new Uri(Path.Combine(root.FullName, "colors." + languageId)).AbsoluteUri;
+        var open = Message("textDocument/didOpen", null, new { textDocument = new { uri, version = 1, languageId, text } });
+        RpcMessage Rows(int id, int version) => Message("luaAnalyzer/colorRows", id, new { uri, version, start = 1, end = 2 });
+        var replies = await Send(init, open, Message("luaAnalyzer/colorPalette", 250, new {}), Rows(251, 1), Rows(252, 1), Rows(253, 2));
+        JsonNode Result(int id) => replies.Single(x => (int?)x["id"] == id)["result"];
+        Assert.Equal(EditorColors.Palette["keyword"], (string)Result(250)["palette"]["keyword"]);
+        Assert.Equal("keyword", (string)Result(250)["legend"][9]);
+        var rows = Result(251)["rows"].AsArray().Select(x => (int)x).Chunk(4).ToArray();
+        Assert.Equal(new[] {1, 2, length, 9}, rows.First());
+        Assert.All(rows, row => Assert.Equal(1, row[0]));
+        Assert.True(JsonNode.DeepEquals(Result(251), Result(252)));
+        Assert.Null(Result(253));
+        Assert.Null(replies.Single(x => (int?)x["id"] == 253)["error"]);
+    }
+
+    [Fact] public async Task EditorOutlineAndHintsSurviveRepeatAndRefreshOnEdit()
+    {
+        var init = Init();
+        init.Params["clientInfo"] = new JsonObject { ["name"] = "Visual Studio Code" };
+        var uri = new Uri(Path.Combine(root.FullName, "outline.lua")).AbsoluteUri;
+        var open = Message("textDocument/didOpen", null, new { textDocument = new { uri, version = 1, languageId = "lua", text = "local function first() end\nlocal n = 12" } });
+        var edit = Message("textDocument/didChange", null, new { textDocument = new { uri, version = 2 }, contentChanges = new[] { new { text = "local function second() end" } } });
+        RpcMessage Query(int id) => Message(id % 2 == 0 ? "textDocument/documentSymbol" : "textDocument/inlayHint", id, new { textDocument = new { uri } });
+        var replies = await Send(init, open, Query(240), Query(241), Query(242), Query(243), edit, Query(244), Query(245));
+        JsonNode Result(int id) => replies.Single(x => (int?)x["id"] == id)["result"].AsArray();
+        Assert.Contains("first", Result(240).ToString());
+        Assert.True(JsonNode.DeepEquals(Result(240), Result(242)));
+        Assert.True(JsonNode.DeepEquals(Result(241), Result(243)));
+        Assert.Contains("second", Result(244).ToString());
+        Assert.DoesNotContain("first", Result(244).ToString());
+        Assert.Empty(Result(245).AsArray());
+    }
+
+    [Fact] public async Task EditorLensKeepsImportedFunctionUses()
+    {
+        var init = Init();
+        init.Params["clientInfo"] = new JsonObject { ["name"] = "Visual Studio Code" };
+        var path = Path.Combine(root.FullName, "provider.lua");
+        const string text = "local function apply() end\nreturn apply";
+        File.WriteAllText(path, text);
+        var uri = new Uri(path).AbsoluteUri;
+        var consumer = Path.Combine(root.FullName, "client.lua");
+        const string use = "local invoke = require('provider')\ninvoke()";
+        File.WriteAllText(consumer, use);
+        RpcMessage Open(string file, string content) => Message("textDocument/didOpen", null, new { textDocument = new { uri = new Uri(file).AbsoluteUri, languageId = "lua", version = 1, text = content } });
+        var replies = await Send(init, Open(path, text), Open(consumer, use), Message("textDocument/codeLens", 235, new { textDocument = new { uri } }));
+        Assert.Contains("client.lua", replies.Single(x => (int?)x["id"] == 235)["result"].ToString());
+    }
+
+    [Fact] public async Task WorkspaceDiagnosticCacheTracksEditorChanges()
+    {
+        var init = Init();
+        init.Params["clientInfo"] = new JsonObject { ["name"] = "Visual Studio Code" };
+        var path = Path.Combine(root.FullName, "report.lua");
+        File.WriteAllText(path, "local x = 1\nreturn x");
+        var uri = new Uri(path).AbsoluteUri;
+        var open = Message("textDocument/didOpen", null, new { textDocument = new { uri, version = 1, languageId = "lua", text = File.ReadAllText(path) } });
+        var edit = Message("textDocument/didChange", null, new { textDocument = new { uri, version = 2 }, contentChanges = new[] { new { text = "local =" } } });
+        RpcMessage Pull(int id) => Message("workspace/diagnostic", id, new { previousResultIds = Array.Empty<object>() });
+        var replies = await Send(init, open, Pull(230), Pull(231), edit, Message("textDocument/diagnostic", 232, new { textDocument = new { uri } }), Pull(233));
+        JsonNode Report(int id) => replies.Single(x => (int?)x["id"] == id)["result"]["items"].AsArray().Single(x => x["uri"].ToString().EndsWith("report.lua"));
+        Assert.True(JsonNode.DeepEquals(Report(230), Report(231)));
+        Assert.NotEmpty(Report(233)["items"].AsArray());
+        Assert.NotEqual((string)Report(230)["resultId"], (string)Report(233)["resultId"]);
+    }
+
+    [Fact] public async Task NavigationAndColorsFollowBufferVersion()
+    {
+        var init = Init();
+        init.Params["clientInfo"] = new JsonObject { ["name"] = "Visual Studio Code" };
+        var uri = new Uri(Path.Combine(root.FullName, "query.lua")).AbsoluteUri;
+        var open = Message("textDocument/didOpen", null, new { textDocument = new { uri, version = 1, languageId = "lua", text = "local count = 12\nreturn count" } });
+        var edit = Message("textDocument/didChange", null, new { textDocument = new { uri, version = 2 }, contentChanges = new[] { new { text = "local count = false\nreturn count" } } });
+        var args = new { textDocument = new { uri } };
+        RpcMessage Hover(int id, int character) => Message("textDocument/hover", id, new { textDocument = new { uri }, position = new { line = 1, character } });
+        var replies = await Send(init, open, Hover(220, 8), Hover(221, 10), Message("textDocument/semanticTokens/full", 222, args), edit, Hover(223, 10), Message("textDocument/semanticTokens/full", 224, args));
+        JsonNode Result(int id) => replies.Single(x => (int?)x["id"] == id)["result"];
+        Assert.Contains("12", Result(220).ToString());
+        Assert.True(JsonNode.DeepEquals(Result(220), Result(221)));
+        Assert.Contains("false", Result(223).ToString());
+        Assert.False(JsonNode.DeepEquals(Result(222)["data"], Result(224)["data"]));
+    }
+
+    [Fact] public void EditorDetailsAreLimitedToSourceAndDestination()
+    {
+        var ws = new LuaAnalyzer.Analysis.Workspace([root.FullName]);
+        var source = Path.Combine(root.FullName,"caller.lua");
+        var target = Path.Combine(root.FullName,"helper.lua");
+        var other = Path.Combine(root.FullName,"other.lua");
+        File.WriteAllText(source,"local o=require('other')\nreturn require('helper')");
+        File.WriteAllText(target,"return require('other')");
+        File.WriteAllText(other,"return 42");
+        ws.IndexEditorFolders([root.FullName]);
+        ws.Analyze();
+        var service = new LanguageService(ws);
+        Assert.DoesNotContain(ws.Files,f=>f.HasDetails);
+        var file = ws.FindFile(source);
+        var tree = file.Model.SyntaxTree;
+        service.UpdateDocument(source,file.Text);
+        Assert.Same(tree,file.Model.SyntaxTree);
+        Assert.Same(tree.Root,tree.Root);
+        Assert.Single(ws.Files,f=>f.HasDetails);
+        var at = file.Text.IndexOf("helper",StringComparison.Ordinal)+1;
+        Assert.Equal(ws.FindFile(target).Path,service.GotoDefinition(source,at).FilePath);
+        var model = ws.FindFile(target).Model;
+        Assert.True(ws.FindFile(target).HasDetails);
+        service.Hover(source,at);
+        service.UpdateDocument(source,file.Text);
+        Assert.Same(file,ws.FindFile(source));
+        service.UpdateDocument(source,file.Text+"\n-- edit");
+        Assert.Same(model,ws.FindFile(target).Model);
+        Assert.False(ws.FindFile(other).HasDetails);
+    }
+
+    [Fact] public void EditorWithdrawsOnlyChangedDeclarations()
+    {
+        var ws = new LuaAnalyzer.Analysis.Workspace([root.FullName]);
+        var a = Path.Combine(root.FullName,"a.lua");
+        var b = Path.Combine(root.FullName,"b.lua");
+        File.WriteAllText(a,"---@class SharedIndex\n---@field one string\nlocal A={}\n---@alias OldName string\n");
+        File.WriteAllText(b,"---@class SharedIndex\n---@field two number\nlocal B={}");
+        ws.IndexEditorFolders([root.FullName]);
+        ws.Analyze();
+        var service = new LanguageService(ws);
+        Assert.NotNull(ws.Symbols.FindAlias("OldName"));
+        Assert.NotNull(ws.Symbols.FindField("SharedIndex","one"));
+        service.UpdateDocument(a,"---@class NewIndex\nlocal A={}");
+        Assert.Null(ws.Symbols.FindAlias("OldName"));
+        Assert.Null(ws.Symbols.FindField("SharedIndex","one"));
+        Assert.NotNull(ws.Symbols.FindField("SharedIndex","two"));
+        Assert.NotNull(ws.Symbols.FindClass("NewIndex"));
+        Assert.False(ws.FindFile(b).HasDetails);
+    }
+
     [Fact] public async Task LargeEditorFindsUnopenedClassAfterDuplicateEvents()
     {
         for(int i=0;i<1000;i++) File.WriteAllText(Path.Combine(root.FullName,$"m{i}.lua"),"return 42");
@@ -75,6 +322,29 @@ public partial class RequestPumpTests
         var replies=await Send(init,OpenMain("local value=require('m999')\nreturn value"),Message("textDocument/definition",72,new {textDocument=new {uri=MainUri},position=new {line=0,character=22}}));
         Assert.Contains("m999.lua",replies[^1]["result"].ToJsonString());
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PlainGlobalTableMethodNavigation(bool separate)
+    {
+        var ws = new LuaAnalyzer.Analysis.Workspace([root.FullName]);
+        var provider = Path.Combine(root.FullName,"coroutine.lua");
+        if (separate) File.WriteAllText(Path.Combine(root.FullName,"table.lua"),"Coroutine_cs={}");
+        File.WriteAllText(provider,(separate ? "" : "Coroutine_cs={}\n")+"function Coroutine_cs.stop(cor) end\nreturn Coroutine_cs");
+        var caller = Path.Combine(root.FullName,"caller.lua");
+        const string text = "Coroutine_cs.stop(co)\nlocal Coroutine_cs={}\nCoroutine_cs.stop(co)";
+        File.WriteAllText(caller,text);
+        ws.IndexEditorFolders([root.FullName]);
+        ws.Analyze();
+        var service = new LanguageService(ws);
+        var at = text.IndexOf("stop",StringComparison.Ordinal)+1;
+        var location = service.GotoDefinition(caller,at);
+        Assert.Equal(ws.FindFile(provider).Path,location.FilePath);
+        Assert.Equal("stop",ws.FindFile(provider).Text.Substring(location.Range.Start,location.Range.Length));
+        Assert.Contains("Coroutine_cs.stop(cor)",service.Hover(caller,at).Contents);
+        Assert.NotEqual(location.FilePath,service.GotoDefinition(caller,text.LastIndexOf("stop",StringComparison.Ordinal)+1)?.FilePath);
+    }
+
     [Fact] public void GlobalFactoryMethodResolvesAcrossFilesWithoutCapturingLocal()
     {
         var ws=new LuaAnalyzer.Analysis.Workspace([root.FullName]);
@@ -99,6 +369,23 @@ public partial class RequestPumpTests
         Assert.False(hover.ContainsKey("range") && hover["range"]==null);
         Assert.Equal(3,(int)replies[^1]["result"]["range"]["start"]["line"]);
     }
+    [Fact]
+    public async Task VSCodeUsesCompiledSettingsInsteadOfDiskConfig()
+    {
+        var config = Path.Combine(root.FullName, ".emmyrc.json");
+        File.WriteAllText(config, """{"hover":{"enable":false},"workspace":{"ignoreDir":["GameScripts"]}}""");
+        var folder = Directory.CreateDirectory(Path.Combine(root.FullName, "GameScripts"));
+        File.WriteAllText(Path.Combine(folder.FullName, "Provider.lua"), "return {}");
+        var init = Init();
+        init.Params["clientInfo"] = new JsonObject { ["name"] = "Visual Studio Code" };
+        var replies = await Send(init, OpenMain("local x = require 'Provider'\nreturn x"),
+            Message("workspace/didChangeWatchedFiles", null, new { changes = new[] { new { uri = new Uri(config).AbsoluteUri, type = 2 } } }),
+            Message("textDocument/definition", 72, new { textDocument = new { uri = MainUri }, position = new { line = 0, character = 21 } }),
+            Message("textDocument/hover", 73, new { textDocument = new { uri = MainUri }, position = new { line = 1, character = 7 } }));
+        Assert.Contains("Provider.lua", replies.Single(r => (int?)r["id"] == 72)["result"].ToJsonString());
+        Assert.NotNull(replies.Single(r => (int?)r["id"] == 73)["result"]);
+    }
+
     [Fact] public void EditorFiltersPreserveProjectExclusions()
     {
         File.WriteAllText(Path.Combine(root.FullName,".emmyrc.json"),"""{"workspace":{"ignoreGlobs":["**/generated.lua"]}}""");

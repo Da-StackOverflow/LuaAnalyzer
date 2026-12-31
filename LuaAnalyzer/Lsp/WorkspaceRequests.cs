@@ -69,6 +69,10 @@ public sealed partial class LspServer
 			throw new JsonException();
 		}
 
+		if (_structure)
+		{
+			return SearchStructure(query);
+		}
 		var comparison = query.Any(char.IsUpper) ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 		var globals    = new JsonArray();
 		var types      = new List<JsonNode>();
@@ -132,9 +136,31 @@ public sealed partial class LspServer
 		}).ToList();
 	}
 
+	private sealed record CachedReport(string Uri, string Id, JsonNode Items);
+	private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticModel, CachedReport> _editorReports = new();
+
 	private JsonObject Report(LanguageService service, string uri, SemanticModel model, string previous)
 	{
-		var text  = model?.SyntaxTree.Root.GetText() ?? string.Empty;
+		if (model != null && service.Workspace.LargeEditorWorkspace)
+		{
+			var cached = _editorReports.GetValue(model, m =>
+			{
+				var full = BuildReport(service, uri, m, null);
+				return new CachedReport(uri, (string)full["resultId"], full["items"]);
+			});
+			if (cached.Uri == uri)
+			{
+				return previous == cached.Id
+					? new() { ["kind"] = "unchanged", ["resultId"] = cached.Id }
+					: new() { ["kind"] = "full", ["resultId"] = cached.Id, ["items"] = cached.Items.DeepClone() };
+			}
+		}
+		return BuildReport(service, uri, model, previous);
+	}
+
+	private JsonObject BuildReport(LanguageService service, string uri, SemanticModel model, string previous)
+	{
+		var text = model is { Diagnostics.Count: > 0 } ? model.SyntaxTree.Root.GetText() : string.Empty;
 		var items = model == null || service.Workspace.LibraryOf(UriToPath(uri)) != null ? new() : DiagnosticItems(text, model.Diagnostics);
 		var bytes = JsonSerializer.SerializeToUtf8Bytes(new { uri, items, }, LspJson.Options);
 		var id    = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));

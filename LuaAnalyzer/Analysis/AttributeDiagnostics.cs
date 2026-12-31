@@ -35,7 +35,7 @@ public sealed partial class SemanticBuilder
 
 	private void CheckAttributesAndGlobals()
 	{
-		if (_emmyrc.IsDiagnosticEnabled("global-in-non-module"))
+		if (_emmyrc.IsDiagnosticEnabled(DiagnosticCode.GlobalInNonModule))
 
 		{
 			foreach (var s in _root.Symbols.Where(s => s.Kind == SymbolKind.Global && s.Syntax?.Parent?.SyntaxKind == AssignStat && InFunction(s.Syntax)))
@@ -46,7 +46,7 @@ public sealed partial class SemanticBuilder
 					continue;
 				}
 
-				ReportIssue("global-in-non-module", s.Range, "Global variable should only be defined in module scope.");
+				ReportIssue(DiagnosticCode.GlobalInNonModule, s.Range, "Global variable should only be defined in module scope.");
 			}
 		}
 
@@ -127,21 +127,21 @@ public sealed partial class SemanticBuilder
 			if (chosen.Skip(args.Length).Any(Required))
 
 			{
-				ReportIssue("attribute-missing-parameter", args.LastOrDefault()?.Range ?? use.Range, message);
+				ReportIssue(DiagnosticCode.AttributeMissingParameter, args.LastOrDefault()?.Range ?? use.Range, message);
 			}
 
 			for (var i = 0; i < args.Length; i++)
 			{
 				if (i >= chosen.Count && (chosen.Count == 0 || !Rest(chosen[^1])))
 				{
-					ReportIssue("attribute-redundant-parameter", args[i].Range, message);
+					ReportIssue(DiagnosticCode.AttributeRedundantParameter, args[i].Range, message);
 					continue;
 				}
 
 				var p = chosen[Math.Min(i, chosen.Count - 1)];
 				if (!Matches(p, i))
 				{
-					ReportIssue("attribute-param-type-mismatch", args[i].Range, $"Expected `{p.Type}` but found `{actual[i]}`.");
+					ReportIssue(DiagnosticCode.AttributeParamTypeMismatch, args[i].Range, $"Expected `{p.Type}` but found `{actual[i]}`.");
 				}
 			}
 		}

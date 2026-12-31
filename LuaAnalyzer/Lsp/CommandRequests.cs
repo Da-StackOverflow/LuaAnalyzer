@@ -188,6 +188,11 @@ public sealed partial class LspServer
 
 	private JsonObject ConfigEdit(string origin, string section, string key, string value)
 	{
+		if (_clientId == "vscode")
+		{
+			throw new JsonException("VS Code settings are compiled into EditorConfig.cs.");
+		}
+
 		var root = origin == null ? _projects.Count == 1 ? _projects.Keys.Single() : null : Owner(UriToPath(origin), _projects.Keys);
 		if (root == null)
 		{

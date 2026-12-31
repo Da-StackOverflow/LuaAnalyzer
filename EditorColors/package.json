@@ -1,0 +1,12 @@
+{
+  "name": "lua-analyzer-colors",
+  "publisher": "local-luaanalyzer",
+  "displayName": "LuaAnalyzer Fixed Colors",
+  "version": "1.0.3",
+  "description": "Fixed Lua and Proto foregrounds from the local C# LuaAnalyzer.",
+  "engines": {"vscode": "^1.90.0"},
+  "extensionKind": ["ui"],
+  "activationEvents": ["onStartupFinished", "onLanguage:lua", "onLanguage:proto", "onLanguage:protobuf"],
+  "main": "./extension.js",
+  "capabilities": {"untrustedWorkspaces": {"supported": false}}
+}

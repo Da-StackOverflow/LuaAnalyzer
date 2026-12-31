@@ -12,6 +12,12 @@ if (Console.IsOutputRedirected)
 	Console.OutputEncoding = new System.Text.UTF8Encoding(false);
 }
 
+if (args is ["--editor-colors"])
+{
+	Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(EditorColors.Palette));
+	return 0;
+}
+
 if (args.Length == 0)
 {
 	return await ServerCommand.RunAsync(args, Console.Error);

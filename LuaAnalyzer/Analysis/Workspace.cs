@@ -59,6 +59,7 @@ public sealed class LuaFile
 	public required SemanticModel    Model            { get; set; }
 	public          string           ModuleName       { get; init; } = "";
 	public          LuaType          ExportType       { get; set; }  = LuaType.Unknown;
+	public bool HasDetails { get; internal set; } = true;
 	internal        bool             CompactData      { get; init; }
 	internal        ModuleVisibility SourceVisibility { get; set; }
 
@@ -289,12 +290,18 @@ public sealed class Workspace
 	{
 		var full   = NormalizePath(path);
 		var module = moduleName == null ? InferModuleName(full) : NormalizeModule(moduleName);
-		var model  = SemanticModel.Analyze(text, ParserConfig, Config);
+		if (LargeEditorWorkspace && FindFile(full) is { } existing && existing.Text == text && existing.ModuleName == module)
+		{
+			return existing;
+		}
+
+		var model = LargeEditorWorkspace ? IndexDeclarations(text) : SemanticModel.Analyze(text, ParserConfig, Config);
 		var file = new LuaFile
 		{
 			Path       = full,
 			Text       = text,
 			Model      = model,
+			HasDetails = !LargeEditorWorkspace,
 			ModuleName = module,
 		};
 		file.ExportType = InferExportType(model);
@@ -336,7 +343,7 @@ public sealed class Workspace
 	private                 Dictionary<string, string> _editorSources;
 	private static readonly ParallelOptions            EditorWorkers = new() { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount - 2, 1, 12), };
 
-	internal void IndexEditorFolders(IEnumerable<string> folders)
+	public void IndexEditorFolders(IEnumerable<string> folders)
 	{
 		_editorSources = new(StringComparer.OrdinalIgnoreCase);
 		var dirs = folders.ToArray();
@@ -349,7 +356,7 @@ public sealed class Workspace
 		LoadProgress?.Invoke(10, $"发现 {_editorSources.Count} 个文件");
 		var sources = _editorSources;
 		_editorSources       = null;
-		LargeEditorWorkspace = sources.Count >= 1000;
+		LargeEditorWorkspace = true;
 		var paths        = sources.Keys.ToArray();
 		var results      = new LuaFile[paths.Length];
 		var done         = 0;
@@ -367,9 +374,9 @@ public sealed class Workspace
 				throw new IOException(path, e);
 			}
 
-			var compact = LargeEditorWorkspace && text.Length >= 32768 ? DataIndex(text) : null;
-			var model   = SemanticModel.Analyze(compact ?? text, ParserConfig, Config);
-			results[i] = new() { Path = path, Text = text, CompactData = compact != null, ModuleName = InferModuleName(path), Model = model, ExportType = InferExportType(model), };
+			var compact = text.Length >= 32768 ? DataIndex(text) : null;
+			var model = IndexDeclarations(compact ?? text);
+			results[i] = new() { Path = path, Text = text, CompactData = compact != null, HasDetails = false, ModuleName = InferModuleName(path), Model = model, ExportType = InferExportType(model), };
 			lock (progressGate)
 			{
 				done++;
@@ -622,6 +629,20 @@ public sealed class Workspace
 			throw new InvalidOperationException("Analyze pending workspace edits before querying dependencies.");
 		}
 
+		if (_dependents == null)
+		{
+			var reverse = _files.ToDictionary(f => f, _ => new List<LuaFile>());
+			foreach (var file in _files)
+			{
+				foreach (var dep in ResolveImportSites(file).OfType<LuaFile>().Distinct())
+				{
+					reverse[dep].Add(file);
+				}
+			}
+
+			_dependents = reverse;
+		}
+
 		var matches = ReachConsumers(paths.Select(FindFile).OfType<LuaFile>(), _dependents);
 		return _files.Where(matches.Contains).ToArray();
 	}
@@ -756,76 +777,128 @@ public sealed class Workspace
 		return _extensions.Contains(Path.GetExtension(path));
 	}
 
-	private readonly HashSet<LuaFile> _boundEditorFiles = [];
+	internal Workspace DiagnosticWorkspace()
+	{
+		var copy = new Workspace(Roots, Config.RequirePattern, ParserConfig, Config, _libraries) { LargeEditorWorkspace = true };
+		copy._entries.AddRange(_entries);
+		return copy;
+	}
+
+	internal void AddDiagnosticSource(LuaFile source)
+	{
+		var model = new SemanticBuilder(source.Model.SyntaxTree, Config, true).Declarations();
+		Upsert(new LuaFile { Path = source.Path, ModuleName = source.ModuleName, Model = model, Text = source.Text,
+			HasDetails = false, CompactData = source.CompactData, ExportType = InferExportType(model), SourceVisibility = source.SourceVisibility });
+	}
+
+	internal IEnumerable<string> DiagnosticImports(LuaFile file)
+	{
+		return ResolveImportSites(file).OfType<LuaFile>().Select(f => f.Path);
+	}
+
+	internal bool AcceptEditorFile(string path)
+	{
+		var full = NormalizePath(path);
+		var dir = WatchRoots.Where(r => full.StartsWith(r + "/", StringComparison.OrdinalIgnoreCase)).MaxBy(r => r.Length);
+		if (dir == null || !IsSourcePath(full) || Path.GetFileName(full).Equals(".emmyrc.lua", StringComparison.OrdinalIgnoreCase))
+		{
+			return false;
+		}
+		var relative = Path.GetRelativePath(dir, full).Replace('\\', '/');
+		return EntryFor(full)?.Excludes(full) != true && !Config.ShouldIgnore("/" + relative) &&
+			!Config.IgnoreGlobs.Any(g => Emmyrc.GlobMatch(full, g) || Emmyrc.GlobMatch(relative, g)) &&
+			!Config.IgnoreDir.Any(d => Path.IsPathFullyQualified(d) && Path.GetRelativePath(dir, d) is var sub && sub != "." && !sub.StartsWith("..", StringComparison.Ordinal) && full.StartsWith(NormalizeDir(d) + "/", StringComparison.OrdinalIgnoreCase));
+	}
+
+	private readonly object _editorGate = new();
+	private readonly Dictionary<string, LuaFile> _indexed = new(CommandInputs.Paths);
+
+	private SemanticModel IndexDeclarations(string text)
+	{
+		return new SemanticBuilder(LuaParser.Parse(text, ParserConfig), Config, true).Declarations();
+	}
 
 	internal void BindOpenFile(string path)
 	{
-		if (!LargeEditorWorkspace || FindFile(path) is not { } file || !_boundEditorFiles.Add(file))
+		if (!LargeEditorWorkspace || FindFile(path) is not { } file)
 		{
 			return;
 		}
 
-		file.Model      = new SemanticBuilder(file.Model.SyntaxTree, Config).Build(this, Symbols, file.Path);
-		file.ExportType = InferExportType(file.Model);
-		Symbols.IndexValues(file.Model, file.Path);
+		lock (_editorGate)
+		{
+			if (file.HasDetails)
+			{
+				return;
+			}
+
+			var tree = file.CompactData ? LuaParser.Parse(file.Text, ParserConfig) : file.Model.SyntaxTree;
+			var model = new SemanticBuilder(tree, Config).Build(this, Symbols, file.Path);
+			var export = InferExportType(model);
+			Symbols.IndexValues(model, file.Path);
+			file.ExportType = export;
+			file.Model = model;
+			file.HasDetails = true;
+			NavigationVersion = new object();
+		}
 	}
+
+	internal object NavigationVersion { get; private set; } = new();
 
 	private void BindEditorIndex(IReadOnlySet<string> changedPaths)
 	{
-		var table = new GlobalSymbolTable();
-		if (Config.LoadStandardLibrary)
+		NavigationVersion = new object();
+		void Register(LuaFile file)
 		{
-			StdLib.Register(table, Config.RuntimeVersion);
+			_indexed[file.Path] = file;
+			Symbols.RegisterContext(file, LibraryOf(file.Path));
+			Symbols.AddEditorFile(file, Config.MetaOverrideFileDefine);
 		}
 
-		foreach (var file in _files)
+		if (DynamicImports == null || changedPaths == null)
 		{
-			table.RegisterContext(file, LibraryOf(file.Path));
-		}
-
-		foreach (var file in _files)
-		{
-			table.AddFrom(file.Model, file.Path, Config.MetaOverrideFileDefine);
-		}
-
-		Symbols        = table;
-		DynamicImports = new(_files);
-		var reverse = _files.ToDictionary(f => f, _ => new List<LuaFile>());
-		foreach (var f in _files)
-
-		{
-			foreach (var dep in ResolveImportSites(f).OfType<LuaFile>().Distinct())
+			Symbols = new();
+			_indexed.Clear();
+			if (Config.LoadStandardLibrary)
 			{
-				reverse[dep].Add(f);
+				StdLib.Register(Symbols, Config.RuntimeVersion);
 			}
-		}
 
-		_dependents = reverse;
-		LoadProgress?.Invoke(60, "关联模块与全局符号");
-		var done = 0;
-		var gate = new object();
-		Parallel.ForEach(_files, EditorWorkers, f =>
-		{
-			f.Model.AttachWorkspace(this, table);
-			if (LoadProgress != null)
+			foreach (var file in _files)
 			{
-				lock (gate)
-				{
-					done++;
-					LoadProgress(60 + 35 * done / _files.Count, $"关联模块 {done}/{_files.Count}");
-				}
+				Register(file);
 			}
-		});
-		_boundEditorFiles.Clear();
-		if (changedPaths != null)
+
+			LoadProgress?.Invoke(80, "索引动态模块声明");
+			DynamicImports = new(_files);
+		}
+		else
 		{
 			foreach (var path in changedPaths)
 			{
-				BindOpenFile(path);
+				var current = FindFile(path);
+				var old = _indexed.GetValueOrDefault(path);
+				if (current == old)
+				{
+					continue;
+				}
+
+				if (old != null)
+				{
+					Symbols.RemoveEditorFile(old, Config.MetaOverrideFileDefine);
+					_indexed.Remove(path);
+				}
+
+				if (current != null)
+				{
+					Register(current);
+				}
+
+				DynamicImports.Replace(old, current, _files);
 			}
 		}
 
-		Diagnostics   = _files.SelectMany(f => f.Model.Diagnostics).ToArray();
+		_dependents = null;
 		_indexChanged = false;
 	}
 
@@ -1151,6 +1224,16 @@ public sealed class Workspace
 		}
 
 		return _lookups[key] = result;
+	}
+
+	internal SyntaxNode SyntaxRoot(string path, string text)
+	{
+		if (path != null && FindFile(path) is { } file && file.Text == text && (!file.CompactData || file.HasDetails))
+		{
+			return file.Model.SyntaxTree.Root;
+		}
+
+		return LuaParser.Parse(text, ParserConfig).Root;
 	}
 
 	public LuaFile FindFile(string path)

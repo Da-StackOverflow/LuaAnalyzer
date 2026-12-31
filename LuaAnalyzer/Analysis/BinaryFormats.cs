@@ -23,7 +23,7 @@ public sealed partial class SemanticBuilder
 		{
 			if (report)
 			{
-				ReportIssue("param-type-mismatch", site.Range, "Invalid binary format for this string operation.");
+				ReportIssue(DiagnosticCode.ParamTypeMismatch, site.Range, "Invalid binary format for this string operation.");
 			}
 
 			return fn;

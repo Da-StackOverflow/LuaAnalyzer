@@ -171,7 +171,11 @@ public sealed partial class LspServer
 				foreach (var field in obj.Fields)
 
 				{
-					if (field.ValueType is FunctionType or NamedType || file.Model.SyntaxTree.Root.Descendants().Any(t => t.SyntaxKind == LuaSyntaxKind.DocTagEnum && t.NameText() == field.Name))
+					if (!field.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+					{
+						continue;
+					}
+					if (field.ValueType is FunctionType or NamedType || file.Model.Enums.Any(e => e.Name == field.Name))
 					{
 						Offer(field.Name, field.Name, field.ValueType is FunctionType ? 3 : 7);
 					}

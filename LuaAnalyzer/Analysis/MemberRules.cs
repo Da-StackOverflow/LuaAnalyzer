@@ -69,7 +69,7 @@ public sealed partial class SemanticBuilder
 				continue;
 			}
 
-			ReportIssue("access-invisible", key.Range, $"Field '{member.DeclaringClass}.{key.Text}' is {member.Visibility}.");
+			ReportIssue(DiagnosticCode.AccessInvisible, key.Range, $"Field '{member.DeclaringClass}.{key.Text}' is {member.Visibility}.");
 		}
 	}
 

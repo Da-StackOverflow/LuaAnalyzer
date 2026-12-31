@@ -43,6 +43,9 @@ public sealed partial class LspServer
 	{
 	}
 
+	private readonly record struct QueryKey(string Method, string Uri, int Line, int Column);
+	private readonly Dictionary<QueryKey, (object Version, JsonNode Result)> _recentQueries = new();
+
 	private RpcMessage HandleRequest(RpcMessage msg)
 	{
 		try
@@ -57,6 +60,15 @@ public sealed partial class LspServer
 				return Failure(msg.Id, -32602, "Expected named parameters");
 			}
 
+			if (msg.Method == "luaAnalyzer/colorPalette")
+			{
+				return Ok(msg.Id, JsonSerializer.SerializeToNode(new { palette = EditorColors.Palette, legend = ProtoLegend }));
+			}
+			if (msg.Method == "luaAnalyzer/colorRows")
+			{
+				return Ok(msg.Id, ColorRows(msg.Params));
+			}
+			QueryKey? query = null;
 			if (msg.Method.StartsWith("textDocument/", StringComparison.Ordinal))
 			{
 				if (msg.Params?["textDocument"] is not JsonObject doc || !IsString(doc["uri"], out var uri))
@@ -64,7 +76,62 @@ public sealed partial class LspServer
 					return Failure(msg.Id, -32602, "Expected textDocument.uri");
 				}
 
+				if (ProtoPath(uri) is { } protoPath)
+				{
+					return Ok(msg.Id, ProtoRequest(msg, protoPath));
+				}
+
 				_service = ServiceFor(uri);
+				if (_service?.Workspace.LargeEditorWorkspace == true && _openDocs.ContainsKey(uri) &&
+					msg.Method is not ("textDocument/formatting" or "textDocument/rangeFormatting" or "textDocument/onTypeFormatting" or
+						"textDocument/codeAction" or "textDocument/inlineValue" or
+						"textDocument/documentColor" or "textDocument/foldingRange" or "textDocument/selectionRange" or "textDocument/documentLink") &&
+					UriToPath(uri) is { } queryPath)
+				{
+					var ws = _service.Workspace;
+					var bindStart = System.Diagnostics.Stopwatch.GetTimestamp();
+					ws.BindOpenFile(queryPath);
+					if (_timing != null)
+					{
+						_timing.Bind = System.Diagnostics.Stopwatch.GetElapsedTime(bindStart).TotalMilliseconds;
+					}
+					if (msg.Method is "textDocument/hover" or "textDocument/definition" or "textDocument/documentHighlight" &&
+						msg.Params["position"] is JsonObject pos && pos["line"] is JsonValue line && line.TryGetValue<int>(out var row) &&
+						pos["character"] is JsonValue character && character.TryGetValue<int>(out var column) &&
+						ws.FindFile(queryPath) is { } source && source.Text == _openDocs[uri])
+					{
+						// Reuse navigation across different mouse positions within the same simple token.
+						if (row >= 0 && column >= 0 && msg.Method != "textDocument/documentHighlight")
+						{
+							var offset = source.Lines.GetOffset(row, column, source.Text);
+							SyntaxElement item = source.Model.SyntaxTree.Root;
+							while (item is SyntaxNode node)
+							{
+								item = node.Children.FirstOrDefault(c => c.Start <= offset && offset < c.End);
+							}
+
+							if (item is SyntaxToken token && (token.TokenKind == LuaTokenKind.TkName ||
+								token.TokenKind == LuaTokenKind.TkString && token.Parent?.Parent?.SyntaxKind == LuaSyntaxKind.IndexExpr &&
+								offset > token.Start && offset < token.End - 1 && token.Text.AsSpan(1, token.Text.Length - 2).IndexOfAnyExcept("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_".AsSpan()) < 0))
+							{
+								column -= offset - token.Start - (token.TokenKind == LuaTokenKind.TkString ? 1 : 0);
+							}
+						}
+						var key = new QueryKey(msg.Method, uri, row, column);
+						lock (_recentQueries)
+						{
+							if (_recentQueries.TryGetValue(key, out var hit) && hit.Version == ws.NavigationVersion)
+							{
+								if (_timing != null)
+								{
+									_timing.Cache = "hit";
+								}
+								return Ok(msg.Id, hit.Result.DeepClone());
+							}
+						}
+						query = key;
+					}
+				}
 			}
 
 			if (msg.Method is "emmy/syntaxTree" or "emmy/annotator" or "emmy/gutter" && !IsString(msg.Params?["uri"], out _))
@@ -78,6 +145,7 @@ public sealed partial class LspServer
 			}
 
 			var options = _service?.Workspace.Config;
+			var queryStart = System.Diagnostics.Stopwatch.GetTimestamp();
 			var result = msg.Method switch
 			{
 				"textDocument/hover" when options?.HoverEnabled == false                                                                                                           => null,
@@ -123,6 +191,23 @@ public sealed partial class LspServer
 				"shutdown"                                                                                                                                                         => Shutdown(),
 				_                                                                                                                                                                  => throw new UnknownRequest(),
 			};
+			if (_timing != null)
+			{
+				_timing.Query = System.Diagnostics.Stopwatch.GetElapsedTime(queryStart).TotalMilliseconds;
+				_timing.Cache = query.HasValue ? "miss" : "-";
+			}
+			if (query is { } keyToSave && result != null && !_requestToken.IsCancellationRequested)
+			{
+				var owner = _service.Workspace;
+				lock (_recentQueries)
+				{
+					if (_recentQueries.Count >= 256)
+					{
+						_recentQueries.Remove(_recentQueries.Keys.First());
+					}
+					_recentQueries[keyToSave] = (owner.NavigationVersion, result.DeepClone());
+				}
+			}
 			return Ok(msg.Id, result);
 		}
 		catch (UnknownRequest)
@@ -294,7 +379,7 @@ public sealed partial class LspServer
 		var globs = _projects.Values.SelectMany(s => s.Workspace.Config.Extensions).Select(ext => "**/*" + ext)
 							 .Concat(_projects.Values.SelectMany(s => s.Workspace.WatchRoots.Where(r => Owner(r, _projects.Keys) == null)
 																	   .SelectMany(r => s.Workspace.Config.Extensions.Select(ext => r.Replace('\\', '/').TrimEnd('/') + "/**/*" + ext))))
-							 .Concat(["**/.emmyrc.json", "**/.emmyrc.jsonc", "**/.emmyrc", "**/.luarc.json", "**/.emmyrc.lua",])
+							 .Concat(_clientId == "vscode" ? Array.Empty<string>() : ["**/.emmyrc.json", "**/.emmyrc.jsonc", "**/.emmyrc", "**/.luarc.json", "**/.emmyrc.lua",])
 							 .Distinct().Order(StringComparer.Ordinal).ToArray();
 		if (_projects.Count == 0)
 		{
@@ -458,18 +543,9 @@ public sealed partial class LspServer
 		var enumerable = roots as string[] ?? [.. roots,];
 		var folders    = enumerable.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 		// VS Code owns the scan roots. One index must see all folders and unsaved buffers.
-		if (_clientId == "vscode" && folders.Length != 0)
+		if (_clientId == "vscode" && folders.Any(Directory.Exists))
 		{
-			var    primary = folders.FirstOrDefault(f => ProjectConfig.Find(f) != null) ?? folders[0];
-			Emmyrc options;
-			try
-			{
-				options = ProjectConfig.Load(primary, scoped?.GetValueOrDefault(primary) ?? settings, true);
-			}
-			catch (Exception e) when (initial && e is JsonException or ArgumentException or InvalidOperationException or IOException or FormatException)
-			{
-				options = Emmyrc.AnalyzerDefaults(new ParserConfig().Level);
-			}
+			var options = EditorConfig.Create();
 
 			var shared = new Workspace(folders, emmyrc: options.WithStandardLibrary(LoadStandardLibrary));
 			if (_activeLoad != null)
@@ -479,7 +555,7 @@ public sealed partial class LspServer
 
 			ReportLoad(1, "扫描工作区目录");
 			shared.IndexEditorFolders(folders);
-			foreach (var (uri, text) in _openDocs)
+			foreach (var (uri, text) in _openDocs.Where(pair => ProtoPath(pair.Key) == null))
 			{
 				if (UriToPath(uri) is { } path && Owner(path, folders) != null && (shared.FindFile(path) is not { CompactData: false, } existing || existing.Text != text))
 				{
@@ -487,7 +563,7 @@ public sealed partial class LspServer
 				}
 			}
 
-			ReportLoad(48, $"建立依赖索引 · {shared.Files.Count} 个文件");
+			ReportLoad(48, $"建立符号定义索引 · {shared.Files.Count} 个文件");
 			shared.Analyze();
 			foreach (var uri in _openDocs.Keys)
 			{
@@ -522,7 +598,7 @@ public sealed partial class LspServer
 			}
 
 			var ws = Workspace.OpenProject(root, config.WithStandardLibrary(LoadStandardLibrary));
-			foreach (var (uri, text) in _openDocs)
+			foreach (var (uri, text) in _openDocs.Where(pair => ProtoPath(pair.Key) == null))
 			{
 				if (UriToPath(uri) is { } path && (Owner(path, enumerable) == folder || Owner(path, ws.WatchRoots) != null))
 				{
@@ -732,6 +808,28 @@ public sealed partial class LspServer
 			}
 
 			_service = _projects.Values.FirstOrDefault();
+			if (_background != null || _standardPush)
+			{
+				if (_standardPush)
+				{
+					_background?.Stop();
+					_background = null;
+					await _publishGate.WaitAsync();
+					try
+					{
+						foreach (var uri in _publishedUris)
+						{
+							await ClientEvent("textDocument/publishDiagnostics", new { uri, diagnostics = Array.Empty<DiagnosticDto>() });
+						}
+						_publishedUris.Clear();
+					}
+					finally
+					{
+						_publishGate.Release();
+					}
+				}
+				StartDiagnostics();
+			}
 			if (settings != null)
 			{
 				_settings = settings;
@@ -773,6 +871,11 @@ public sealed partial class LspServer
 		}
 	}
 
+	private static bool IsEditorConfigFile(string path)
+	{
+		return Path.GetFileName(path)?.ToLowerInvariant() is ".emmyrc" or ".emmyrc.json" or ".emmyrc.jsonc" or ".emmyrc.lua" or ".luarc.json" or "emmy_rc.json";
+	}
+
 	private async Task<bool> ApplyEditorChanges(JsonArray changes)
 	{
 		if (_clientId != "vscode" || _service?.Workspace is not { LargeEditorWorkspace: true, } ws)
@@ -791,9 +894,9 @@ public sealed partial class LspServer
 					return false;
 				}
 
-				if (Path.GetFileName(path).ToLowerInvariant() is ".emmyrc" or ".emmyrc.json" or ".emmyrc.jsonc" or ".emmyrc.lua" or ".luarc.json")
+				if (IsEditorConfigFile(path))
 				{
-					return false;
+					continue;
 				}
 
 				if (!ws.IsSourcePath(path) || open.Contains(Path.GetFullPath(path)))
@@ -804,7 +907,14 @@ public sealed partial class LspServer
 				var prior = ws.FindFile(path);
 				if (prior == null && File.Exists(path))
 				{
-					return false;
+					if (_background == null)
+					{
+						return false;
+					}
+					if (ws.AcceptEditorFile(path))
+					{
+						edits[path] = ws.ReadSource(path);
+					}
 				}
 
 				if (prior == null)
@@ -815,6 +925,11 @@ public sealed partial class LspServer
 				var text = File.Exists(path) ? ws.ReadSource(path) : null;
 				if (text != prior.Text)
 				{
+					// VSCode normalizes mixed line endings on open. Retain the editor's offsets on close.
+					if (text != null && SameEditorLines(text, prior.Text))
+					{
+						continue;
+					}
 					edits[path] = text;
 				}
 			}
@@ -842,9 +957,9 @@ public sealed partial class LspServer
 		}
 
 		ws.AnalyzeFiles(edits.Keys);
-		foreach (var path in open)
+		foreach (var path in edits.Keys)
 		{
-			ws.BindOpenFile(path);
+			QueueDiagnostic(PathToUri(path));
 		}
 
 		_service.RebuildIndex();
@@ -852,13 +967,6 @@ public sealed partial class LspServer
 		if (_pullDiagnostics)
 		{
 			await RefreshPull();
-		}
-		else
-		{
-			foreach (var uri in _openDocs.Keys)
-			{
-				await PublishDiagnosticsAsync(uri);
-			}
 		}
 
 		return true;
@@ -868,16 +976,27 @@ public sealed partial class LspServer
 	{
 		switch (msg.Method)
 		{
+			case "luaAnalyzer/startDiagnostics":
+				if (_background == null && !_standardPush)
+				{
+					StartDiagnostics();
+				}
+				break;
 			case "initialized":
 				if (!_initialized)
 				{
 					_initialized = true;
+					await RegisterProtoAsync();
 					var deferred = _startupFolders != null;
 					if (deferred)
 					{
 						await StartEditorAsync();
 					}
 
+					if (_standardPush && _background == null)
+					{
+						StartDiagnostics();
+					}
 					await PrepareProgress();
 					if (!deferred)
 					{
@@ -919,6 +1038,11 @@ public sealed partial class LspServer
 				await RequestConfigurationAsync();
 				break;
 			case "workspace/didChangeConfiguration":
+				if (_clientId == "vscode" && _projects.Keys.Any(Directory.Exists))
+				{
+					break;
+				}
+
 				_pendingConfiguration = null;
 				var settings = msg.Params?["settings"] as JsonObject;
 				if (_pullConfiguration && settings is null or { Count: 0, })
@@ -932,7 +1056,25 @@ public sealed partial class LspServer
 
 				break;
 			case "workspace/didChangeWatchedFiles":
-				if (msg.Params?["changes"] is JsonArray { Count: > 0, } changes && !await ApplyEditorChanges(changes))
+				if (msg.Params?["changes"] is JsonArray { Count: > 0 } batch)
+				{
+					var count = 0;
+					foreach (var item in batch)
+					{
+						if (ProtoPath((string)item?["uri"]) is { } changedProto)
+						{
+							_proto.Invalidate(changedProto);
+							count++;
+						}
+					}
+					if (count == batch.Count)
+					{
+						break;
+					}
+				}
+				if (msg.Params?["changes"] is JsonArray { Count: > 0, } changes &&
+					(_clientId != "vscode" || changes.Any(change => !IsEditorConfigFile(UriToPath((string)change?["uri"])))) &&
+					!await ApplyEditorChanges(changes))
 				{
 					await ReloadAsync();
 				}
@@ -946,8 +1088,16 @@ public sealed partial class LspServer
 
 				break;
 			case "textDocument/didSave":
-				if (msg.Params?["textDocument"] is JsonObject saved && IsString(saved["uri"], out var savedUri) && _openDocs.ContainsKey(savedUri))
+				if (msg.Params?["textDocument"] is JsonObject saved && IsString(saved["uri"], out var savedUri) && _openDocs.ContainsKey(savedUri) && ProtoPath(savedUri) == null)
 				{
+					if (UriToPath(savedUri) is { } savedPath && ServiceFor(savedUri) is { } owner && owner.Workspace.LargeEditorWorkspace)
+					{
+						if (_background == null)
+						{
+							owner.UpdateDocument(savedPath, _openDocs[savedUri]);
+						}
+					}
+
 					await ChangedAsync(savedUri, false, true);
 				}
 
@@ -975,7 +1125,10 @@ public sealed partial class LspServer
 				}
 
 				_renameOffer = null;
-				await ChangedAsync(changed, opening);
+				if (ProtoPath(changed) == null)
+				{
+					await ChangedAsync(changed, opening);
+				}
 				break;
 			case "textDocument/didClose":
 				if (msg.Params?["textDocument"] is not JsonObject closing || !IsString(closing["uri"], out var closed) || !_openDocs.ContainsKey(closed))
@@ -984,8 +1137,20 @@ public sealed partial class LspServer
 				}
 
 				DidClose(msg.Params);
+				if (ProtoPath(closed) is { } proto)
+				{
+					_proto.Invalidate(proto, true);
+					break;
+				}
 				_due.Remove(closed);
-				await PublishDiagnosticsAsync(closed, true);
+				if (_background == null)
+				{
+					await PublishDiagnosticsAsync(closed, true);
+				}
+				else
+				{
+					QueueDiagnostic(closed);
+				}
 				if (await ApplyEditorChanges(new(new JsonObject { ["uri"] = closed, })))
 				{
 					break;
@@ -1052,6 +1217,7 @@ public sealed partial class LspServer
 	private JsonNode Initialize(JsonNode @params)
 	{
 		_applyEdits = @params?["capabilities"]?["workspace"]?["applyEdit"]?.GetValue<bool>() == true;
+		_structure = @params?["capabilities"]?["experimental"] is JsonObject experimental && experimental["luaAnalyzerStructure"]?.GetValue<bool>() == true;
 		_clientId   = Editor ?? IdentifyClient(@params?["clientInfo"]?["name"]?.GetValue<string>());
 		_locale     = @params?["locale"]?.GetValue<string>();
 		var client = @params?["capabilities"]?["textDocument"];
@@ -1075,7 +1241,8 @@ public sealed partial class LspServer
 			_workProgress      = @params["capabilities"]?["window"]?["workDoneProgress"]?.GetValue<bool>() == true;
 			_progressToken     = null;
 			_pendingProgress   = null;
-			_pullConfiguration = @params["capabilities"]?["workspace"]?["configuration"]?.GetValue<bool>() == true;
+			_pullConfiguration = _clientId != "vscode" && @params["capabilities"]?["workspace"]?["configuration"]?.GetValue<bool>() == true;
+			_protoCapabilities = @params["capabilities"]?["textDocument"];
 			_dynamicWatch      = @params["capabilities"]?["workspace"]?["didChangeWatchedFiles"]?["dynamicRegistration"]?.GetValue<bool>() == true;
 			var roots = init.WorkspaceFolders?.Select(f => UriToPath(f.Uri)).Where(p => p != null).Select(Folder).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new(StringComparer.OrdinalIgnoreCase);
 			if (roots.Count == 0)
@@ -1138,6 +1305,13 @@ public sealed partial class LspServer
               "serverInfo": { "name": "emmylua-cs", "version": "0.2.0" }
             }
             """)!;
+		_standardPush = _clientId == "vscode" && (_pullDiagnostics || client?["publishDiagnostics"] is JsonObject) &&
+			(_startupFolders != null || _service?.Workspace.LargeEditorWorkspace == true);
+		if (_standardPush)
+		{
+			response["capabilities"].AsObject().Remove("diagnosticProvider");
+			_pullDiagnostics = false;
+		}
 		if (_deltaSupport)
 		{
 			response["capabilities"]["semanticTokensProvider"]["full"] = new JsonObject { ["delta"] = true, };
@@ -1343,7 +1517,10 @@ public sealed partial class LspServer
 			return null;
 		}
 
-		var          contents = hover.Contents;
+		var scalar = service.Workspace.LargeEditorWorkspace && path != null && service.Workspace.FindFile(path) is { } document && document.Text == text
+			? ScalarHover(service.Workspace, document, offset, hover)
+			: null;
+		var contents = scalar == null ? hover.Contents : "```lua\n" + scalar + "\n```";
 		const string prefix   = "```lua\n", suffix = "\n```";
 		if (_hoverFormat == "plaintext" && contents.StartsWith(prefix, StringComparison.Ordinal) && contents.EndsWith(suffix, StringComparison.Ordinal))
 		{
@@ -1363,7 +1540,7 @@ public sealed partial class LspServer
 			contents = WithDocumentation(contents, _hoverFormat, text, path, location.FilePath, location.Range);
 		}
 
-		if (_hoverFormat == "markdown" && path != null && service.Workspace.FindFile(path) is { Model: not null, } current && current.Text == text)
+		if (scalar == null && _hoverFormat == "markdown" && path != null && service.Workspace.FindFile(path) is { Model: not null, } current && current.Text == text)
 		{
 			contents = PresentHover(service, current, offset, hover, contents);
 		}
@@ -1473,7 +1650,7 @@ public sealed partial class LspServer
 		var p = args.Deserialize<TextDocumentPositionParams>(LspJson.Options);
 		var (text, path) = Doc(p.TextDocument.Uri);
 		var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-		var ranges = _service.FindReferencesInText(text, ToOffset(text, p.Position), path)
+		var ranges = _service.FindDocumentReferences(text, ToOffset(text, p.Position), path)
 							 .Where(r => string.IsNullOrEmpty(r.FilePath) || string.Equals(r.FilePath.Replace('\\', '/'), path.Replace('\\', '/'), comparison))
 							 .Select(r => r.Range).Distinct().OrderBy(r => r.Start);
 		return JsonSerializer.SerializeToNode(ranges.Select(r => new { range = ToRange(text, r), kind = 1, }), LspJson.Options);
@@ -1481,9 +1658,11 @@ public sealed partial class LspServer
 
 	private JsonNode SyntaxRanges(JsonNode args, bool selection)
 	{
-		var (text, _) = Doc(args["textDocument"]["uri"].GetValue<string>());
-		var root   = LuaParser.Parse(text, _service.Workspace.ParserConfig).Root;
-		var lines  = LineIndex.Parse(text);
+		var (text, path) = Doc(args["textDocument"]["uri"].GetValue<string>());
+		var file = _service.Workspace.FindFile(path);
+		var cached = file != null && file.Text == text && (!file.CompactData || file.HasDetails);
+		var root = cached ? file.Model.SyntaxTree.Root : LuaParser.Parse(text, _service.Workspace.ParserConfig).Root;
+		var lines = cached ? file.Lines : LineIndex.Parse(text);
 		var result = new JsonArray();
 		if (selection)
 		{
@@ -1715,6 +1894,8 @@ public sealed partial class LspServer
 		return response;
 	}
 
+	private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticModel, List<int>> _encodedColors = new();
+
 	private JsonNode SemanticTokens(JsonNode @params, bool rangeOnly = false, bool delta = false)
 	{
 		if (@params is not JsonObject obj || obj["textDocument"] is not JsonObject doc || doc["uri"] is not JsonValue uri || !uri.TryGetValue<string>(out var id) || string.IsNullOrWhiteSpace(id))
@@ -1736,6 +1917,14 @@ public sealed partial class LspServer
 
 		var (text, path) = Doc(p.TextDocument.Uri);
 		var service = ServiceFor(p.TextDocument.Uri) ?? _service;
+		if (!rangeOnly && service.Workspace.LargeEditorWorkspace && path != null &&
+			service.Workspace.FindFile(path) is { HasDetails: true } file && file.Text == text)
+		{
+			var encoded = _encodedColors.GetValue(file.Model, _ => EncodeTokens(text, service.SemanticTokens(path, _requestToken)));
+			return _deltaSupport || delta ? TokenResponse(id, encoded, previous)
+				: JsonSerializer.SerializeToNode(new SemanticTokensDto { Data = encoded, }, LspJson.Options);
+		}
+
 		var tokens = path != null && service.Workspace.FindFile(path)?.Text == text
 			? service.SemanticTokens(path, _requestToken)
 			: service.SemanticTokensInText(text, _requestToken);
@@ -1782,8 +1971,8 @@ public sealed partial class LspServer
 			return results;
 		}
 
-		var (text, _) = Doc(uri);
-		var root = LuaParser.Parse(text, _service.Workspace.ParserConfig).Root;
+		var (text, path) = Doc(uri);
+		var root = _service.Workspace.SyntaxRoot(path, text);
 		foreach (var token in root.DescendantsAndSelf().SelectMany(n => n.ChildTokens()).Where(t => t.TokenKind is LuaTokenKind.TkString or LuaTokenKind.TkLongString).OrderBy(t => t.Start))
 		{
 			var s = token.Text;
@@ -1866,7 +2055,7 @@ public sealed partial class LspServer
 		}
 
 		var (text, path) = Doc(uri);
-		var root = LuaParser.Parse(text, workspace.ParserConfig).Root;
+		var root = workspace.SyntaxRoot(path, text);
 		foreach (var node in root.DescendantsAndSelf().Where(n => n.SyntaxKind == LuaSyntaxKind.LiteralExpr))
 		{
 			var token = node.FirstToken(LuaTokenKind.TkString) ?? node.FirstToken(LuaTokenKind.TkLongString);
@@ -2000,7 +2189,17 @@ public sealed partial class LspServer
 			return JsonSerializer.SerializeToNode(Array.Empty<DocumentSymbolDto>(), LspJson.Options);
 		}
 
-		var (text, _) = Doc(p.TextDocument.Uri);
+		var (text, path) = Doc(p.TextDocument.Uri);
+		if (_service.Workspace.LargeEditorWorkspace && path != null &&
+			_service.Workspace.FindFile(path) is { HasDetails: true } file && file.Text == text)
+		{
+			if (_structure)
+			{
+				return _outlines.GetValue(file.Model, _ => LuaOutline(file)).DeepClone();
+			}
+			return _outlines.GetValue(file.Model, _ => JsonSerializer.SerializeToNode(
+				_service.DocumentSymbols(path).Select(s => ToDto(s, text)).ToList(), LspJson.Options)).DeepClone();
+		}
 		var symbols = _service.DocumentSymbolsInText(text);
 		return JsonSerializer.SerializeToNode(symbols.Select(s => ToDto(s, text)).ToList(), LspJson.Options);
 	}
@@ -2015,7 +2214,7 @@ public sealed partial class LspServer
 
 		var uri = p.TextDocument.Uri;
 		var (text, path) = Doc(uri);
-		var index  = LineIndex.Parse(text);
+		var index = path != null && _service.Workspace.FindFile(path) is { } file && file.Text == text ? file.Lines : LineIndex.Parse(text);
 		var result = new JsonArray();
 		foreach (var hint in DocumentHints(_service, path))
 		{
@@ -2045,7 +2244,28 @@ public sealed partial class LspServer
 
 	private sealed record HintView(int Offset, string Label, int Kind, string Tooltip, object Location = null);
 
+	private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticModel, JsonNode> _outlines = new();
+	private sealed record HintSnapshot(object Version, HintView[] Items);
+	private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticModel, HintSnapshot> _hintSnapshots = new();
+
 	private IEnumerable<HintView> DocumentHints(LanguageService service, string path)
+	{
+		var ws = service.Workspace;
+		if (!ws.LargeEditorWorkspace || path == null || ws.FindFile(path) is not { HasDetails: true } file)
+		{
+			return ComputeHints(service, path);
+		}
+		if (_hintSnapshots.TryGetValue(file.Model, out var cached) && cached.Version == ws.NavigationVersion)
+		{
+			return cached.Items;
+		}
+		var hints = ComputeHints(service, path).ToArray();
+		_requestToken.ThrowIfCancellationRequested();
+		_hintSnapshots.AddOrUpdate(file.Model, new(ws.NavigationVersion, hints));
+		return hints;
+	}
+
+	private IEnumerable<HintView> ComputeHints(LanguageService service, string path)
 	{
 		var ws = service.Workspace;
 		if (!ws.Config.HintsEnabled)
@@ -2144,14 +2364,17 @@ public sealed partial class LspServer
 			return JsonSerializer.SerializeToNode(Array.Empty<CodeActionDto>(), LspJson.Options);
 		}
 
-		var (text, _) = Doc(p.TextDocument.Uri);
-		var start = ToOffset(text, p.Range.Start);
-		var end   = ToOffset(text, p.Range.End);
+		var (text, path) = Doc(p.TextDocument.Uri);
+		var lines = path != null && _service.Workspace.FindFile(path) is { } file && file.Text == text ? file.Lines : LineIndex.Parse(text);
+		int Offset(Position pos) => lines.GetOffset(pos.Line, pos.Character, text);
+		var start = Offset(p.Range.Start);
+		var end = Offset(p.Range.End);
+		var configActions = _clientId != "vscode" || !_projects.Keys.Any(Directory.Exists);
 		var diags = p.Context.Diagnostics.Select(d => new
 		{
 			Code = d.Code ?? "unknown",
 			d.Data,
-			Range = SourceRange.FromStartEnd(ToOffset(text, d.Range.Start), ToOffset(text, d.Range.End)),
+			Range = SourceRange.FromStartEnd(Offset(d.Range.Start), Offset(d.Range.End)),
 		});
 		var actions = new JsonArray();
 		var uri     = p.TextDocument.Uri;
@@ -2168,12 +2391,20 @@ public sealed partial class LspServer
 		foreach (var d in diags.Where(d => d.Range.End >= start && d.Range.Start <= end))
 		{
 			_requestToken.ThrowIfCancellationRequested();
-			var range = ToRange(text, d.Range);
+			var range = SiteRange(lines, text, d.Range);
 			var code  = d.Code;
 			if (code == "preferred-local-alias" && d.Data is JsonObject data && IsString(data["preferredAlias"], out var alias))
 
 			{
 				actions.Add(JsonSerializer.SerializeToNode(new { title = ToolLocales.Action("Replace with local alias '%{name}'", alias, _locale), kind = "quickfix", edit = new { changes = new Dictionary<string, object> { { uri, new[] { new { range, newText = alias, }, } }, }, }, }, LspJson.Options));
+			}
+
+			if (DiagnosticCodes.Parse(code) == DiagnosticCode.DuplicateIndex &&
+				DuplicateLiteralEdit(_service.Workspace.SyntaxRoot(path, text), text, d.Range) is { } redundant)
+			{
+				var remove = SiteRange(lines, text, redundant);
+				var changes = new Dictionary<string, object> { [uri] = new[] { new { range = remove, newText = "" } } };
+				actions.Add(JsonSerializer.SerializeToNode(new { title = "移除重复的相同常量字段", kind = "quickfix", edit = new { changes } }, LspJson.Options));
 			}
 
 			if (code == "need-check-nil")
@@ -2192,7 +2423,7 @@ public sealed partial class LspServer
 			{
 				var line  = text.LastIndexOf('\n', Math.Max(0, d.Range.Start - 1)) + 1;
 				var match = System.Text.RegularExpressions.Regex.Match(text[line..].Split('\n')[0], @"@([\w-]+)");
-				if (match.Success)
+				if (configActions && match.Success)
 				{
 					Command("Add @" + match.Groups[1].Value + " to the list of known tags", "emmy.add.doctag", match.Groups[1].Value, uri);
 				}
@@ -2200,7 +2431,10 @@ public sealed partial class LspServer
 
 			Command(ToolLocales.Action("Disable current line diagnostic (%{name})",            code, _locale), "emmy.disable.code", "line",    uri, range, code);
 			Command(ToolLocales.Action("Disable all diagnostics in current file (%{name})",    code, _locale), "emmy.disable.code", "file",    uri, range, code);
-			Command(ToolLocales.Action("Disable all diagnostics in current project (%{name})", code, _locale), "emmy.disable.code", "project", uri, range, code);
+			if (configActions)
+			{
+				Command(ToolLocales.Action("Disable all diagnostics in current project (%{name})", code, _locale), "emmy.disable.code", "project", uri, range, code);
+			}
 		}
 
 		return actions;
@@ -2222,9 +2456,13 @@ public sealed partial class LspServer
 			return null;
 		}
 
-		var selection = _service.FindReferencesInText(text, offset, path)
-								.FirstOrDefault(r => (string.IsNullOrEmpty(r.FilePath) || string.Equals(r.FilePath, path, StringComparison.OrdinalIgnoreCase)) &&
+		var selection = _service.FindDocumentReferences(text, offset, path)
+								.FirstOrDefault(r => (string.IsNullOrEmpty(r.FilePath) || Workspace.SamePath(r.FilePath, path)) &&
 									r.Range.Start <= offset && offset < r.Range.End);
+		if (selection == null && ((!string.IsNullOrEmpty(loc.FilePath) && !Workspace.SamePath(loc.FilePath, path)) || offset < loc.Range.Start || offset > loc.Range.End))
+		{
+			return null;
+		}
 		return JsonSerializer.SerializeToNode(ToRange(text, selection?.Range ?? loc.Range), LspJson.Options);
 	}
 
@@ -2253,9 +2491,20 @@ public sealed partial class LspServer
 
 	private JsonNode Shutdown()
 	{
+		_background?.Stop();
 		_tokenSnapshots.Clear();
 		_shutdown = true;
 		return JsonValue.Create((string)null);
+	}
+
+	private static bool SameEditorLines(string disk, string buffer)
+	{
+		if (!disk.Contains("\r\n", StringComparison.Ordinal) || disk.Length == buffer.Length)
+		{
+			return false;
+		}
+		var newline = buffer.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+		return disk.Replace("\r\n", "", StringComparison.Ordinal).Contains('\n') && disk.ReplaceLineEndings(newline) == buffer;
 	}
 
 	private void DidOpen(JsonNode @params)
@@ -2269,9 +2518,19 @@ public sealed partial class LspServer
 		_versions[p.TextDocument.Uri] = p.TextDocument.Version;
 		_openDocs[p.TextDocument.Uri] = p.TextDocument.Text;
 		var path = UriToPath(p.TextDocument.Uri);
+		if (ProtoPath(p.TextDocument.Uri) is { } proto)
+		{
+			_proto.Update(proto, p.TextDocument.Text);
+			return;
+		}
 		if (path is not null)
 		{
 			var service = ServiceFor(p.TextDocument.Uri);
+			if (_background != null)
+			{
+				service?.UpdateBuffer(path, p.TextDocument.Text);
+				return;
+			}
 			if (service?.Workspace.FindFile(path) is not { CompactData: false, } existing || existing.Text != p.TextDocument.Text)
 
 			{
@@ -2344,9 +2603,13 @@ public sealed partial class LspServer
 
 		_versions[uri] = version;
 		_openDocs[uri] = current;
-		if (UriToPath(uri) is { } path)
+		if (ProtoPath(uri) is { } proto)
 		{
-			ServiceFor(uri)?.UpdateDocument(path, current);
+			_proto.Update(proto, current);
+		}
+		else if (UriToPath(uri) is { } path)
+		{
+			ServiceFor(uri)?.UpdateBuffer(path, current);
 		}
 
 		return true;
@@ -2480,6 +2743,11 @@ public sealed partial class LspServer
 
 	private async Task PublishDiagnosticsAsync(string uri, bool clear = false)
 	{
+		if (_background != null || ProtoPath(uri) != null)
+		{
+			return;
+		}
+
 		if (_pullDiagnostics)
 		{
 			return;
@@ -2493,6 +2761,11 @@ public sealed partial class LspServer
 		}
 
 		var (text, path) = clear ? (string.Empty, null) : Doc(uri);
+		if (!clear && _openDocs.ContainsKey(uri) && path != null)
+		{
+			service.Workspace.BindOpenFile(path);
+		}
+
 		var file = clear ? null : service.Workspace.FindFile(path);
 		var diags = clear || service.Workspace.LibraryOf(path) != null
 			? []

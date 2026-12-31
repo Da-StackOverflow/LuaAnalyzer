@@ -822,7 +822,7 @@ public sealed partial class SemanticBuilder
 					_globals?.FindClass(className) == null && FindTypeAlias(className) == null && !_enums.Any(e => e.Name == className) && _globals?.FindEnum(className) == null)
 
 				{
-					ReportIssue("generic-constraint-mismatch", args[i].Site.Range, $"Unknown type '{className}' for generic parameter '{slot}'.");
+					ReportIssue(DiagnosticCode.GenericConstraintMismatch, args[i].Site.Range, $"Unknown type '{className}' for generic parameter '{slot}'.");
 				}
 
 				Match(new NamedType(slot), new NamedType(className), args[i].Site);
@@ -1191,7 +1191,7 @@ public sealed partial class SemanticBuilder
 			onMismatch?.Invoke();
 			if (report)
 			{
-				ReportIssue("generic-constraint-mismatch", site.Range, $"Type '{value}' does not satisfy constraint '{constraint}' for {name}.");
+				ReportIssue(DiagnosticCode.GenericConstraintMismatch, site.Range, $"Type '{value}' does not satisfy constraint '{constraint}' for {name}.");
 			}
 		}
 

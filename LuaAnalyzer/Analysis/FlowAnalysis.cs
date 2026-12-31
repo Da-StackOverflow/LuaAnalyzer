@@ -2568,7 +2568,7 @@ public sealed partial class SemanticBuilder
 		foreach (var point in points.Where(p => !reached.Contains(p.Statement.Range) && p.Statement.SyntaxKind is not (LabelStat or Comment)).DistinctBy(p => p.Statement.Range))
 
 		{
-			ReportIssue("unreachable-code", point.Statement.Range, "Unreachable code.");
+			ReportIssue(DiagnosticCode.UnreachableCode, point.Statement.Range, "Unreachable code.");
 		}
 
 		return exit.Input;

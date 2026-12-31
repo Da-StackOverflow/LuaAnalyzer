@@ -44,6 +44,100 @@ public sealed partial class LspServer
 		return "(" + string.Join(", ", args) + ")" + (fn.Returns.Count == 0 ? "" : " -> " + string.Join(", ", fn.Returns.Select(HoverType)));
 	}
 
+	private static string ScalarHover(Workspace workspace, LuaFile file, int offset, HoverInfo hover)
+	{
+		static SyntaxNode At(SyntaxNode root, int position)
+		{
+			while (root.ChildNodes().FirstOrDefault(n => n.Start <= position && position < n.End) is { } next)
+			{
+				root = next;
+			}
+
+			return root;
+		}
+
+		static SyntaxNode Initializer(SyntaxNode site)
+		{
+			if (site?.SyntaxKind == TableFieldAssign)
+			{
+				return site.ChildNodes().LastOrDefault(n => SemanticModel.IsExpression(n.SyntaxKind));
+			}
+
+			if (site?.Parent is not { SyntaxKind: LocalStat or AssignStat } statement || statement.FirstToken(LuaTokenKind.TkAssign) is not { } assign || site.Start >= assign.Start)
+			{
+				return null;
+			}
+
+			var slot = statement.ChildNodes().Count(n => n.Start < site.Start && (n.SyntaxKind == LocalName || SemanticModel.IsExpression(n.SyntaxKind)));
+			return statement.ChildNodes().Where(n => n.Start > assign.Start && SemanticModel.IsExpression(n.SyntaxKind)).ElementAtOrDefault(slot);
+		}
+
+		var model = file.Model;
+		var node = At(model.SyntaxTree.Root, offset);
+		var field = node.SyntaxKind is TableFieldAssign or IndexExpr;
+		var expr = Initializer(node);
+		if (expr == null && node.SyntaxKind == IndexExpr && node.FirstChild(NameExpr) is { } receiver)
+		{
+			var symbol = model.ResolveNameAt(receiver.Start);
+			if (symbol?.Kind is null or SymbolKind.Global)
+			{
+				symbol = workspace.Symbols.FindValue(receiver.NameText()) ?? symbol;
+			}
+
+			if (Initializer(symbol?.Syntax) is { SyntaxKind: TableObjectExpr } table)
+			{
+				var entry = table.ChildrenOfKind(TableFieldAssign).LastOrDefault(f => SemanticBuilder.KeyToken(f)?.Text == hover.Name);
+				if (entry != null)
+				{
+					if (symbol.FilePath != null && workspace.FindFile(symbol.FilePath) is { } provider)
+					{
+						workspace.BindOpenFile(provider.Path);
+						model = provider.Model;
+					}
+
+					expr = Initializer(entry);
+				}
+			}
+		}
+
+		if (expr == null && field && hover.Location is { Range.Length: > 0 } loc && workspace.FindFile(loc.FilePath ?? file.Path) is { } target)
+		{
+			var site = At(target.Model.SyntaxTree.Root, loc.Range.Start);
+			if (site.SyntaxKind is TableFieldAssign or IndexExpr)
+			{
+				model = target.Model;
+				expr = Initializer(site);
+			}
+		}
+
+		if (expr == null && node.SyntaxKind == NameExpr)
+		{
+			expr = node;
+		}
+
+		var value = model.Builder.HoverConstant(expr);
+		if (value == null && expr == node && node.SyntaxKind == NameExpr && model.ResolveNameAt(node.Start)?.Kind is null or SymbolKind.Global &&
+			workspace.Symbols.FindValue(hover.Name) is { FilePath: not null } global && workspace.FindFile(global.FilePath) is { } owner &&
+			Initializer(global.Syntax) is { SyntaxKind: LiteralExpr or UnaryExpr or BinaryExpr or ParenExpr } initializer)
+		{
+			workspace.BindOpenFile(owner.Path);
+			value = owner.Model.Builder.HoverConstant(initializer);
+		}
+		var display = value switch
+		{
+			string s => "string = " + System.Text.Json.JsonSerializer.Serialize(s, ScalarJson),
+			bool b => b ? "boolean = true" : "boolean = false",
+			long or int or double => "number = " + Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture),
+			_ => null,
+		};
+		return display == null ? null : $"{(field ? "(field)" : hover.Kind)} {hover.Name}: {display}";
+	}
+
+	private static readonly System.Text.Json.JsonSerializerOptions ScalarJson = new()
+	{
+		Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+	};
+
 	private string PresentHover(LanguageService service, LuaFile file, int offset, HoverInfo hover, string original)
 	{
 		const string separator = "\n\n---\n\n";

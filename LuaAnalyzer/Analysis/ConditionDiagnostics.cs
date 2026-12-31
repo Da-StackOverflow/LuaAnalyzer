@@ -104,12 +104,12 @@ public sealed partial class SemanticBuilder
 					if (e != null && !e.HasDynamicValues && e.Constants.Count > 0 && !e.Constants.Contains(constant))
 
 					{
-						ReportIssue("enum-value-mismatch", literal.Range, $"Value {literal.GetText().Trim()} is not in enum '{named.Name}'. Expected: {string.Join(", ", e.Constants)}.");
+						ReportIssue(DiagnosticCode.EnumValueMismatch, literal.Range, $"Value {literal.GetText().Trim()} is not in enum '{named.Name}'. Expected: {string.Join(", ", e.Constants)}.");
 					}
 				}
 			}
 
-			var code = assertion ? "unnecessary-assert" : "unnecessary-if";
+			var code = assertion ? DiagnosticCode.UnnecessaryAssert : DiagnosticCode.UnnecessaryIf;
 			if (!_emmyrc.IsDiagnosticEnabled(code))
 			{
 				continue;

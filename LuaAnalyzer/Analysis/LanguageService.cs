@@ -179,8 +179,12 @@ public sealed partial class LanguageService
 		_factoryIndex = null;
 		if (Workspace.LargeEditorWorkspace)
 		{
+			if (Symbols != Workspace.Symbols)
+			{
+				_fileViews.Clear();
+			}
+
 			Symbols = Workspace.Symbols;
-			_fileViews.Clear();
 			return;
 		}
 
@@ -228,7 +232,18 @@ public sealed partial class LanguageService
 			return null;
 		}
 
-		return GotoInModel(file.Model, file.Text, offset, file.Path);
+		Workspace.BindOpenFile(file.Path);
+		return BindDestination(GotoInModel(file.Model, file.Text, offset, file.Path));
+	}
+
+	private Location BindDestination(Location location)
+	{
+		if (!string.IsNullOrEmpty(location?.FilePath))
+		{
+			Workspace.BindOpenFile(location.FilePath);
+		}
+
+		return location;
 	}
 
 	public IReadOnlyList<Location> FindReferences(string filePath, int offset)
@@ -249,6 +264,7 @@ public sealed partial class LanguageService
 			filePath = file.Path;
 			if (file.Text == text && file.Model != null)
 			{
+				Workspace.BindOpenFile(file.Path);
 				return file.Model;
 			}
 		}
@@ -380,6 +396,17 @@ public sealed partial class LanguageService
 
 	public void UpdateDocument(string filePath, string text)
 	{
+		UpdateBuffer(filePath, text);
+		Workspace.BindOpenFile(filePath);
+	}
+
+	internal void UpdateBuffer(string filePath, string text)
+	{
+		if (Workspace.LargeEditorWorkspace && Workspace.FindFile(filePath)?.Text == text)
+		{
+			return;
+		}
+
 		Workspace.AddFile(filePath, text);
 		Workspace.AnalyzeFile(filePath);
 		RebuildIndex();
@@ -410,7 +437,7 @@ public sealed partial class LanguageService
 	public Location GotoDefinitionInText(string text, int offset, string filePath = null)
 	{
 		var model = NavigationModel(text, ref filePath);
-		return GotoInModel(model, text, offset, filePath);
+		return BindDestination(GotoInModel(model, text, offset, filePath));
 	}
 
 	private IReadOnlyList<CompletionItem> CompleteInModel(SemanticModel model, string text, int offset, string filePath)
@@ -613,6 +640,11 @@ public sealed partial class LanguageService
 
 	private Location DescriptionTarget(SemanticModel model, string text, int offset, string filePath)
 	{
+		if ((uint)offset >= (uint)text.Length || text[offset] is '\r' or '\n')
+		{
+			return null;
+		}
+
 		int a = text.LastIndexOf('\n', offset) + 1, b = text.IndexOf('\n', offset);
 		if (b < 0)
 		{
@@ -1534,7 +1566,7 @@ public sealed partial class LanguageService
 					.DistinctBy(t => (DefinitionTree(t), t.Start)).ToArray();
 	}
 
-	private IReadOnlyList<Location> DeclaredReferences(SemanticModel model, string filePath, int start, string name, string replacement)
+	private IReadOnlyList<Location> DeclaredReferences(SemanticModel model, string filePath, int start, string name, string replacement, bool documentOnly)
 	{
 		var origins = FieldOrigins(model, name, start);
 		if (origins.Length == 0)
@@ -1560,7 +1592,7 @@ public sealed partial class LanguageService
 			result.Add(new() { FilePath = declaration.FilePath, Range = declaration.Range, Name = name, IsDeclaration = true, });
 		}
 
-		var models = Workspace.Files.Where(f => f.Model != null && !string.Equals(f.Path, filePath, StringComparison.OrdinalIgnoreCase))
+		var models = (documentOnly ? Enumerable.Empty<LuaFile>() : Workspace.Files).Where(f => f.Model != null && !string.Equals(f.Path, filePath, StringComparison.OrdinalIgnoreCase))
 							  .Select(f => (Model: f.Model, Path: f.Path)).Prepend((Model: model, Path: filePath));
 		foreach (var doc in models)
 
@@ -1589,7 +1621,15 @@ public sealed partial class LanguageService
 		return result;
 	}
 
-	private IReadOnlyList<Location> FindReferencesInModel(SemanticModel model, string text, int offset, string filePath, string replacement = null)
+	private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticModel, SemanticModel> _referenceBindings = new();
+
+	internal IReadOnlyList<Location> FindDocumentReferences(string text, int offset, string filePath)
+	{
+		var model = NavigationModel(text, ref filePath);
+		return FindReferencesInModel(model, text, offset, filePath, documentOnly: true);
+	}
+
+	private IReadOnlyList<Location> FindReferencesInModel(SemanticModel model, string text, int offset, string filePath, string replacement = null, bool documentOnly = false)
 	{
 		var ident = text.Length == 0 ? null : NavigationIdentifier(model, text, Math.Clamp(offset, 0, text.Length - 1));
 		if (ident is null)
@@ -1603,7 +1643,7 @@ public sealed partial class LanguageService
 			return labels;
 		}
 
-		if (DeclaredReferences(model, filePath, start, name, replacement) is { } declared)
+		if (DeclaredReferences(model, filePath, start, name, replacement, documentOnly) is { } declared)
 		{
 			return declared;
 		}
@@ -1625,9 +1665,14 @@ public sealed partial class LanguageService
 				if (decl == null || decl.Kind == SymbolKind.Global)
 				{
 					var matches = new List<Location> { Loc(provider.FilePath, provider.Range, name), };
-					foreach (var file in Workspace.Files)
-
+					IEnumerable<LuaFile> candidates = documentOnly ? [Workspace.FindFile(filePath ?? "")] : Workspace.Files;
+					foreach (var file in candidates)
 					{
+						if (!file.Text.Contains(name, StringComparison.Ordinal))
+						{
+							continue;
+						}
+						SemanticModel bindings = file.HasDetails ? file.Model : null;
 						foreach (var use in file.Model.SyntaxTree.Root.Descendants())
 						{
 							if (use.SyntaxKind != LuaSyntaxKind.NameExpr || use.NameText() != name)
@@ -1640,7 +1685,8 @@ public sealed partial class LanguageService
 								continue;
 							}
 
-							var bound = file.Model.ResolveNameAt(use.Start);
+							bindings ??= _referenceBindings.GetValue(file.Model, m => new SemanticBuilder(m.SyntaxTree, Workspace.Config).ReferenceBindings());
+							var bound = bindings.ResolveNameAt(use.Start);
 							if (bound != null && bound.Kind != SymbolKind.Global)
 							{
 								continue;
@@ -1678,7 +1724,7 @@ public sealed partial class LanguageService
 
 		CollectNameOccurrences(model, text, filePath ?? "", name, results, decl);
 
-		foreach (var file in Workspace.Files)
+		foreach (var file in documentOnly ? Enumerable.Empty<LuaFile>() : Workspace.Files)
 		{
 			if (filePath is not null && string.Equals(file.Path, filePath, StringComparison.OrdinalIgnoreCase))
 			{
@@ -1836,7 +1882,11 @@ public sealed partial class LanguageService
 				}
 				else if (token.TokenKind == LuaTokenKind.TkName)
 				{
-					if (node.SyntaxKind == LuaSyntaxKind.DocGenericParameter && node.Parent?.SyntaxKind == LuaSyntaxKind.DocMappedKey)
+					if (token.Text == "self" && node.SyntaxKind is LuaSyntaxKind.NameExpr or LuaSyntaxKind.ParamName or LuaSyntaxKind.LocalName)
+					{
+						type = SemanticTokenType.Keyword;
+					}
+					else if (node.SyntaxKind == LuaSyntaxKind.DocGenericParameter && node.Parent?.SyntaxKind == LuaSyntaxKind.DocMappedKey)
 					{
 						type     = SemanticTokenType.Type;
 						modifier = SemanticTokenModifier.Declaration;

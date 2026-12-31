@@ -36,6 +36,11 @@ public sealed partial class LspServer
 
 	private async Task ChangedAsync(string uri, bool opening, bool saving = false)
 	{
+		if (_background != null)
+		{
+			QueueDiagnostic(uri);
+			return;
+		}
 		var owner  = ServiceFor(uri);
 		var config = owner?.Workspace.Config;
 		if (config?.EnableReindex == true && (saving || _due.ContainsKey(ReindexKey)))
@@ -50,9 +55,9 @@ public sealed partial class LspServer
 			return;
 		}
 
-		foreach (var target in _openDocs.Keys)
+		IEnumerable<string> targets = owner?.Workspace.LargeEditorWorkspace == true ? [uri] : _openDocs.Keys;
+		foreach (var target in targets)
 		{
-			// Opening refreshes all open buffers; edits and saves stay within their project.
 			if (!opening && ServiceFor(target) != owner)
 			{
 				continue;

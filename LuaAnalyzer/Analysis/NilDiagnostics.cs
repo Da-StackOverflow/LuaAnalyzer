@@ -44,7 +44,7 @@ public sealed partial class SemanticBuilder
 				if ((MayBeNil(type) || arrayLookup) && !NilGuarded(arg))
 
 				{
-					ReportIssue("need-check-nil", arg.Range, $"'{arg.GetText().Trim()}' may be nil.");
+					ReportIssue(DiagnosticCode.NeedCheckNil, arg.Range, $"'{arg.GetText().Trim()}' may be nil.");
 				}
 			}
 		}

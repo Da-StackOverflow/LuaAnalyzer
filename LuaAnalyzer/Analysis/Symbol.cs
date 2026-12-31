@@ -150,6 +150,9 @@ public enum DiagnosticSeverity
 
 public sealed class SemanticDiagnostic
 {
+	[System.Text.Json.Serialization.JsonIgnore]
+	public DiagnosticCode Kind => DiagnosticCodes.Parse(Code);
+
 	public          DiagnosticSeverity Severity { get; internal set; } = DiagnosticSeverity.Warning;
 	public required string             Code     { get; init; }
 	public required string             Message  { get; init; }

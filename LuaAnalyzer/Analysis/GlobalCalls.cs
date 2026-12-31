@@ -219,7 +219,7 @@ public sealed partial class SemanticBuilder
 			{
 				if (report)
 				{
-					ReportIssue("param-type-mismatch", slots[0].Site.Range, "Invalid select index.");
+					ReportIssue(DiagnosticCode.ParamTypeMismatch, slots[0].Site.Range, "Invalid select index.");
 				}
 
 				return fn;

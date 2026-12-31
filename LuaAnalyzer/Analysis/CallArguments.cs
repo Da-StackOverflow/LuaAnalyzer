@@ -80,7 +80,7 @@ public sealed partial class SemanticBuilder
 
 	private void CheckClassBounds()
 	{
-		if (!_emmyrc.IsDiagnosticEnabled("generic-constraint-mismatch"))
+		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.GenericConstraintMismatch))
 		{
 			return;
 		}
@@ -92,7 +92,7 @@ public sealed partial class SemanticBuilder
 			if (!ValidGenericDefault(bound, check.Value, check.Bounds))
 
 			{
-				ReportIssue("generic-constraint-mismatch", range, $"Default type for {check.Name} does not satisfy `{bound}`.");
+				ReportIssue(DiagnosticCode.GenericConstraintMismatch, range, $"Default type for {check.Name} does not satisfy `{bound}`.");
 			}
 		}
 
@@ -134,7 +134,7 @@ public sealed partial class SemanticBuilder
 						(arg is not NamedType named || Hierarchy(named.Name).Any()))
 
 					{
-						ReportIssue("generic-constraint-mismatch", sites.ElementAtOrDefault(i)?.Range ?? node.Range,
+						ReportIssue(DiagnosticCode.GenericConstraintMismatch, sites.ElementAtOrDefault(i)?.Range ?? node.Range,
 							$"Type '{arg}' does not satisfy constraint '{expected}' for {key}.");
 					}
 				}

@@ -28,12 +28,12 @@ public sealed partial class SemanticBuilder
 			if (decl.Syntax?.SyntaxKind is ForStat or ForRangeStat)
 
 			{
-				ReportIssue("iter-variable-reassign", range, "Should not reassign to iter variable.");
+				ReportIssue(DiagnosticCode.IterVariableReassign, range, "Should not reassign to iter variable.");
 			}
 			else if (decl.Syntax?.FirstChild(LuaSyntaxKind.Attribute)?.NameText() == "const")
 
 			{
-				ReportIssue("local-const-reassign", range, "Cannot reassign to a constant variable.");
+				ReportIssue(DiagnosticCode.LocalConstReassign, range, "Cannot reassign to a constant variable.");
 			}
 		}
 
@@ -65,7 +65,7 @@ public sealed partial class SemanticBuilder
 				var range = self ? s.Syntax.Parent?.FirstChild(IndexExpr)?.FirstToken(TkColon)?.Range ?? s.Range : s.Range;
 				if (!used.Contains(s))
 				{
-					ReportIssue("unused", range, self ? "Implicit self is never used; use '.' instead of ':'." : $"{s.Name} is never used; prefix it with an underscore: _{s.Name}.");
+					ReportIssue(DiagnosticCode.Unused, range, self ? "Implicit self is never used; use '.' instead of ':'." : $"{s.Name} is never used; prefix it with an underscore: _{s.Name}.");
 				}
 
 				if (!self && locals.TryGetValue(s.Name, out var old))
@@ -75,7 +75,7 @@ public sealed partial class SemanticBuilder
 						&& old.Syntax?.Parent?.Start == closure.Parent?.Start;
 					if (!ownParameter)
 					{
-						ReportIssue("redefined-local", range, $"Redefined local variable '{s.Name}'.");
+						ReportIssue(DiagnosticCode.RedefinedLocal, range, $"Redefined local variable '{s.Name}'.");
 					}
 				}
 

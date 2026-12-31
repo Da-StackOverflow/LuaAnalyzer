@@ -180,10 +180,50 @@ public sealed partial class SemanticBuilder
 
 	private readonly record struct PendingDoc(SyntaxNode Comment, SourceRange OwnerRange, LuaSyntaxKind OwnerKind);
 
-	public SemanticBuilder(LuaSyntaxTree tree, Emmyrc emmyrc = null)
+	private readonly bool _declarationsOnly;
+	internal CancellationToken BackgroundCancellation { get; init; }
+
+	internal SemanticModel ReferenceBindings()
+	{
+		BindLua(_tree.Root, _root);
+		ResolveNameRefs(_tree.Root);
+		return new(_tree, _root, _classes, _aliases, _enums, [], _nameRefs, this);
+	}
+
+	internal SemanticModel Declarations()
+	{
+		CollectDocsAndBindTypes(_tree.Root);
+		BindLua(_tree.Root, _root);
+		// Keep module-level bindings for factory inheritance and local shadowing, not function bodies.
+		var pending = new Stack<SyntaxNode>();
+		pending.Push(_tree.Root);
+		while (pending.TryPop(out var node))
+		{
+			if (node.SyntaxKind is LuaSyntaxKind.ClosureExpr or LuaSyntaxKind.Comment or LuaSyntaxKind.TableObjectExpr or LuaSyntaxKind.TableArrayExpr)
+			{
+				continue;
+			}
+
+			if (node.SyntaxKind == LuaSyntaxKind.NameExpr && node.NameText() != null && ResolveValueDeclaration(node) is { } value)
+			{
+				_nameRefs[node.Start] = value;
+			}
+
+			foreach (var child in node.ChildNodes())
+			{
+				pending.Push(child);
+			}
+		}
+
+		CollectExportVisibility();
+		return new(_tree, _root, _classes, _aliases, _enums, [], _nameRefs, this);
+	}
+
+	public SemanticBuilder(LuaSyntaxTree tree, Emmyrc emmyrc = null, bool declarationsOnly = false)
 	{
 		_tree   = tree;
-		_emmyrc = ReadDiagnosticDirectives(emmyrc ?? Emmyrc.Default);
+		_declarationsOnly = declarationsOnly;
+		_emmyrc = declarationsOnly ? emmyrc ?? Emmyrc.Default : ReadDiagnosticDirectives(emmyrc ?? Emmyrc.Default);
 		_root   = new(null, tree.Root.Range);
 	}
 
@@ -214,21 +254,23 @@ public sealed partial class SemanticBuilder
 		ResolveNameRefs(_tree.Root);
 		AnalyzeFlow();
 		_cacheDeepPrefixes = true;
+		BackgroundCancellation.ThrowIfCancellationRequested();
 		CheckConditions();
 		CheckLocalDeclarations();
-		if (_emmyrc.IsDiagnosticEnabled("access-invisible"))
+		if (_emmyrc.IsDiagnosticEnabled(DiagnosticCode.AccessInvisible))
 		{
 			CheckVisibility();
 		}
 
 		CheckDeprecated();
 		DiagnoseUndefinedGlobals(_tree.Root, _root);
-		if (_emmyrc.IsDiagnosticEnabled("need-check-nil"))
+		if (_emmyrc.IsDiagnosticEnabled(DiagnosticCode.NeedCheckNil))
 		{
 			CheckNilUses();
 		}
 
 		ApplyFlowNarrowing(_tree.Root, _root);
+		BackgroundCancellation.ThrowIfCancellationRequested();
 		DiagnoseTypeIssues(_tree.Root, _root);
 		WalkCallsForDiagnostics(_tree.Root, _root);
 		CheckStructuralDiagnostics();
@@ -238,6 +280,7 @@ public sealed partial class SemanticBuilder
 		CheckWorkspaceVisibility(filePath);
 		CheckExportFields();
 		CheckCodeStyle();
+		BackgroundCancellation.ThrowIfCancellationRequested();
 		CheckAnalysisErrors();
 		CheckClassBounds();
 		CheckDocumentation();
@@ -430,7 +473,7 @@ public sealed partial class SemanticBuilder
 				case LuaSyntaxKind.DocTagField:
 					if (currentClass == null)
 					{
-						ReportIssue("annotation-usage-error", child.Range, "`@field` must be used under a `@class`.");
+						ReportIssue(DiagnosticCode.AnnotationUsageError, child.Range, "`@field` must be used under a `@class`.");
 					}
 					else
 					{
@@ -732,6 +775,12 @@ public sealed partial class SemanticBuilder
 
 	private void BindLua(SyntaxNode node, Scope scope)
 	{
+		BackgroundCancellation.ThrowIfCancellationRequested();
+		if (_declarationsOnly && (SemanticModel.IsExpression(node.SyntaxKind) || node.SyntaxKind == LuaSyntaxKind.Comment))
+		{
+			return;
+		}
+
 		// Long postfix and left-associative chains introduce no scopes of their own.
 		static bool Chain(SyntaxNode n)
 		{
@@ -1427,6 +1476,11 @@ public sealed partial class SemanticBuilder
 
 	private void BindClosure(SyntaxNode node, Scope parent, SyntaxNode owner = null, bool implicitSelf = false)
 	{
+		if (_declarationsOnly)
+		{
+			return;
+		}
+
 		var inner = new Scope(parent, node.Range);
 		if (implicitSelf)
 		{
@@ -1684,7 +1738,7 @@ public sealed partial class SemanticBuilder
 			}
 		}
 
-		if (returns == null && owner.SyntaxKind is LuaSyntaxKind.ClosureExpr or LuaSyntaxKind.TableFieldAssign &&
+		if (!_declarationsOnly && returns == null && owner.SyntaxKind is LuaSyntaxKind.ClosureExpr or LuaSyntaxKind.TableFieldAssign &&
 			closure?.FirstChild(LuaSyntaxKind.Block) is { } block && block.ChildNodes().LastOrDefault()?.SyntaxKind == LuaSyntaxKind.ReturnStat &&
 			OwnReturns(block).ToArray() is [var onlyReturn,] && Operands(onlyReturn).ToArray() is [var value,])
 		{
@@ -1762,6 +1816,11 @@ public sealed partial class SemanticBuilder
 
 	public LuaType InferExpr(SyntaxNode expr, Scope scope)
 	{
+		if (_declarationsOnly && expr.SyntaxKind is LuaSyntaxKind.BinaryExpr or LuaSyntaxKind.CallExpr or LuaSyntaxKind.RequireCallExpr or LuaSyntaxKind.SafeIndexExpr)
+		{
+			return LuaType.Unknown;
+		}
+
 		if (_prefixValues.TryGetValue(expr, out var known))
 		{
 			return known;
@@ -3407,14 +3466,14 @@ public sealed partial class SemanticBuilder
 				continue;
 			}
 
-			if (!_emmyrc.IsDiagnosticEnabled("undefined-global"))
+			if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.UndefinedGlobal))
 			{
 				continue;
 			}
 
 			_diagnostics.Add(new()
 			{
-				Code    = "undefined-global",
+				Code    = DiagnosticCode.UndefinedGlobal.GetName(),
 				Message = $"undefined global '{name}'",
 				Range   = nameExpr.Range,
 			});
@@ -3467,7 +3526,7 @@ public sealed partial class SemanticBuilder
 		{
 			var range = call.FirstChild(LuaSyntaxKind.CallArgList)?.FirstToken(LuaTokenKind.TkRightParen)?.Range ?? call.Range;
 			var names = fn.Params.Skip(args.Length).Where(RequiredParameter).Select(p => p.Name);
-			ReportIssue("missing-parameter", range, $"Expected {required} argument(s), got {args.Length}. Missing: {string.Join(", ", names)}.");
+			ReportIssue(DiagnosticCode.MissingParameter, range, $"Expected {required} argument(s), got {args.Length}. Missing: {string.Join(", ", names)}.");
 		}
 
 		var rest = fn.Params.Count > 0 && IsRest(fn.Params[^1]);
@@ -3476,7 +3535,7 @@ public sealed partial class SemanticBuilder
 			var (site, actual) = args[i];
 			if (!rest && i >= fn.Params.Count)
 			{
-				ReportIssue("redundant-parameter", site.Range, $"Expected at most {fn.Params.Count} argument(s), got {args.Length}.");
+				ReportIssue(DiagnosticCode.RedundantParameter, site.Range, $"Expected at most {fn.Params.Count} argument(s), got {args.Length}.");
 				continue;
 			}
 
@@ -3492,7 +3551,7 @@ public sealed partial class SemanticBuilder
 				var position = i - fn.Params.Count + 1;
 				if (position >= tuple.Elements.Count && tuple.Elements.LastOrDefault() is not VariadicType)
 				{
-					ReportIssue("redundant-parameter", site.Range, $"Expected at most {fn.Params.Count - 1 + tuple.Elements.Count} argument(s), got {args.Length}.");
+					ReportIssue(DiagnosticCode.RedundantParameter, site.Range, $"Expected at most {fn.Params.Count - 1 + tuple.Elements.Count} argument(s), got {args.Length}.");
 					continue;
 				}
 
@@ -3547,7 +3606,7 @@ public sealed partial class SemanticBuilder
 			{
 				var alternatives = candidates.Where(c => c.Params.Count > i).Select(c => c.Params[i].Type).ToArray();
 				var contract     = alternatives.Length > 1 && alternatives.All(t => !TypeCheck.IsAssignable(t, actual)) ? LuaType.UnionOf(alternatives) : expected;
-				ReportIssue("param-type-mismatch", site.Range, $"Argument {i + 1} type '{TypeCheck.Display(actual)}' is not assignable to '{TypeCheck.Display(contract)}'.");
+				ReportIssue(DiagnosticCode.ParamTypeMismatch, site.Range, $"Argument {i + 1} type '{TypeCheck.Display(actual)}' is not assignable to '{TypeCheck.Display(contract)}'.");
 			}
 		}
 	}
@@ -3589,10 +3648,10 @@ public sealed partial class SemanticBuilder
 				if (node.Parent?.SyntaxKind == LuaSyntaxKind.CallExprStat && fn.NoDiscardMessage is { } reason)
 
 				{
-					ReportIssue("discard-returns", target.Range, reason);
+					ReportIssue(DiagnosticCode.DiscardReturns, target.Range, reason);
 				}
 
-				if (!_emmyrc.IsDiagnosticEnabled("await-in-sync"))
+				if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.AwaitInSync))
 				{
 					continue;
 				}
@@ -3612,13 +3671,13 @@ public sealed partial class SemanticBuilder
 					node.FirstChild(LuaSyntaxKind.CallArgList) is { } protectedArgs && Operands(protectedArgs).FirstOrDefault() is { } callback &&
 					InferExpr(callback, current) is FunctionType { Async: true, })
 				{
-					ReportIssue("await-in-sync", callback.Range, "Async callback requires an async context.");
+					ReportIssue(DiagnosticCode.AwaitInSync, callback.Range, "Async callback requires an async context.");
 				}
 
 				var signature = Instantiate(fn, node, current);
 				if (fn.Async || signature.Async)
 				{
-					ReportIssue("await-in-sync", target.Range, "Async function can only be called in an async function.");
+					ReportIssue(DiagnosticCode.AwaitInSync, target.Range, "Async function can only be called in an async function.");
 				}
 
 				if (node.FirstChild(LuaSyntaxKind.CallArgList) is { } args)
@@ -3630,7 +3689,7 @@ public sealed partial class SemanticBuilder
 						if (param.Type is FunctionType { Async: false, } && UnwrapModule(InferExpr(arg, current)) is FunctionType { Async: true, })
 
 						{
-							ReportIssue("await-in-sync", arg.Range, "Async callback passed to a synchronous parameter.");
+							ReportIssue(DiagnosticCode.AwaitInSync, arg.Range, "Async callback passed to a synchronous parameter.");
 						}
 					}
 				}
@@ -3657,7 +3716,7 @@ public sealed partial class SemanticBuilder
 
 	private void CheckAssign(SyntaxNode node, Scope scope)
 	{
-		if (!_emmyrc.IsDiagnosticEnabled("assign-type-mismatch"))
+		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.AssignTypeMismatch))
 		{
 			return;
 		}
@@ -3699,7 +3758,7 @@ public sealed partial class SemanticBuilder
 			{
 				_diagnostics.Add(new()
 				{
-					Code    = "assign-type-mismatch",
+					Code    = DiagnosticCode.AssignTypeMismatch.GetName(),
 					Message = $"cannot assign '{TypeCheck.Display(actual)}' to '{TypeCheck.Display(expected)}'",
 					Range   = values[i].Range,
 				});
@@ -3709,7 +3768,7 @@ public sealed partial class SemanticBuilder
 
 	private void CheckLocalAssign(SyntaxNode node, Scope scope)
 	{
-		if (!_emmyrc.IsDiagnosticEnabled("assign-type-mismatch"))
+		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.AssignTypeMismatch))
 		{
 			return;
 		}
@@ -3725,7 +3784,7 @@ public sealed partial class SemanticBuilder
 					(source is PrimitiveType && !source.Equals(LuaType.Table) && !source.Equals(LuaType.Unknown) && !source.Equals(LuaType.Any) && !source.Equals(LuaType.Nil) && !FitsDiagnostic(new NamedType(own), source, initial)))
 
 				{
-					ReportIssue("assign-type-mismatch", initial.Range, $"Cannot initialize '{own}' with '{source}'.");
+					ReportIssue(DiagnosticCode.AssignTypeMismatch, initial.Range, $"Cannot initialize '{own}' with '{source}'.");
 				}
 			}
 
@@ -3756,7 +3815,7 @@ public sealed partial class SemanticBuilder
 			{
 				_diagnostics.Add(new()
 				{
-					Code    = "assign-type-mismatch",
+					Code    = DiagnosticCode.AssignTypeMismatch.GetName(),
 					Message = $"cannot assign '{TypeCheck.Display(actual)}' to '{TypeCheck.Display(tagged)}'",
 					Range   = value.Range,
 				});

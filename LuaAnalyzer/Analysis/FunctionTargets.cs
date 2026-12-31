@@ -28,6 +28,15 @@ public sealed partial class SemanticBuilder
 		return names.ElementAtOrDefault(slot);
 	}
 
+	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticModel, ILookup<string, SyntaxNode>> MemberWrites = new();
+
+	private static ILookup<string, SyntaxNode> IndexMemberWrites(SemanticModel model)
+	{
+		return model.SyntaxTree.Root.DescendantsAndSelf()
+			.Where(n => n.SyntaxKind == IndexExpr && (IsFieldWrite(n) || n.Parent?.SyntaxKind == FuncStat) && ExportKey(n) != null)
+			.ToLookup(n => SemanticModel.UnquoteLuaString(ExportKey(n).Text), StringComparer.Ordinal);
+	}
+
 	internal static (SemanticModel Model, int Start)? FunctionTarget(Workspace workspace, SemanticModel model, SyntaxNode expr, string member = null)
 	{
 		var seen   = new HashSet<(SemanticModel, int, LuaSyntaxKind, string)>();
@@ -68,8 +77,7 @@ public sealed partial class SemanticBuilder
 
 					if (member != null)
 					{
-						var write = model.SyntaxTree.Root.DescendantsAndSelf().LastOrDefault(n => n.Start < before && n.SyntaxKind == IndexExpr &&
-							(IsFieldWrite(n) || n.Parent?.SyntaxKind == FuncStat) && ExportKey(n) is { } token && SemanticModel.UnquoteLuaString(token.Text) == member &&
+						var write = MemberWrites.GetValue(model, IndexMemberWrites)[member].LastOrDefault(n => n.Start < before &&
 							Operands(n).FirstOrDefault() is { SyntaxKind: NameExpr, } receiver && builder.VisibleDeclaration(receiver) == symbol &&
 							n.Parent.Parent?.Start == declaration.Parent?.Start);
 						if (write != null)

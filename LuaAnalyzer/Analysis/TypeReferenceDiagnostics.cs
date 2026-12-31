@@ -14,7 +14,7 @@ public sealed partial class SemanticBuilder
 
 	private void CheckTypeReferencesAndWrites()
 	{
-		if (_emmyrc.IsDiagnosticEnabled("type-not-found"))
+		if (_emmyrc.IsDiagnosticEnabled(DiagnosticCode.TypeNotFound))
 
 		{
 			foreach (var comment in _tree.Root.DescendantsAndSelf().Where(n => n.SyntaxKind == Comment))
@@ -63,13 +63,13 @@ public sealed partial class SemanticBuilder
 							continue;
 						}
 
-						ReportIssue("type-not-found", token.Range, $"Type `{name}` not found.");
+						ReportIssue(DiagnosticCode.TypeNotFound, token.Range, $"Type `{name}` not found.");
 					}
 				}
 			}
 		}
 
-		if (_emmyrc.IsDiagnosticEnabled("undefined-field"))
+		if (_emmyrc.IsDiagnosticEnabled(DiagnosticCode.UndefinedField))
 
 		{
 			foreach (var index in _tree.Root.Descendants().Where(n => n.SyntaxKind == IndexExpr && !IsFieldWrite(n)))
@@ -87,12 +87,12 @@ public sealed partial class SemanticBuilder
 					continue;
 				}
 
-				ReportIssue("undefined-field", index.FirstToken(TkName)?.Range ?? Operands(index).Last().Range, $"Undefined field '{name}' on '{enumeration.Name}'.");
+				ReportIssue(DiagnosticCode.UndefinedField, index.FirstToken(TkName)?.Range ?? Operands(index).Last().Range, $"Undefined field '{name}' on '{enumeration.Name}'.");
 			}
 		}
 
-		if (!_emmyrc.IsDiagnosticEnabled("inject-field") && !_emmyrc.IsDiagnosticEnabled("param-type-mismatch") &&
-			!_emmyrc.IsDiagnosticEnabled("assign-type-mismatch"))
+		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.InjectField) && !_emmyrc.IsDiagnosticEnabled(DiagnosticCode.ParamTypeMismatch) &&
+			!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.AssignTypeMismatch))
 		{
 			return;
 		}
@@ -123,7 +123,7 @@ public sealed partial class SemanticBuilder
 				if (!(declared.Optional && !_castContracts.ContainsKey(expr.Range) && actualField == LuaType.Nil) && !FitsDiagnostic(contract, actualField, assigned))
 
 				{
-					ReportIssue("assign-type-mismatch", assigned.Range, $"Field '{fieldName}' expects '{contract}', got '{actualField}'.");
+					ReportIssue(DiagnosticCode.AssignTypeMismatch, assigned.Range, $"Field '{fieldName}' expects '{contract}', got '{actualField}'.");
 				}
 			}
 
@@ -140,7 +140,7 @@ public sealed partial class SemanticBuilder
 					if (!rec.Fields.TryGetValue(member, out destination))
 
 					{
-						ReportIssue("inject-field", key?.Range ?? expr.Range, $"No field '{member}' on '{rec.DisplayName}'.");
+						ReportIssue(DiagnosticCode.InjectField, key?.Range ?? expr.Range, $"No field '{member}' on '{rec.DisplayName}'.");
 					}
 				}
 
@@ -151,7 +151,7 @@ public sealed partial class SemanticBuilder
 					if (!(destination is CSequence { Pointer: true, } && source.Equals(LuaType.Nil)) && !TypeCheck.IsAssignable(destination, source))
 
 					{
-						ReportIssue("assign-type-mismatch", rhs.Range, $"Expected '{destination.DisplayName}', got '{source.DisplayName}'.");
+						ReportIssue(DiagnosticCode.AssignTypeMismatch, rhs.Range, $"Expected '{destination.DisplayName}', got '{source.DisplayName}'.");
 					}
 				}
 
@@ -170,7 +170,7 @@ public sealed partial class SemanticBuilder
 				if (setter.Params.Count > 1 && !TypeCheck.IsAssignable(setter.Params[1].Type, keyType))
 
 				{
-					ReportIssue("param-type-mismatch", key?.Range ?? index?.Range ?? expr.Range,
+					ReportIssue(DiagnosticCode.ParamTypeMismatch, key?.Range ?? index?.Range ?? expr.Range,
 						$"__newindex key '{keyType}' is not assignable to '{setter.Params[1].Type}'.");
 				}
 
@@ -181,7 +181,7 @@ public sealed partial class SemanticBuilder
 					if (!TypeCheck.IsAssignable(setter.Params[2].Type, actual))
 
 					{
-						ReportIssue("param-type-mismatch", value.Range,
+						ReportIssue(DiagnosticCode.ParamTypeMismatch, value.Range,
 							$"__newindex value '{actual}' is not assignable to '{setter.Params[2].Type}'.");
 					}
 				}
@@ -189,7 +189,7 @@ public sealed partial class SemanticBuilder
 				continue;
 			}
 
-			if (key == null || !_emmyrc.IsDiagnosticEnabled("inject-field"))
+			if (key == null || !_emmyrc.IsDiagnosticEnabled(DiagnosticCode.InjectField))
 			{
 				continue;
 			}
@@ -214,7 +214,7 @@ public sealed partial class SemanticBuilder
 
 			if (RejectsField(type, field))
 			{
-				ReportIssue("inject-field", key.Range, $"Cannot add field `{field}` to `{type}`.");
+				ReportIssue(DiagnosticCode.InjectField, key.Range, $"Cannot add field `{field}` to `{type}`.");
 			}
 		}
 	}
@@ -252,7 +252,7 @@ public sealed partial class SemanticBuilder
 		var range = expr.FirstToken(TkName)?.Range ?? Operands(expr).ElementAtOrDefault(1)?.Range;
 		if (range.HasValue)
 		{
-			ReportIssue("undefined-field", range.Value, $"undefined field '{key}' on '{receiver.DisplayName}'");
+			ReportIssue(DiagnosticCode.UndefinedField, range.Value, $"undefined field '{key}' on '{receiver.DisplayName}'");
 		}
 	}
 

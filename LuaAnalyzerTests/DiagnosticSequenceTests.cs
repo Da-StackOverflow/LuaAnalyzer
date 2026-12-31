@@ -6,6 +6,18 @@ namespace LuaAnalyzer.Tests;
 public class DiagnosticSequenceTests
 {
     [Fact]
+    public void EnumDiagnosticSettingsKeepWireNames()
+    {
+        var json = JsonSerializer.Serialize(new { diagnostics = new { disable = new[] { DiagnosticCode.UndefinedGlobal, DiagnosticCode.AwaitInSync } } });
+        var config = ProjectConfig.Parse(json);
+        Assert.False(config.IsDiagnosticEnabled(DiagnosticCode.UndefinedGlobal));
+        Assert.False(config.IsDiagnosticEnabled(DiagnosticCode.AwaitInSync));
+        Assert.True(config.IsDiagnosticEnabled(DiagnosticCode.SyntaxError));
+        Assert.Equal(DiagnosticSeverity.Error, config.GetSeverity(DiagnosticCode.SyntaxError));
+        Assert.Contains("undefined-global", config.DisabledDiagnostics);
+    }
+
+    [Fact]
     public void DiagnosticNamesRoundTrip()
     {
         Assert.Equal(58,DiagnosticCodes.All.Count);

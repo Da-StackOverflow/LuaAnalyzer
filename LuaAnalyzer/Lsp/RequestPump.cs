@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
@@ -43,7 +44,9 @@ public sealed partial class LspServer
 			var wait = due.Key == null ? TimeSpan.MaxValue : TimeSpan.FromMilliseconds(due.Value - Environment.TickCount64);
 			if (wait <= TimeSpan.Zero)
 			{
+				var timing = new Timing { Started = Stopwatch.GetTimestamp() };
 				await FlushDue(due.Key);
+				_latency.Record("diagnostics/flush", timing);
 				continue;
 			}
 
@@ -144,7 +147,10 @@ public sealed partial class LspServer
 		await LspIo.WriteMessageAsync(output, applied ? Ok(commandId, null) : Failure(commandId, -32803, reason), ct);
 	}
 
-	private sealed record Frame(RpcMessage Message, JsonObject Reply = null, string Key = null, CancellationTokenSource Stop = null);
+	private sealed record Frame(RpcMessage Message, JsonObject Reply = null, string Key = null, CancellationTokenSource Stop = null)
+	{
+		internal readonly Timing Time = new();
+	}
 
 	private static string RequestKey(JsonNode id)
 	{
@@ -167,7 +173,9 @@ public sealed partial class LspServer
 
 	private RpcMessage ReadSnapshot(Frame frame)
 	{
+		frame.Time.Started = Stopwatch.GetTimestamp();
 		var worker = (LspServer)MemberwiseClone();
+		worker._timing = frame.Time;
 		worker._requestToken = frame.Stop.Token;
 		var msg = frame.Message;
 		if (frame.Stop.IsCancellationRequested)
@@ -182,9 +190,10 @@ public sealed partial class LspServer
 		}
 
 		var service = msg.Params is JsonObject p && p["textDocument"] is JsonObject d && IsString(d["uri"], out var uri) ? ServiceFor(uri) : null;
+		var wait = Stopwatch.GetTimestamp();
 		lock ((object)service ?? this)
-
 		{
+			frame.Time.Wait = Stopwatch.GetElapsedTime(wait).TotalMilliseconds;
 			return frame.Stop.IsCancellationRequested ? Failure(msg.Id, -32800, "Request cancelled") : worker.HandleRequest(msg);
 		}
 	}
@@ -310,6 +319,8 @@ public sealed partial class LspServer
 					continue;
 				}
 
+				frame.Time.Started = Stopwatch.GetTimestamp();
+				_timing = frame.Time;
 				var msg = frame.Message;
 				if (msg.Error != null)
 				{
@@ -372,6 +383,7 @@ public sealed partial class LspServer
 					try
 					{
 						await HandleNotification(msg);
+						_latency.Record(msg.Method, frame.Time);
 					}
 					catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException)
 					{
@@ -390,14 +402,17 @@ public sealed partial class LspServer
 						batch.Add(added);
 					}
 
-					var results = await Task.WhenAll(batch.Select(f => Task.Run(() => ReadSnapshot(f))));
-					for (var i = 0; i < batch.Count; i++)
+					// Keep the mutation barrier, but do not hold completed replies behind slower peers.
+					var requests = batch.Select(f => Task.Run(() => (Frame: f, Reply: ReadSnapshot(f)))).ToArray();
+					await foreach (var completed in Task.WhenEach(requests))
 					{
-						var f = batch[i];
+						var (f, reply) = await completed;
 						pending.TryRemove(f.Key, out _);
-						var result = f.Stop.IsCancellationRequested ? Failure(f.Message.Id, -32800, "Request cancelled") : results[i];
+						var result = f.Stop.IsCancellationRequested ? Failure(f.Message.Id, -32800, "Request cancelled") : reply;
 						f.Stop.Dispose();
+						f.Time.Ready = Stopwatch.GetTimestamp();
 						await LspIo.WriteMessageAsync(output, result, token);
+						_latency.Record(f.Message.Method, f.Time, result.Error?.Code);
 					}
 
 					continue;
@@ -439,7 +454,9 @@ public sealed partial class LspServer
 					continue;
 				}
 
+				frame.Time.Ready = Stopwatch.GetTimestamp();
 				await LspIo.WriteMessageAsync(output, response, token);
+				_latency.Record(msg.Method, frame.Time, response.Error?.Code);
 			}
 		}
 		catch
@@ -459,6 +476,8 @@ public sealed partial class LspServer
 			}
 
 			lifetime.Cancel();
+			_background?.Stop();
+			await _latency.Finish();
 			try
 			{
 				await reader;

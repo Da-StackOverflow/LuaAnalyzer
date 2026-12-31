@@ -119,8 +119,7 @@ public sealed class SyntaxNode : SyntaxElement
 				offset += g.Width;
 			}
 
-			_children = result;
-			return result;
+			return Interlocked.CompareExchange(ref _children, result, null) ?? result;
 		}
 	}
 

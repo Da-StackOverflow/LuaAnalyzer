@@ -30,7 +30,7 @@ public sealed partial class SemanticBuilder
 						if (!_emmyrc.KnownTags.Contains(token.Text))
 
 						{
-							ReportIssue("unknown-doc-tag", token.Range, $"Unknown doc tag: '{token.Text}'.");
+							ReportIssue(DiagnosticCode.UnknownDocTag, token.Range, $"Unknown doc tag: '{token.Text}'.");
 						}
 
 						break;
@@ -39,7 +39,7 @@ public sealed partial class SemanticBuilder
 							&& !(param.Text == "self" && IsMethodDefinition(owner)))
 
 						{
-							ReportIssue("undefined-doc-param", param.Range, $"Undefined doc param: '{param.Text}'.");
+							ReportIssue(DiagnosticCode.UndefinedDocParam, param.Range, $"Undefined doc param: '{param.Text}'.");
 						}
 
 						break;
@@ -78,7 +78,7 @@ public sealed partial class SemanticBuilder
 							var dest = ResolveAlias(DocTypeBinder.Bind(op.ChildNodes().FirstOrDefault()));
 							if (!CastCompatible(DiagnosticBound(source, key), dest))
 							{
-								ReportIssue("cast-type-mismatch", op.Range, $"Cannot cast '{source}' to '{dest}'.");
+								ReportIssue(DiagnosticCode.CastTypeMismatch, op.Range, $"Cannot cast '{source}' to '{dest}'.");
 							}
 						}
 
@@ -96,11 +96,11 @@ public sealed partial class SemanticBuilder
 
 			foreach (var t in group)
 			{
-				ReportIssue("duplicate-type", t.Name.Range, $"Duplicate type '{t.Name.Text}'.");
+				ReportIssue(DiagnosticCode.DuplicateType, t.Name.Range, $"Duplicate type '{t.Name.Text}'.");
 			}
 		}
 
-		if (!_emmyrc.IsDiagnosticEnabled("read-only"))
+		if (!_emmyrc.IsDiagnosticEnabled(DiagnosticCode.ReadOnly))
 		{
 			return;
 		}
@@ -120,7 +120,7 @@ public sealed partial class SemanticBuilder
 					(FieldKey(f) is { } exact ? Equals(key, exact) : f.KeyType != null && TypeCheck.IsAssignable(f.KeyType, new LiteralType(key)))))
 
 				{
-					ReportIssue("read-only", expr.Range, "Cannot assign to a readonly mapped field.");
+					ReportIssue(DiagnosticCode.ReadOnly, expr.Range, "Cannot assign to a readonly mapped field.");
 				}
 
 				expr = receiver;
@@ -137,14 +137,14 @@ public sealed partial class SemanticBuilder
 					VisibleDeclaration(receiver) is { } root && readOnlyNames.Contains(root.Range.Start))
 
 				{
-					ReportIssue("read-only", lhs.Range, "Cannot modify a field of a readonly variable.");
+					ReportIssue(DiagnosticCode.ReadOnly, lhs.Range, "Cannot modify a field of a readonly variable.");
 				}
 
 				if ((lhs.SyntaxKind == NameExpr && VisibleDeclaration(lhs) is { } symbol && symbol.Range.Start != lhs.Start && readOnlyNames.Contains(symbol.Range.Start))
 					|| (lhs.SyntaxKind == IndexExpr && MemberIdentity(lhs) is { } id && readOnlyMembers.TryGetValue(id, out var start) && start < lhs.Start))
 
 				{
-					ReportIssue("read-only", lhs.Range, "The variable is marked as readonly and cannot be assigned to.");
+					ReportIssue(DiagnosticCode.ReadOnly, lhs.Range, "The variable is marked as readonly and cannot be assigned to.");
 				}
 			}
 		}
